@@ -231,9 +231,8 @@ lookup.addEventListener("submit", async event => {
     const url = "https://slaylands.top/api/profile/" + playerId + "/view";
     const response = await fetch(url, {
       signal: controller.signal,
+      method: "POST",
       credentials: "omit",
-      cache: "no-store",
-      headers: { Accept: "application/json" },
     });
     if (version !== importVersion) return;
     if (!response.ok) {
