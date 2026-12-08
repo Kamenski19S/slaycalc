@@ -11,6 +11,43 @@ const stats = {
   cooldownReduction: "Сокращение КД",
 };
 
+const additionalStats = {
+  attack: "Атака",
+  damage: "Урон",
+  healthPerSecond: "Здоровье в секунду",
+  aps: "Атак в секунду",
+  attackDelayMs: "Интервал атаки, мс",
+  armorPenetration: "Пробивание брони",
+  hitRating: "Рейтинг точности",
+  dodgeRating: "Рейтинг уклонения",
+  crushing: "Сокрушение",
+  criticalResistance: "Сопротивление крит. ударам",
+  absorptionRatio: "Поглощение",
+  doubleStrikeChance: "Шанс двойного удара",
+  stunChance: "Шанс оглушения",
+  lifeStealRatio: "Вампиризм",
+  rageMultiplier: "Множитель ярости",
+  bossDamageMultiplier: "Множитель урона по боссам",
+  moveSpeedMultiplier: "Множитель скорости движения",
+  pickupMultiplier: "Множитель радиуса подбора",
+  attackRangeMultiplier: "Множитель дальности атаки",
+  experienceMultiplier: "Множитель опыта",
+  moneyMultiplier: "Множитель денег",
+  rangedAttack: "Дальняя атака",
+};
+
+const baseStats = {
+  strength: "Сила",
+  agility: "Ловкость",
+  vitality: "Живучесть",
+  intelligence: "Интеллект",
+  luck: "Удача",
+};
+
+const percentageStats = new Set([
+  "cooldownReduction", "absorptionRatio", "doubleStrikeChance", "stunChance", "lifeStealRatio",
+]);
+
 const modes = {
   slot: "Волны",
   bossSlot: "Босс волн",
@@ -48,6 +85,8 @@ const spells = document.querySelector("#spells");
 const metrics = document.querySelector("#metrics");
 const summary = document.querySelector("#profile-summary");
 const emptySpells = document.querySelector("#empty-spells");
+const extraMetrics = document.createElement("div");
+metrics.after(extraMetrics);
 let magic = [];
 let importVersion = 0;
 
@@ -81,27 +120,68 @@ function renderSpells() {
   emptySpells.hidden = assigned.length > 0;
 }
 
+function metricCards(labels, data) {
+  const values = data && typeof data === "object" ? data : {};
+  const cards = [];
+
+  for (const [key, label] of Object.entries(labels)) {
+    const value = values[key];
+    let formatted;
+    if (key === "rangedAttack" && typeof value === "boolean") {
+      formatted = value ? "Да" : "Нет";
+    } else if (Number.isFinite(value)) {
+      if (percentageStats.has(key)) {
+        formatted = percent.format(value);
+      } else {
+        const prefix = key.endsWith("Multiplier") ? "×" : "";
+        formatted = prefix + number.format(value);
+      }
+    } else {
+      continue;
+    }
+    const card = document.createElement("div");
+    card.className = "metric";
+    card.append(makeElement("dt", label), makeElement("dd", formatted));
+    cards.push(card);
+  }
+  return cards;
+}
+
+function appendMetricGroup(title, cards) {
+  if (!cards.length) return;
+  const group = document.createElement("details");
+  group.className = "spell-panel";
+  const list = document.createElement("dl");
+  list.className = "metrics";
+  list.append(...cards);
+  group.append(makeElement("summary", title), list);
+  extraMetrics.append(group);
+}
+
 function renderProfile(exported) {
   const character = exported?.character;
-  const values = Object.entries(stats).filter(([key]) => Number.isFinite(character?.combat?.[key]));
-  if (!values.length) {
+  const primary = metricCards(stats, character?.combat);
+  const additional = metricCards(additionalStats, character?.combat);
+  if (!primary.length && !additional.length) {
     throw new Error("В JSON нет боевых показателей SlayLands.");
   }
 
-  metrics.replaceChildren(...values.map(([key, label]) => {
-    const block = document.createElement("div");
-    block.className = "metric";
-    const formatter = key === "cooldownReduction" ? percent : number;
-    block.append(makeElement("dt", label), makeElement("dd", formatter.format(character.combat[key])));
-    return block;
-  }));
+  metrics.replaceChildren(...primary);
+  extraMetrics.replaceChildren();
+  appendMetricGroup("Дополнительные боевые показатели", additional);
+  appendMetricGroup("Базовые характеристики", metricCards(baseStats, character?.baseStats));
 
   const details = [];
   if (typeof exported.user?.firstName === "string" && exported.user.firstName.trim()) {
     details.push(exported.user.firstName.trim());
   }
   if (Number.isFinite(character.level)) details.push("Уровень " + number.format(character.level));
-  if (Number.isFinite(character.currentWave)) details.push("Волна " + number.format(character.currentWave));
+  if (Number.isFinite(character.currentWave)) {
+    details.push("Волна в экспорте " + number.format(character.currentWave));
+  }
+  if (Number.isFinite(character.maxWave) && character.maxWave !== character.currentWave) {
+    details.push("Макс. волна в экспорте " + number.format(character.maxWave));
+  }
   summary.textContent = details.join(" · ");
 
   magic = Array.isArray(character.magic) ? character.magic : [];
@@ -140,6 +220,7 @@ document.querySelector("#clear-profile").addEventListener("click", () => {
   importVersion += 1;
   profile.hidden = true;
   metrics.replaceChildren();
+  extraMetrics.replaceChildren();
   spells.replaceChildren();
   summary.textContent = "";
   magic = [];
