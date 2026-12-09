@@ -29,6 +29,10 @@ function publicProfile(data) {
         .map(spell => ({
           id: spell.id,
           level: Number.isFinite(spell.level) ? spell.level : undefined,
+          mastery: Array.isArray(spell.mastery) && spell.mastery.length === 6 &&
+            spell.mastery.every((rank, index) => Number.isInteger(rank) && rank >= 0 && rank <= (index % 2 ? 1 : 2))
+            ? spell.mastery : undefined,
+          evolution: ["e1", "e2", "e3"].includes(spell.evolution) ? spell.evolution : undefined,
           ...Object.fromEntries(Object.entries(spell).filter(([key, value]) =>
             (key === "slot" || key.endsWith("Slot")) && Number.isInteger(value) && value > 0)),
         })) : [],
