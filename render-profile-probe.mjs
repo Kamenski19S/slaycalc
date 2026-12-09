@@ -1,57 +1,76 @@
 import { createServer } from "node:http";
 
-const profileUrl = "https://slaylands.top/api/profile/116382972/view";
+const siteOrigin = "https://kamenski19s.github.io";
 const port = Number(process.env.PORT ?? 10000);
 
-async function probe(fetchProfile = fetch) {
+function numericFields(value) {
+  return Object.fromEntries(
+    Object.entries(value ?? {}).filter(([, field]) => Number.isFinite(field) || typeof field === "boolean"),
+  );
+}
+
+function publicProfile(data) {
+  const character = data?.character;
+  const combat = numericFields(character?.combat);
+  if (!Object.values(combat).some(Number.isFinite)) return null;
+
+  return {
+    user: {
+      firstName: typeof data.user?.firstName === "string" ? data.user.firstName : undefined,
+    },
+    character: {
+      level: Number.isFinite(character.level) ? character.level : undefined,
+      currentWave: Number.isFinite(character.currentWave) ? character.currentWave : undefined,
+      maxWave: Number.isFinite(character.maxWave) ? character.maxWave : undefined,
+      combat,
+      baseStats: numericFields(character.baseStats),
+      magic: Array.isArray(character.magic) ? character.magic
+        .filter(spell => typeof spell?.id === "string")
+        .map(spell => ({
+          id: spell.id,
+          level: Number.isFinite(spell.level) ? spell.level : undefined,
+          ...Object.fromEntries(Object.entries(spell).filter(([key, value]) =>
+            (key === "slot" || key.endsWith("Slot")) && Number.isInteger(value) && value > 0)),
+        })) : [],
+    },
+  };
+}
+
+function send(response, status, data, origin) {
+  const headers = {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    Vary: "Origin",
+  };
+  if (origin === siteOrigin) headers["Access-Control-Allow-Origin"] = siteOrigin;
+  response.writeHead(status, headers).end(JSON.stringify(data));
+}
+
+createServer(async (request, response) => {
+  const origin = request.headers.origin;
+  const reply = (status, data) => send(response, status, data, origin);
+  if (origin && origin !== siteOrigin) return reply(403, { error: "origin_not_allowed" });
+  if (request.method !== "GET") return reply(405, { error: "method_not_allowed" });
+  if (request.url === "/") return reply(200, { status: "ready" });
+  const match = /^\/profile\/([1-9]\d{0,19})$/.exec(request.url);
+  if (!match) return reply(404, { error: "route_not_found" });
+
   try {
-    const response = await fetchProfile(profileUrl, {
+    const upstream = await fetch("https://slaylands.top/api/profile/" + match[1] + "/view", {
       method: "POST",
       headers: { Accept: "*/*" },
       redirect: "error",
       signal: AbortSignal.timeout(12000),
     });
-    let profileJson = false;
-    if (response.ok && response.headers.get("content-type")?.includes("json")) {
-      const data = await response.json().catch(() => null);
-      profileJson = Boolean(data?.user && data?.character?.combat);
-    } else {
-      await response.body?.cancel();
+    if (!upstream.ok) {
+      await upstream.body?.cancel();
+      const status = [401, 403, 404, 429].includes(upstream.status) ? upstream.status : 502;
+      return reply(status, { error: "slaylands_response" });
     }
-
-    return {
-      status: "complete",
-      upstreamStatus: response.status,
-      profileJson,
-    };
+    const data = publicProfile(await upstream.json());
+    if (!data) return reply(502, { error: "invalid_profile" });
+    reply(200, data);
   } catch (error) {
-    return {
-      status: "request_failed",
-      reason: error.name === "TimeoutError" ? "timeout" : "network",
-      profileJson: false,
-    };
+    reply(error.name === "TimeoutError" ? 504 : 502, { error: "slaylands_unavailable" });
   }
-}
-
-let result = { status: "checking" };
-let started = false;
-
-createServer((request, response) => {
-  if (request.method !== "GET" || request.url !== "/") {
-    response.writeHead(404).end();
-    return;
-  }
-  if (!started) {
-    started = true;
-    probe().then(value => {
-      result = value;
-      console.log(JSON.stringify(result));
-    });
-  }
-
-  response.writeHead(200, {
-    "Content-Type": "application/json; charset=utf-8",
-    "Cache-Control": "no-store",
-  });
-  response.end(JSON.stringify(result));
-}).listen(port, "0.0.0.0", () => console.log("SlayCalc probe ready"));
+}).listen(port, "0.0.0.0", () => console.log("SlayCalc profile service ready"));
