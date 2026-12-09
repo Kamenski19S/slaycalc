@@ -5,8 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#11141b">
   <title>SlayCalc — калькулятор SlayLands</title>
-  <link rel="stylesheet" href="./styles.css?v=profile-lookup">
-  <script defer src="./app.js?v=profile-lookup"></script>
+  <link rel="stylesheet" href="./styles.css?v=spell-catalog">
+  <script defer src="./spell-data.js?v=spell-catalog"></script>
+  <script defer src="./spell-calculator.js?v=spell-catalog"></script>
+  <script defer src="./app.js?v=spell-catalog"></script>
 </head>
 <body>
   <div class="shell">
@@ -26,17 +28,7 @@
           <button type="submit">Показать профиль</button>
         </div>
       </form>
-      <section class="upload" aria-label="Импорт профиля">
-        <div class="upload-text">
-          <h2>Экспорт персонажа</h2>
-          <p>JSON-файл обрабатывается на устройстве.</p>
-        </div>
-        <label class="picker">
-          <span>Выбрать JSON</span>
-          <input id="profile-file" type="file" accept=".json,application/json" aria-label="Выбрать JSON профиля">
-        </label>
-      </section>
-      <p id="import-status" class="status" role="status"></p>
+      <p id="lookup-status" class="status" role="status"></p>
       <section id="profile" class="profile" aria-labelledby="profile-title" hidden>
         <div class="section-head">
           <div>
@@ -54,6 +46,29 @@
           <ul id="spells" class="spells"></ul>
           <p id="empty-spells" hidden>В профиле нет заклинаний для этого режима.</p>
         </div>
+      </section>
+      <section class="spell-panel catalog" aria-labelledby="catalog-title">
+        <h2 id="catalog-title">Калькулятор заклинаний</h2>
+        <div class="catalog-fields">
+          <label>Заклинание <select id="spell-select"></select></label>
+          <label>Уровень предпросмотра <select id="spell-level"></select></label>
+          <label>Эволюция <select id="spell-evolution"></select></label>
+        </div>
+        <p id="spell-context"></p>
+        <div class="catalog-actions">
+          <button type="button" class="text-button" id="spell-preset">Ранги примера</button>
+          <button type="button" class="text-button" id="spell-clear">Убрать ранги</button>
+        </div>
+        <div id="spell-mastery" class="mastery-grid"></div>
+        <p id="spell-points" aria-live="polite"></p>
+        <p id="spell-evolution-note"></p>
+        <div class="spell-results">
+          <table>
+            <thead><tr><th scope="col">Параметр</th><th scope="col">Без прокачки</th><th scope="col">С прокачкой</th></tr></thead>
+            <tbody id="spell-results"></tbody>
+          </table>
+        </div>
+        <ul id="spell-notes" class="spell-notes"></ul>
       </section>
     </main>
   </div>

@@ -79,9 +79,8 @@ const number = new Intl.NumberFormat("ru", { maximumFractionDigits: 2 });
 const percent = new Intl.NumberFormat("ru", { style: "percent", maximumFractionDigits: 2 });
 const lookup = document.querySelector("#profile-lookup");
 const playerIdInput = document.querySelector("#player-id");
-const fileInput = document.querySelector("#profile-file");
 const profile = document.querySelector("#profile");
-const status = document.querySelector("#import-status");
+const status = document.querySelector("#lookup-status");
 const mode = document.querySelector("#mode");
 const spells = document.querySelector("#spells");
 const metrics = document.querySelector("#metrics");
@@ -90,7 +89,7 @@ const emptySpells = document.querySelector("#empty-spells");
 const extraMetrics = document.createElement("div");
 metrics.after(extraMetrics);
 let magic = [];
-let importVersion = 0;
+let lookupVersion = 0;
 let activeLookup;
 
 for (const [key, label] of Object.entries(modes)) {
@@ -112,10 +111,17 @@ function renderSpells() {
 
   spells.replaceChildren(...assigned.map(spell => {
     const row = document.createElement("li");
-    const title = Object.hasOwn(spellNames, spell.id) ? spellNames[spell.id] : spell.id;
+    const card = spellCalculator.find(spell.id);
+    const title = card?.name ?? spellNames[spell.id] ?? spell.id;
+    const label = makeElement(card ? "button" : "span", title);
+    if (card) {
+      label.type = "button";
+      label.className = "spell-link";
+      label.addEventListener("click", () => spellCalculator.open(spell));
+    }
     row.append(
       makeElement("span", spell[modeKey]),
-      makeElement("span", title),
+      label,
       makeElement("span", Number.isFinite(spell.level) ? "Ур. " + spell.level : ""),
     );
     return row;
@@ -161,7 +167,7 @@ function appendMetricGroup(title, cards) {
   extraMetrics.append(group);
 }
 
-function renderProfile(exported, live = false) {
+function renderProfile(exported) {
   const character = exported?.character;
   const primary = metricCards(stats, character?.combat);
   const additional = metricCards(additionalStats, character?.combat);
@@ -180,14 +186,15 @@ function renderProfile(exported, live = false) {
   }
   if (Number.isFinite(character.level)) details.push("Уровень " + number.format(character.level));
   if (Number.isFinite(character.currentWave)) {
-    details.push((live ? "Волна " : "Волна в экспорте ") + number.format(character.currentWave));
+    details.push("Волна " + number.format(character.currentWave));
   }
   if (Number.isFinite(character.maxWave) && character.maxWave !== character.currentWave) {
-    details.push((live ? "Макс. волна " : "Макс. волна в экспорте ") + number.format(character.maxWave));
+    details.push("Макс. волна " + number.format(character.maxWave));
   }
   summary.textContent = details.join(" · ");
 
   magic = Array.isArray(character.magic) ? character.magic : [];
+  spellCalculator.setProfile(magic);
   mode.value = "slot";
   renderSpells();
   profile.hidden = false;
@@ -200,7 +207,7 @@ function showStatus(message, isError = false) {
 
 function beginLoad() {
   activeLookup?.abort();
-  return ++importVersion;
+  return ++lookupVersion;
 }
 
 function showLoadError(message) {
@@ -234,17 +241,17 @@ lookup.addEventListener("submit", async event => {
       signal: controller.signal,
       credentials: "omit",
     });
-    if (version !== importVersion) return;
+    if (version !== lookupVersion) return;
     if (!response.ok) {
       showLoadError(lookupError(response.status));
       return;
     }
     const data = await response.json();
-    if (version !== importVersion) return;
-    renderProfile(data, true);
+    if (version !== lookupVersion) return;
+    renderProfile(data);
     showStatus("Профиль загружен из SlayLands.");
   } catch (error) {
-    if (version !== importVersion) return;
+    if (version !== lookupVersion) return;
     const message = error.name === "AbortError"
       ? "SlayLands долго отвечает. Попробуй ещё раз."
       : "Не удалось получить профиль из SlayLands.";
@@ -252,26 +259,6 @@ lookup.addEventListener("submit", async event => {
   } finally {
     clearTimeout(timeout);
     if (activeLookup === controller) activeLookup = undefined;
-  }
-});
-
-fileInput.addEventListener("change", async () => {
-  const file = fileInput.files[0];
-  fileInput.value = "";
-  if (!file) return;
-  const version = beginLoad();
-  showStatus("Читаю файл…");
-  try {
-    const content = await file.text();
-    if (version !== importVersion) return;
-    renderProfile(JSON.parse(content));
-    showStatus("Профиль загружен.");
-  } catch (error) {
-    if (version !== importVersion) return;
-    const message = error instanceof SyntaxError
-      ? "Файл не удалось прочитать как JSON."
-      : error.message;
-    showLoadError(message);
   }
 });
 
@@ -285,7 +272,8 @@ document.querySelector("#clear-profile").addEventListener("click", () => {
   summary.textContent = "";
   magic = [];
   showStatus("");
-  fileInput.focus();
+  spellCalculator.setProfile(magic);
+  playerIdInput.focus();
 });
 
 // Telegram puts its launch parameters in the URL fragment. The standalone
