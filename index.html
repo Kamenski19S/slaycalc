@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#11141b">
   <title>SlayCalc — калькулятор SlayLands</title>
-  <link rel="stylesheet" href="./styles.css">
-  <script defer src="./app.js"></script>
+  <link rel="stylesheet" href="./styles.css?v=profile-lookup">
+  <script defer src="./app.js?v=profile-lookup"></script>
 </head>
 <body>
   <div class="shell">
@@ -17,8 +17,15 @@
     <main>
       <section class="intro" aria-labelledby="page-title">
         <h1 id="page-title">Профиль<br class="wide-break"> персонажа</h1>
-        <p>Открой экспорт SlayLands, чтобы увидеть боевые показатели и сборки по режимам.</p>
+        <p>Введи игровой ID SlayLands, чтобы увидеть боевые показатели и сборки по режимам.</p>
       </section>
+      <form class="upload lookup" id="profile-lookup">
+        <label for="player-id">Игровой ID SlayLands</label>
+        <div class="lookup-controls">
+          <input id="player-id" type="text" inputmode="numeric" autocomplete="off" required>
+          <button type="submit">Показать профиль</button>
+        </div>
+      </form>
       <section class="upload" aria-label="Импорт профиля">
         <div class="upload-text">
           <h2>Экспорт персонажа</h2>
@@ -28,8 +35,8 @@
           <span>Выбрать JSON</span>
           <input id="profile-file" type="file" accept=".json,application/json" aria-label="Выбрать JSON профиля">
         </label>
-        <p id="import-status" class="status" role="status"></p>
       </section>
+      <p id="import-status" class="status" role="status"></p>
       <section id="profile" class="profile" aria-labelledby="profile-title" hidden>
         <div class="section-head">
           <div>
@@ -45,7 +52,7 @@
             <label class="mode-label">Режим <select id="mode"></select></label>
           </div>
           <ul id="spells" class="spells"></ul>
-          <p id="empty-spells" hidden>В экспорте нет заклинаний для этого режима.</p>
+          <p id="empty-spells" hidden>В профиле нет заклинаний для этого режима.</p>
         </div>
       </section>
     </main>

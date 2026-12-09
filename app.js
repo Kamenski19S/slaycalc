@@ -77,6 +77,8 @@ const spellNames = {
 
 const number = new Intl.NumberFormat("ru", { maximumFractionDigits: 2 });
 const percent = new Intl.NumberFormat("ru", { style: "percent", maximumFractionDigits: 2 });
+const lookup = document.querySelector("#profile-lookup");
+const playerIdInput = document.querySelector("#player-id");
 const fileInput = document.querySelector("#profile-file");
 const profile = document.querySelector("#profile");
 const status = document.querySelector("#import-status");
@@ -89,6 +91,7 @@ const extraMetrics = document.createElement("div");
 metrics.after(extraMetrics);
 let magic = [];
 let importVersion = 0;
+let activeLookup;
 
 for (const [key, label] of Object.entries(modes)) {
   mode.add(new Option(label, key));
@@ -158,12 +161,12 @@ function appendMetricGroup(title, cards) {
   extraMetrics.append(group);
 }
 
-function renderProfile(exported) {
+function renderProfile(exported, live = false) {
   const character = exported?.character;
   const primary = metricCards(stats, character?.combat);
   const additional = metricCards(additionalStats, character?.combat);
   if (!primary.length && !additional.length) {
-    throw new Error("В JSON нет боевых показателей SlayLands.");
+    throw new Error("В профиле нет боевых показателей SlayLands.");
   }
 
   metrics.replaceChildren(...primary);
@@ -177,10 +180,10 @@ function renderProfile(exported) {
   }
   if (Number.isFinite(character.level)) details.push("Уровень " + number.format(character.level));
   if (Number.isFinite(character.currentWave)) {
-    details.push("Волна в экспорте " + number.format(character.currentWave));
+    details.push((live ? "Волна " : "Волна в экспорте ") + number.format(character.currentWave));
   }
   if (Number.isFinite(character.maxWave) && character.maxWave !== character.currentWave) {
-    details.push("Макс. волна в экспорте " + number.format(character.maxWave));
+    details.push((live ? "Макс. волна " : "Макс. волна в экспорте ") + number.format(character.maxWave));
   }
   summary.textContent = details.join(" · ");
 
@@ -195,11 +198,68 @@ function showStatus(message, isError = false) {
   status.classList.toggle("error", isError);
 }
 
+function beginLoad() {
+  activeLookup?.abort();
+  return ++importVersion;
+}
+
+function showLoadError(message) {
+  showStatus(profile.hidden ? message : message + " Показан предыдущий профиль.", true);
+}
+
+function lookupError(statusCode) {
+  if (statusCode === 404) return "Профиль по этому ID не найден.";
+  if (statusCode === 401 || statusCode === 403) return "SlayLands ограничил доступ к профилю.";
+  if (statusCode === 504) return "SlayLands долго отвечает. Попробуй ещё раз.";
+  if (statusCode === 429) return "Слишком много запросов. Попробуй чуть позже.";
+  return "SlayLands временно не может загрузить профиль.";
+}
+
+lookup.addEventListener("submit", async event => {
+  event.preventDefault();
+  const version = beginLoad();
+  const playerId = playerIdInput.value.trim();
+  if (!/^[1-9]\d{0,19}$/.test(playerId)) {
+    showLoadError("Введи игровой ID цифрами.");
+    return;
+  }
+
+  showStatus("Загружаю профиль из SlayLands. При первом запуске это может занять до минуты…");
+  const controller = new AbortController();
+  activeLookup = controller;
+  const timeout = setTimeout(() => controller.abort(), 75000);
+  try {
+    const url = "https://slaycalc-api-test.onrender.com/profile/" + playerId;
+    const response = await fetch(url, {
+      signal: controller.signal,
+      credentials: "omit",
+    });
+    if (version !== importVersion) return;
+    if (!response.ok) {
+      showLoadError(lookupError(response.status));
+      return;
+    }
+    const data = await response.json();
+    if (version !== importVersion) return;
+    renderProfile(data, true);
+    showStatus("Профиль загружен из SlayLands.");
+  } catch (error) {
+    if (version !== importVersion) return;
+    const message = error.name === "AbortError"
+      ? "SlayLands долго отвечает. Попробуй ещё раз."
+      : "Не удалось получить профиль из SlayLands.";
+    showLoadError(message);
+  } finally {
+    clearTimeout(timeout);
+    if (activeLookup === controller) activeLookup = undefined;
+  }
+});
+
 fileInput.addEventListener("change", async () => {
   const file = fileInput.files[0];
   fileInput.value = "";
   if (!file) return;
-  const version = ++importVersion;
+  const version = beginLoad();
   showStatus("Читаю файл…");
   try {
     const content = await file.text();
@@ -211,13 +271,13 @@ fileInput.addEventListener("change", async () => {
     const message = error instanceof SyntaxError
       ? "Файл не удалось прочитать как JSON."
       : error.message;
-    showStatus(profile.hidden ? message : message + " Показан предыдущий профиль.", true);
+    showLoadError(message);
   }
 });
 
 mode.addEventListener("change", renderSpells);
 document.querySelector("#clear-profile").addEventListener("click", () => {
-  importVersion += 1;
+  beginLoad();
   profile.hidden = true;
   metrics.replaceChildren();
   extraMetrics.replaceChildren();
