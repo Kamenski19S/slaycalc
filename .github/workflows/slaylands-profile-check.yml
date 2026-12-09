@@ -1,0 +1,43 @@
+name: SlayLands profile API check
+on:
+  push:
+    branches:
+      - diagnostics/slaylands-profile-post
+    paths:
+      - .github/workflows/slaylands-profile-check.yml
+permissions: {}
+jobs:
+  profile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Send empty POST and validate the response
+        run: |
+          python3 - <<'PY'
+          import json
+          from urllib.error import HTTPError, URLError
+          from urllib.request import Request, urlopen
+
+          url = 'https://slaylands.top/api/profile/116382972/view'
+          req = Request(url, method='POST', headers={'Accept': '*/*', 'Content-Length': '0'})
+          try:
+              with urlopen(req, timeout=15) as response:
+                  print('HTTP status:', response.status)
+                  payload = json.load(response)
+          except HTTPError as error:
+              print('HTTP status:', error.code)
+              print('Profile JSON: no')
+              raise SystemExit(1)
+          except (URLError, TimeoutError, ValueError):
+              print('Profile JSON: no')
+              raise SystemExit(1)
+
+          valid = (
+              isinstance(payload, dict)
+              and isinstance(payload.get('user'), dict)
+              and isinstance(payload.get('character'), dict)
+              and isinstance(payload['character'].get('combat'), dict)
+          )
+          print('Profile JSON:', 'yes' if valid else 'no')
+          raise SystemExit(0 if valid else 1)
+          PY
