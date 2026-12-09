@@ -210,6 +210,7 @@ function showLoadError(message) {
 function lookupError(statusCode) {
   if (statusCode === 404) return "Профиль по этому ID не найден.";
   if (statusCode === 401 || statusCode === 403) return "SlayLands ограничил доступ к профилю.";
+  if (statusCode === 504) return "SlayLands долго отвечает. Попробуй ещё раз.";
   if (statusCode === 429) return "Слишком много запросов. Попробуй чуть позже.";
   return "SlayLands временно не может загрузить профиль.";
 }
@@ -218,20 +219,19 @@ lookup.addEventListener("submit", async event => {
   event.preventDefault();
   const version = beginLoad();
   const playerId = playerIdInput.value.trim();
-  if (!/^\d+$/.test(playerId) || !/[1-9]/.test(playerId)) {
+  if (!/^[1-9]\d{0,19}$/.test(playerId)) {
     showLoadError("Введи игровой ID цифрами.");
     return;
   }
 
-  showStatus("Загружаю профиль из SlayLands…");
+  showStatus("Загружаю профиль из SlayLands. При первом запуске это может занять до минуты…");
   const controller = new AbortController();
   activeLookup = controller;
-  const timeout = setTimeout(() => controller.abort(), 12000);
+  const timeout = setTimeout(() => controller.abort(), 75000);
   try {
-    const url = "https://slaylands.top/api/profile/" + playerId + "/view";
+    const url = "https://slaycalc-api-test.onrender.com/profile/" + playerId;
     const response = await fetch(url, {
       signal: controller.signal,
-      method: "POST",
       credentials: "omit",
     });
     if (version !== importVersion) return;
