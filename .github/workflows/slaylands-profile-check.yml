@@ -19,13 +19,32 @@ jobs:
           from urllib.request import Request, urlopen
 
           url = 'https://slaylands.top/api/profile/116382972/view'
-          req = Request(url, method='POST', headers={'Accept': '*/*', 'Content-Length': '0'})
+          req = Request(url, method='POST', headers={
+              'Accept': '*/*',
+              'Accept-Language': 'ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7',
+              'Cache-Control': 'no-cache',
+              'Pragma': 'no-cache',
+              'Content-Length': '0',
+          })
           try:
               with urlopen(req, timeout=15) as response:
                   print('HTTP status:', response.status)
                   payload = json.load(response)
           except HTTPError as error:
               print('HTTP status:', error.code)
+              for header in ('Content-Type', 'Server', 'CF-Mitigated', 'CF-Ray', 'WWW-Authenticate'):
+                  value = error.headers.get(header)
+                  if value:
+                      print(header + ':', value)
+              try:
+                  details = json.loads(error.read(4096))
+              except (ValueError, TimeoutError):
+                  details = {}
+              if isinstance(details, dict):
+                  for key in ('error_code', 'error_name'):
+                      value = details.get(key)
+                      if type(value) is int or (isinstance(value, str) and value.isidentifier()):
+                          print(key + ':', value)
               print('Profile JSON: no')
               raise SystemExit(1)
           except (URLError, TimeoutError, ValueError):
