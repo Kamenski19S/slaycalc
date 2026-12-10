@@ -188,11 +188,20 @@ function renderMatrix() {
   const headings = head.insertRow();
   const columns = [["Заклинание", ""], ...Object.entries(modes).map(([key, title]) => [title, key])];
   for (const [title, key] of columns) {
-    const heading = makeElement("th", shortModes[key] ?? title);
+    const heading = makeElement("th", key ? "" : title);
     heading.scope = "col";
-    if (shortModes[key]) {
-      heading.title = title;
-      heading.setAttribute("aria-label", title);
+    if (key) {
+      const button = makeElement("button", shortModes[key] ?? title);
+      button.type = "button";
+      button.className = "matrix-mode";
+      button.title = title;
+      button.setAttribute("aria-label", title);
+      button.addEventListener("click", () => {
+        if (mode.value === key) return;
+        mode.value = key;
+        mode.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      heading.append(button);
     }
     heading.dataset.mode = key;
     headings.append(heading);
@@ -241,6 +250,7 @@ function renderMatrixView(reveal) {
   for (const cell of spells.querySelectorAll("[data-mode]")) {
     const current = cell.dataset.mode === key;
     cell.dataset.current = String(current);
+    cell.querySelector(".matrix-mode")?.setAttribute("aria-pressed", String(current));
     cell.hidden = single && cell.dataset.mode !== "" && !current;
   }
   if (!reveal) return;
@@ -276,11 +286,92 @@ function renderSpells(reveal = false) {
   const calculation = getCalculation();
   spellCalculator.setCalculation(calculation);
   syncScenario(calculation);
+  renderRotation(calculation);
   renderAnalysis(calculation);
 }
 
 const analysisDuration = document.querySelector("#analysis-duration");
 const compactNumber = new Intl.NumberFormat("ru", { notation: "compact", maximumFractionDigits: 2 });
+
+const rotationPanel = document.querySelector("#build-rotation");
+const slotPanel = document.querySelector("#build-slots");
+const rotationTargets = [...document.querySelectorAll("[data-targets]")];
+const buildViews = [...document.querySelectorAll("[data-build-view]")];
+const rotationSummary = document.querySelector("#rotation-summary");
+const rotationRows = document.querySelector("#rotation-rows");
+let groupSize = 1;
+
+for (const view of buildViews) {
+  view.addEventListener("click", () => {
+    rotationPanel.hidden = view.dataset.buildView !== rotationPanel.id;
+    slotPanel.hidden = !rotationPanel.hidden;
+    for (const choice of buildViews) choice.setAttribute("aria-pressed", String(choice === view));
+    if (slotPanel.hidden) renderRotation(getCalculation());
+    else renderMatrixView(true);
+  });
+}
+for (const choice of rotationTargets) {
+  choice.addEventListener("click", () => {
+    groupSize = Number(choice.dataset.targets);
+    renderRotation(getCalculation());
+  });
+}
+
+const spellRoles = {
+  reflection: "Ответ на удар",
+  "magic-shield": "Щит",
+  "minor-heal": "Лечение",
+  freeze: "Контроль",
+  "time-warp": "Ослабление цели",
+  curse: "Уязвимость цели",
+  berserk: "Усиление героя",
+  "mana-overflow": "Пассивно · мана и урон",
+  "emergency-barrier": "Пассивно · щит",
+  "arcane-echo": "Пассивно · повтор",
+};
+
+function renderRotation(calculation) {
+  if (!calculation || rotationPanel.hidden) return;
+  const { build, target } = calculation;
+  const solo = target.titan || build.mode === "pvpSlot";
+  const count = solo ? 1 : groupSize;
+  for (const choice of rotationTargets) {
+    choice.disabled = solo && Number(choice.dataset.targets) > 1;
+    choice.setAttribute("aria-pressed", String(Number(choice.dataset.targets) === count));
+  }
+  const estimate = battleFormulas.practiceRun(build, target, count);
+  const casts = new Map(estimate?.spells.map(spell => [spell.skill.slot, spell]));
+  const total = estimate?.spells.reduce((sum, spell) => sum + spell.practiceDamage, 0);
+  const delay = estimate?.firstDelay;
+  const manaNote = delay ? "Маны не хватает с " + number.format(delay.time) + " с" : "Маны хватает";
+  const summary = estimate?.spells.length
+    ? manaNote + " · Расход " + compactNumber.format(estimate.spent) + " · Урон магии " + compactNumber.format(total)
+    : estimate ? "В этом режиме нет активных заклинаний." : "Для расчёта минуты не хватает данных профиля.";
+  rotationSummary.textContent = summary;
+  rotationSummary.dataset.shortage = String(Boolean(delay));
+  rotationRows.replaceChildren(...build.skills.map(skill => {
+    const row = document.createElement("tr");
+    const title = document.createElement("th");
+    title.scope = "row";
+    title.append(spellButton(skill, "spell-link"));
+    const spell = casts.get(skill.slot);
+    const perCast = spell?.plan.reduce((sum, event) => sum + event.damage, 0) ?? 0;
+    const role = spellRoles[skill.id] ?? (skill.id.startsWith("aura-of-") ? "Аура" : "");
+    const damage = makeElement("td", perCast > 0 ? compactNumber.format(perCast) : role || "—");
+    if (perCast > 0) damage.title = number.format(perCast);
+    const rate = makeElement("td", spell ? number.format(spell.casts) : "—");
+    if (spell?.delays) {
+      rate.dataset.delayed = "true";
+      rate.title = "Ожиданий маны за минуту: " + spell.delays;
+      rate.append(makeElement("span", " *"));
+      rate.setAttribute("aria-label", spell.casts + " применений, ожиданий маны: " + spell.delays);
+    }
+    const minute = makeElement("td", perCast > 0 ? compactNumber.format(spell.practiceDamage) : "—");
+    if (perCast > 0) minute.title = number.format(spell.practiceDamage);
+    row.append(title, damage, rate, minute);
+    return row;
+  }));
+}
 
 function getCalculation() {
   if (!combatCharacter) return undefined;
@@ -590,6 +681,7 @@ scenarioForm.addEventListener("submit", event => {
   const calculation = getCalculation();
   spellCalculator.setCalculation(calculation);
   syncScenario(calculation);
+  renderRotation(calculation);
   renderAnalysis(calculation);
   const hasFight = Boolean(document.querySelector("#fight-summary").dataset.outcome);
   scenarioStatus.textContent = hasFight
@@ -876,9 +968,6 @@ renderShardPlan();
 
 mode.addEventListener("change", () => renderSpells(true));
 matrixView.addEventListener("change", () => renderMatrixView(true));
-document.querySelector(".matrix-fold").addEventListener("toggle", event => {
-  if (event.currentTarget.open) renderMatrixView(true);
-});
 document.querySelector("#clear-profile").addEventListener("click", () => {
   beginLoad();
   profile.hidden = true;
@@ -887,6 +976,8 @@ document.querySelector("#clear-profile").addEventListener("click", () => {
   metrics.replaceChildren();
   extraMetrics.replaceChildren();
   spells.replaceChildren();
+  rotationRows.replaceChildren();
+  rotationSummary.textContent = "";
   summary.textContent = "";
   magic = [];
   combat = {};

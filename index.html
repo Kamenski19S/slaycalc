@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#171015">
   <title>SlayCalc — калькулятор SlayLands</title>
-  <link rel="stylesheet" href="./styles.css?v=castle-background">
+  <link rel="stylesheet" href="./styles.css?v=rotation-table">
   <script defer src="./spell-data.js?v=spell-catalog"></script>
-  <script defer src="./battle-formulas.js?v=circle-comparison"></script>
+  <script defer src="./battle-formulas.js?v=rotation-table"></script>
   <script defer src="./compact-select.js?v=compact-menus"></script>
   <script defer src="./spell-calculator.js?v=compact-menus"></script>
   <script defer src="./build-advice.js?v=build-advice"></script>
-  <script defer src="./app.js?v=build-advice"></script>
+  <script defer src="./app.js?v=rotation-table"></script>
 </head>
 <body data-screen="home">
   <div class="splash" id="splash" aria-hidden="true" hidden>
@@ -63,15 +63,44 @@
               <h2 id="build-title">Сборки по режимам</h2>
               <label class="mode-label">Режим <select id="mode"></select></label>
             </div>
-            <div class="mode-slots" id="mode-slots" aria-label="Заклинания в порядке слотов"></div>
-            <p id="empty-spells" hidden>В профиле нет заклинаний для этого режима.</p>
-            <details class="fold matrix-fold" open>
-              <summary>Таблица слотов</summary>
-              <label class="matrix-view"><input type="checkbox" id="matrix-view"> Только выбранный режим</label>
-              <div class="matrix-scroll" tabindex="0" role="region" aria-label="Слоты заклинаний по режимам, прокрутка вправо">
-                <table id="spells" class="matrix"></table>
+            <div class="build-switch" role="group" aria-label="Вид таблицы сборки">
+              <button class="text-button" type="button" aria-controls="build-rotation" aria-pressed="true" data-build-view="build-rotation">Расчёт сборки</button>
+              <button class="text-button" type="button" aria-controls="build-slots" aria-pressed="false" data-build-view="build-slots">Слоты по режимам</button>
+            </div>
+            <div id="build-rotation">
+              <div class="section-head build-targets">
+                <div role="group" aria-label="Число целей" id="rotation-targets">
+                  <span>Целей</span>
+                  <button class="text-button" type="button" aria-pressed="true" data-targets="1" aria-label="1 цель">1</button>
+                  <button class="text-button" type="button" aria-pressed="false" data-targets="3" aria-label="3 цели">3</button>
+                  <button class="text-button" type="button" aria-pressed="false" data-targets="5" aria-label="5 целей">5</button>
+                  <button class="text-button" type="button" aria-pressed="false" data-targets="10" aria-label="10 целей">10</button>
+                </div>
+                <span>Прогон 60 с</span>
               </div>
-            </details>
+              <p class="rotation-summary" id="rotation-summary" role="status"></p>
+              <div class="spell-results rotation-results">
+                <table aria-label="Вклад заклинаний за минуту">
+                  <thead><tr><th scope="col">Заклинание</th><th scope="col">Урон за раз</th><th scope="col">Раз в мин.</th><th scope="col">Урон в мин.</th></tr></thead>
+                  <tbody id="rotation-rows"></tbody>
+                </table>
+              </div>
+              <details class="fold">
+                <summary>Как считается минута</summary>
+                <p class="analysis-note">Цели одинаковые, стоят в зоне действия и живут всю минуту. Герой применяет заклинания по готовности и порядку слотов, пока хватает маны. Щит, лечение и контроль проверяются по готовности. Звёздочка означает, что заклинание ждало ману. Атаки оружием определяют время срабатывания «Рассекающего удара».</p>
+                <p class="analysis-note">Урон за раз включает подтверждённые попадания и тики одного применения, до усиления от «Переполнения маны». Урон за минуту включает этот бонус и только попадания до конца минуты. Ответное отражение и разрыв щита оцениваются в бою. Пересечения лучей, побочные попадания осколков сферы и контакты орбитальных сфер с дополнительными целями в этот прогон не входят.</p>
+              </details>
+            </div>
+            <div id="build-slots" hidden>
+              <div class="mode-slots" id="mode-slots" aria-label="Заклинания в порядке слотов"></div>
+              <p id="empty-spells" hidden>В профиле нет заклинаний для этого режима.</p>
+              <div class="fold matrix-fold">
+                <label class="matrix-view"><input type="checkbox" id="matrix-view"> Только выбранный режим</label>
+                <div class="matrix-scroll" tabindex="0" role="region" aria-label="Слоты заклинаний по режимам, прокрутка вправо">
+                  <table id="spells" class="matrix"></table>
+                </div>
+              </div>
+            </div>
           </section>
 
           <section class="panel spell-panel" aria-labelledby="analysis-title">

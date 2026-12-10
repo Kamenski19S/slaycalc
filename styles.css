@@ -272,3 +272,24 @@ body:has(#profile:not([hidden])) #home .screen-heading p { display: none; }
 #advice-scenario:empty { display: none; }
 #advice-content { display: grid; gap: .35rem; }
 #advice-content p { color: var(--text); background: var(--bg); padding: .35rem .45rem; border-left: 2px solid var(--border); }
+
+.build-switch, #rotation-targets { display: flex; flex-wrap: wrap; align-items: center; gap: .28rem; }
+.build-switch { margin-top: .35rem; }
+.build-switch button[aria-pressed="true"], #rotation-targets button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: linear-gradient(148deg, var(--glow), var(--panel));
+}
+.build-targets { margin-top: .3rem; color: var(--muted); font-size: .88rem; }
+#rotation-targets button { min-width: 1.8rem; }
+#rotation-targets button:disabled { display: none; }
+.rotation-summary { margin-top: .32rem; padding: .3rem .4rem; border-left: 2px solid var(--heal); background: var(--bg); }
+.rotation-summary[data-shortage="true"] { border-color: var(--damage); color: var(--damage); }
+.rotation-results { overflow: auto; max-height: 19rem; }
+.rotation-results thead { position: sticky; top: 0; background: var(--surface); }
+.rotation-results thead th:first-child { width: 37%; }
+.rotation-results .spell-link { min-height: 1.35rem; }
+.rotation-results td[data-delayed="true"] { color: var(--damage); }
+.matrix-mode {
+  width: 100%; padding: 0; border: 0; background: transparent; color: inherit; overflow-wrap: anywhere;
+}
+.matrix-mode:is(:hover, [aria-pressed="true"]) { color: var(--accent); }

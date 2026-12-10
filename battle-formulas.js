@@ -560,6 +560,54 @@ const battleFormulas = (() => {
     return plan;
   }
 
+  const fullArea = new Set(["meteor", "blizzard", "black-hole", "blade-storm", "implosion", "echo-stomp"]);
+
+  function practicePlan(spell, targets, target) {
+    const plan = hitPlan(spell);
+    const { skill: { id, ranks, evolution }, hit, splash, chainHit, extraHit } = spell;
+    const neighbors = targets - 1;
+    const add = (damage, delay) => {
+      if (damage > 0) plan.push({ damage, delay });
+    };
+
+    if (neighbors && fullArea.has(id)) {
+      for (const event of plan) event.damage *= targets;
+    } else if (neighbors && id === "chain-lightning") {
+      const chainLength = 5 + ranks[2] + (evolution === 0 ? 5 : 0);
+      const retention = .85 + (ranks[3] ? .07 : 0) + (evolution === 0 ? .05 : 0);
+      for (let hop = 1; hop < Math.min(targets, chainLength); hop++) {
+        add(chainHit * retention ** hop, 0);
+      }
+      if (evolution === 1) add(extraHit * Math.min(neighbors, 6), 0);
+    } else if (neighbors && (id === "fireball" || id === "cleave-splash" || id === "doom")) {
+      add(splash * neighbors, plan[0]?.delay ?? 0);
+      if (id === "fireball") {
+        if (evolution === 0) {
+          for (let tick = 1; tick <= 4; tick++) add(spell.dotHit * neighbors, .35 + tick);
+        }
+        for (let tick = 1; tick <= 3; tick++) add(spell.burnHit * neighbors, .35 + tick);
+        if (evolution === 2) add(extraHit * Math.min(neighbors, 3), .35);
+      }
+      if (id === "doom" && evolution === 2) {
+        add(extraHit * Math.min(neighbors, 3), (plan[0]?.delay ?? 0) + 2);
+      }
+    } else if (neighbors && id === "magic-missile") {
+      if (evolution === 0 || evolution === 2) add(extraHit * Math.min(neighbors, evolution === 0 ? 2 : 1), 0);
+    } else if (neighbors && id === "arcane-beam" && chainHit > 0) {
+      for (const event of plan) event.damage += chainHit * neighbors;
+    } else if (neighbors && id === "frozen-orb") {
+      for (const [index, event] of plan.entries()) {
+        const direct = Math.min(targets, ranks[3] && index === plan.length - 1 ? 8 : 3);
+        event.damage *= direct;
+      }
+    } else if (neighbors && id === "blink-strike" && evolution === 0) {
+      for (let jump = 1; jump < Math.min(targets, 3); jump++) add(hit, .18 * jump);
+    }
+    const hitShare = (spell.hitChance ?? 100) / 100;
+    const boss = id === "doom" && target.boss && spell.bossBonus ? 1 + spell.bossBonus / 100 : 1;
+    return plan.map(event => ({ ...event, damage: event.damage * hitShare * boss }));
+  }
+
   function damageTarget(fight, damage) {
     const applied = Math.min(fight.bossHp, damage);
     fight.bossHp -= applied;
@@ -721,13 +769,17 @@ const battleFormulas = (() => {
     return mana;
   }
 
-  function run(build, target, duration, fight, movement = still) {
+  function run(build, target, duration, fight, movement = still, practiceTargets = 0) {
     if (!Number.isFinite(build.usableMana) || !Number.isFinite(build.regen)) return null;
     const interval = 1 / 60;
     const auraVulnerability = build.auras.reduce((value, aura) => value * (1 + (aura[target.boss ? "vulnBoss" : "vuln"] ?? 0)), 1);
     const spells = build.skills.filter(skill => Object.hasOwn(active, skill.id)).map(skill => {
       const spell = { skill, ...calculate(skill, build, target), nextAt: 0, casts: 0, delays: 0, waiting: false, auraVulnerability };
       if (fight) spell.plan = hitPlan(spell);
+      if (practiceTargets) {
+        spell.plan = practicePlan(spell, practiceTargets, target);
+        spell.practiceDamage = 0;
+      }
       return spell;
     });
     if (spells.some(spell => !Number.isFinite(spell.mana) || !Number.isFinite(spell.cd))) return null;
@@ -769,9 +821,9 @@ const battleFormulas = (() => {
         const id = spell.skill.id;
         if (fight?.bossHp === 0 || now + 1e-8 < spell.nextAt ||
           (!inRange && !selfCasts.has(id)) ||
-          (id === "minor-heal" && (!fight || fight.hp >= .86 * fight.maxHp)) ||
+          (!practiceTargets && id === "minor-heal" && (!fight || fight.hp >= .86 * fight.maxHp)) ||
           (id === "cleave-splash" && !weaponReady) ||
-          ((id === "freeze" || id === "time-warp") && !target.boss && !target.pvp &&
+          (!practiceTargets && (id === "freeze" || id === "time-warp") && !target.boss && !target.pvp &&
             (!fight || id === "time-warp" || fight.hp >= .35 * fight.maxHp))) continue;
         if (fight && id === "magic-shield" && fight.shield > 0 && fight.shieldUntil - now >= 1) continue;
         if (mana + 1e-8 < spell.mana) {
@@ -787,6 +839,12 @@ const battleFormulas = (() => {
         spell.casts++;
         spell.waiting = false;
         if (fight) castAtTarget(fight, spell, now, step, interval, mana / build.usableMana, build, target);
+        if (practiceTargets && spell.plan.length) {
+          const boost = overflowMultiplier(build.overflow, mana / build.usableMana);
+          for (const event of spell.plan) {
+            if (now + event.delay < duration) spell.practiceDamage += event.damage * boost;
+          }
+        }
         const uptime = ["magic-shield", "reflection", "berserk"].includes(id)
           ? (spell.duration ?? (id === "berserk" ? 9 + spell.skill.ranks[2] + (spell.skill.evolution === 2 ? 3 : 0) : 0)) : 0;
         spell.nextAt = now + Math.max(spell.cd, fight && id === "magic-shield" ? 0 : uptime - (id === "magic-shield" ? 1 : 0));
@@ -814,6 +872,12 @@ const battleFormulas = (() => {
     if (trace.at(-1)?.time !== elapsed) trace.push({ time: elapsed, mana });
     const outcome = !fight ? undefined : !fight.hp ? "defeat" : target.titan ? "survived" : !fight.bossHp ? "victory" : "timeout";
     return { spells, mana, minimum, spent, firstDelay, trace, duration: elapsed, outcome, fight };
+  }
+
+  function practiceRun(build, target, targets) {
+    const enemy = build.mode === "pvpSlot" ? { ...target, pvp: true } : target;
+    const count = enemy.titan || enemy.pvp ? 1 : targets;
+    return run(build, enemy, 60, undefined, still, count);
   }
 
   function manaRun(build, target, duration) {
@@ -871,5 +935,5 @@ const battleFormulas = (() => {
     return result;
   }
 
-  return { normalize, loadout, targetForMode, arenaTarget, calculate, manaRun, stationaryRun, circlingRun, winScenarios, titanRules, circleDefaults };
+  return { normalize, loadout, targetForMode, arenaTarget, calculate, practiceRun, manaRun, stationaryRun, circlingRun, winScenarios, titanRules, circleDefaults };
 })();
