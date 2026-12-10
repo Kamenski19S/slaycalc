@@ -288,12 +288,15 @@ function getCalculation() {
   const baseTarget = battleFormulas.targetForMode(combatCharacter, key, selectedWaves.get(key));
   const custom = selectedEncounters.get(key) ?? {};
   const target = { ...baseTarget, ...custom };
-  const label = modes[key] + (target.wave ? " · волна " + number.format(target.wave) : " · до сопротивления цели");
+  const qualifier = target.titan ? " · общая цель" : target.wave
+    ? " · волна " + number.format(target.wave) : " · до сопротивления цели";
+  const label = modes[key] + qualifier;
   return { build, target, label, baseTarget, custom };
 }
 
 const scenarioForm = document.querySelector("#analysis-scenario");
 const waveInput = document.querySelector("#analysis-wave");
+const titanCurseInput = document.querySelector("#titan-curse");
 const enemyInputs = {
   health: document.querySelector("#enemy-health"),
   receivedHit: document.querySelector("#enemy-hit"),
@@ -302,19 +305,50 @@ const enemyInputs = {
 const scenarioStatus = document.querySelector("#analysis-status");
 
 function syncScenario(calculation) {
+  const titan = !!calculation?.target.titan;
   const hasWave = Number.isFinite(calculation?.target.wave);
+  document.querySelector("#analysis-duration-field").hidden = titan;
+  document.querySelector("#titan-duration").hidden = !titan;
+  document.querySelector("#titan-curse-field").hidden = !titan;
+  document.querySelector("#analysis-overrides").hidden = titan;
+  titanCurseInput.disabled = !titan;
+  titanCurseInput.value = titan ? String(calculation.target.cursePercent) : "";
   document.querySelector("#analysis-wave-field").hidden = !hasWave;
-  document.querySelector("#analysis-submit").textContent = hasWave ? "Рассчитать волну" : "Рассчитать бой";
+  document.querySelector("#analysis-submit").textContent = titan ? "Оценить попытку" : hasWave ? "Рассчитать волну" : "Рассчитать бой";
   waveInput.required = hasWave;
   waveInput.value = hasWave ? String(calculation.target.wave) : "";
   for (const [key, input] of Object.entries(enemyInputs)) {
     const inputValue = calculation?.custom[key];
+    input.disabled = titan;
     input.value = Number.isFinite(inputValue) ? String(inputValue) : "";
     const typical = calculation?.baseTarget[key];
     input.placeholder = Number.isFinite(typical) ? String(typical) : "Из своего боя";
   }
   scenarioStatus.textContent = "";
   scenarioStatus.classList.remove("error");
+}
+
+function renderTitan(result, heading, sheet, explanation, limit) {
+  limit.textContent = "Модель личного вклада с постоянной целью в радиусе. Общий прогресс рейда и урон других игроков зависят от текущего Титана.";
+  if (!result?.fight) {
+    heading.textContent = "Для оценки нужны HP и мана из профиля";
+    explanation.textContent = "Попытка длится 180 секунд. Проклятие снимает долю максимального HP каждую секунду.";
+    return;
+  }
+  const { fight } = result;
+  const fullAttempt = result.outcome === "survived";
+  heading.textContent = fullAttempt ? "Выдержал 3 минуты в модели" : "Проклятие остановило попытку на " + number.format(result.duration) + " с";
+  sheet.append(...metricCards({
+    damage: "Личный урон", player: "HP на финише", curse: "Проклятие за тик",
+  }, { damage: Math.round(fight.damageDealt), player: Math.round(fight.hp), curse: Math.round(fight.incoming) }));
+  if (fullAttempt) {
+    explanation.textContent = "Щиты поглотили " + number.format(Math.round(fight.blocked)) +
+      " HP проклятия, исцеление и регенерация вернули " + number.format(Math.round(fight.healed)) + " HP.";
+  } else {
+    const gap = Math.max(1, Math.floor(fight.fatal.hit - fight.fatal.health) + 1);
+    explanation.textContent = "На последний тик не хватило " + number.format(gap) +
+      " HP или поглощения. Осталось " + number.format(Math.max(0, battleFormulas.titanRules.duration - result.duration)) + " с попытки.";
+  }
 }
 
 function renderFight(result, calculation, seconds) {
@@ -328,8 +362,12 @@ function renderFight(result, calculation, seconds) {
   alternatives.hidden = true;
   card.hidden = !calculation;
   if (!calculation) return;
-  card.dataset.outcome = result?.outcome ?? "";
+  card.dataset.outcome = result?.outcome === "survived" ? "victory" : result?.outcome ?? "";
   sheet.replaceChildren();
+  if (calculation.target.titan) {
+    renderTitan(result, heading, sheet, explanation, limit);
+    return;
+  }
   if (!result?.fight) {
     heading.textContent = "Для оценки боя нужны данные цели";
     explanation.textContent = "Укажи HP противника, урон принятого удара без щита и интервал в «Параметрах противника».";
@@ -390,7 +428,7 @@ function renderAnalysis(calculation) {
   const castDetails = document.querySelector("#analysis-spells");
   const chart = document.querySelector("#mana-chart");
   const bars = document.querySelector("#mana-bars");
-  const seconds = Number(analysisDuration.value);
+  const seconds = calculation?.target.titan ? battleFormulas.titanRules.duration : Number(analysisDuration.value);
   const encounter = calculation && battleFormulas.stationaryRun(calculation.build, calculation.target, seconds);
   const result = encounter ?? (calculation && battleFormulas.manaRun(calculation.build, calculation.target, seconds));
   targetLabel.textContent = calculation?.label ?? "";
@@ -430,7 +468,7 @@ function renderAnalysis(calculation) {
     const name = makeElement("th", "");
     name.scope = "row";
     name.append(spellButton(spell.skill, "spell-link"));
-    const damage = spell.skill.id === "reflection" ? spell.extraHit : spell.hit;
+    const damage = spell.skill.id === "reflection" && !calculation.target.titan ? spell.extraHit : spell.hit;
     row.append(name, makeElement("td", compactNumber.format(spell.mana)),
       makeElement("td", number.format(spell.cd) + " с"),
       makeElement("td", spell.casts), makeElement("td", Number.isFinite(damage) ? compactNumber.format(damage) : "—"));
@@ -444,7 +482,9 @@ scenarioForm.addEventListener("submit", event => {
   if (!combatCharacter) return;
   const key = mode.value;
   const wave = waveInput.valueAsNumber;
-  const custom = Object.fromEntries(Object.entries(enemyInputs)
+  const custom = key === "titanSlot" ? {
+    cursePercent: Number.isFinite(titanCurseInput.valueAsNumber) ? titanCurseInput.valueAsNumber : battleFormulas.titanRules.baseCursePercent,
+  } : Object.fromEntries(Object.entries(enemyInputs)
     .filter(([, input]) => Number.isFinite(input.valueAsNumber))
     .map(([field, input]) => [field, input.valueAsNumber]));
   if (!waveInput.closest("label").hidden && Number.isInteger(wave)) selectedWaves.set(key, wave);

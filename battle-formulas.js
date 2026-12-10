@@ -42,7 +42,8 @@ const battleFormulas = (() => {
     "black-hole": 1.55, reflection: .8,
   };
   const smallReserveDiscount = new Set(["aura-of-haste", "aura-of-weakness", "aura-of-slowness"]);
-  const bossModes = new Set(["bossSlot", "stoneGiantSlot", "golemSlot", "clanBossSlot", "titanSlot"]);
+  const titanRules = Object.freeze({ duration: 180, baseCursePercent: 2, maxCursePercent: 4 });
+  const bossModes = new Set(["bossSlot", "stoneGiantSlot", "golemSlot", "clanBossSlot"]);
   const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
   const nonnegative = value => Math.max(0, Number.isFinite(value) ? value : 0);
   const number = new Intl.NumberFormat("ru", { maximumFractionDigits: 3 });
@@ -175,6 +176,12 @@ const battleFormulas = (() => {
   }
 
   function targetForMode(character, mode, selectedWave) {
+    if (mode === "titanSlot") {
+      return {
+        titan: true, boss: true, health: Infinity, attackInterval: 1, cursePercent: titanRules.baseCursePercent,
+        defense: 0, mres: 0, luck: 0, hitRating: 1, dodgeRating: 0, criticalResistance: 0,
+      };
+    }
     if (mode === "slot") return waveTarget(selectedWave ?? character?.currentWave);
     if (mode === "bossSlot") {
       const currentWave = character?.currentWave;
@@ -452,6 +459,10 @@ const battleFormulas = (() => {
   }
 
   function incomingHit(build, target) {
+    if (target.titan) {
+      const rate = clamp(target.cursePercent, titanRules.baseCursePercent, titanRules.maxCursePercent) / 100;
+      return build.auras.reduce((hit, aura) => hit * (1 - (aura.reduction ?? 0)), build.combat.maxHp * rate);
+    }
     if (Number.isFinite(target.receivedHit)) return target.receivedHit;
     const combat = build.combat;
     if (!Number.isFinite(target.attackPower) || !Number.isFinite(combat.defense)) return undefined;
@@ -471,15 +482,16 @@ const battleFormulas = (() => {
   function makeFight(build, target) {
     const maxHp = build.combat.maxHp;
     const hit = incomingHit(build, target) * (target.attackScale ?? 1);
-    if (![maxHp, target.health, target.attackInterval, hit].every(value => Number.isFinite(value) && value > 0)) return null;
+    if (![maxHp, target.attackInterval, hit].every(value => Number.isFinite(value) && value > 0) ||
+      (!target.titan && (!Number.isFinite(target.health) || target.health <= 0))) return null;
     return {
       hp: maxHp, maxHp, bossHp: target.health, enemyMaxHp: target.health, incoming: hit,
-      nextEnemy: Math.min(.3, target.attackInterval), shield: 0, shieldUntil: 0,
+      nextEnemy: target.titan ? 1 : Math.min(.3, target.attackInterval), shield: 0, shieldUntil: 0,
       reflectUntil: 0, reflection: null, healUntil: 0, barrierUntil: 0,
-      breakReductionUntil: 0, breakReduction: 0, breakHealing: 0, berserkUntil: 0, berserkAttackSpeed: 0,
+      breakReductionUntil: 0, breakReduction: 0, breakHealing: 0, breakBlast: 0, berserkUntil: 0, berserkAttackSpeed: 0,
       slowUntil: 0, slow: 0, disabledUntil: 0,
       curseUntil: 0, curseMultiplier: 1, vulnerableUntil: 0, vulnerability: 1,
-      time: 0, peakHit: 0, blocked: 0, received: 0, healed: 0, events: [],
+      time: 0, peakHit: 0, blocked: 0, received: 0, healed: 0, damageDealt: 0, events: [],
     };
   }
 
@@ -544,6 +556,12 @@ const battleFormulas = (() => {
     return plan;
   }
 
+  function damageTarget(fight, damage) {
+    const applied = Math.min(fight.bossHp, damage);
+    fight.bossHp -= applied;
+    fight.damageDealt += applied;
+  }
+
   function applyHealing(fight, amount) {
     const restored = Math.min(fight.maxHp - fight.hp, amount);
     fight.hp += restored;
@@ -572,6 +590,7 @@ const battleFormulas = (() => {
       fight.shieldUntil = now + spell.duration;
       fight.breakReduction = ranks[3] ? .2 : 0;
       fight.breakHealing = 0;
+      fight.breakBlast = spell.extraHit ?? 0;
       if (evolution === 2) for (let tick = 1; tick <= 6; tick++) {
         enqueue(tick, { healing: .02 * fight.maxHp });
       }
@@ -626,7 +645,7 @@ const battleFormulas = (() => {
       if (spell.skill.id === "magic-missile" && now < fight.disabledUntil && spell.stunnedBonus) {
         multiplier *= 1 + spell.stunnedBonus / 100;
       }
-      fight.bossHp = Math.max(0, fight.bossHp - event.damage * multiplier);
+      damageTarget(fight, event.damage * multiplier);
       if (fight.bossHp <= 0) return;
       const stun = target.boss ? spell.stunBoss : spell.stun;
       if (stun) fight.disabledUntil = Math.max(fight.disabledUntil, now + stun);
@@ -634,8 +653,9 @@ const battleFormulas = (() => {
   }
 
   function enemyStrike(fight, build, target, now, mana) {
-    if (now < fight.nextEnemy || now < fight.disabledUntil) return mana;
-    const attackSpeed = now < fight.slowUntil ? Math.max(.05, 1 - fight.slow) : 1;
+    // Titan curse follows a wall-clock tick, independent of control and evasion.
+    if (now + 1e-8 < fight.nextEnemy || (!target.titan && now < fight.disabledUntil)) return mana;
+    const attackSpeed = !target.titan && now < fight.slowUntil ? Math.max(.05, 1 - fight.slow) : 1;
     fight.nextEnemy = now + target.attackInterval / attackSpeed;
     let damage = fight.incoming;
     if (now < fight.reflectUntil) damage *= 1 - (fight.reflection.reduction ?? 0) / 100;
@@ -650,12 +670,13 @@ const battleFormulas = (() => {
     if (hasShield && fight.shield <= 0) {
       fight.breakReductionUntil = now + .4;
       if (fight.breakHealing) applyHealing(fight, fight.breakHealing);
+      if (fight.breakBlast > 0) damageTarget(fight, fight.breakBlast);
     }
-    if (hasShield && now < fight.reflectUntil) {
+    if (!target.titan && hasShield && now < fight.reflectUntil) {
       const reflection = fight.reflection;
       const returned = Math.min(reflection.budget, Math.min(damage * reflection.reflect / 100, reflection.cap) + (reflection.extraHit ?? 0));
       reflection.budget -= returned;
-      fight.bossHp = Math.max(0, fight.bossHp - returned);
+      damageTarget(fight, returned);
     }
     const hpBefore = fight.hp;
     fight.hp = Math.max(0, hpBefore - toHealth);
@@ -680,6 +701,7 @@ const battleFormulas = (() => {
         fight.barrierUntil = now + barrier.icd;
         fight.breakHealing = ranks[3] ? fight.maxHp * .03 : 0;
         fight.breakReduction = 0;
+        fight.breakBlast = 0;
       }
     }
     return mana;
@@ -723,7 +745,7 @@ const battleFormulas = (() => {
         applyHealing(fight, nonnegative(build.combat.healthPerSecond) * shieldRegen * (now < fight.healUntil ? 1.2 : 1) * interval);
         if (weaponReady && weaponHit > 0) {
           const damage = weaponHit * weaponChance * (1 + nonnegative(build.combat.doubleStrikeChance));
-          fight.bossHp = Math.max(0, fight.bossHp - damage);
+          damageTarget(fight, damage);
           applyHealing(fight, damage * nonnegative(build.combat.lifeStealRatio));
         }
       }
@@ -762,11 +784,18 @@ const battleFormulas = (() => {
     }
     if (!fight || (fight.hp > 0 && fight.bossHp > 0)) {
       mana = Math.min(build.usableMana, mana + manaRecovery());
-      if (fight) fight.time = duration;
+      if (fight) {
+        fight.time = duration;
+        if (target.titan) {
+          if (duration >= fight.shieldUntil) fight.shield = 0;
+          mana = enemyStrike(fight, build, target, duration, mana);
+          minimum = Math.min(minimum, mana);
+        }
+      }
     }
     const elapsed = fight?.time ?? duration;
     if (trace.at(-1)?.time !== elapsed) trace.push({ time: elapsed, mana });
-    const outcome = !fight ? undefined : !fight.hp ? "defeat" : !fight.bossHp ? "victory" : "timeout";
+    const outcome = !fight ? undefined : !fight.hp ? "defeat" : target.titan ? "survived" : !fight.bossHp ? "victory" : "timeout";
     return { spells, mana, minimum, spent, firstDelay, trace, duration: elapsed, outcome, fight };
   }
 
@@ -776,11 +805,11 @@ const battleFormulas = (() => {
 
   function stationaryRun(build, target, duration) {
     const fight = makeFight(build, target);
-    return fight ? run(build, target, duration, fight) : null;
+    return fight ? run(build, target, target.titan ? titanRules.duration : duration, fight) : null;
   }
 
   function winScenarios(build, target, duration, original) {
-    if (!original?.fight || original.outcome === "victory") return [];
+    if (!original?.fight || original.outcome === "victory" || target.titan) return [];
     const result = [];
     const scenarios = [
       { skill: "health", values: [1.25, 1.5, 2, 3, 4], override: value => [
@@ -814,5 +843,5 @@ const battleFormulas = (() => {
     return result;
   }
 
-  return { normalize, loadout, targetForMode, arenaTarget, calculate, manaRun, stationaryRun, winScenarios };
+  return { normalize, loadout, targetForMode, arenaTarget, calculate, manaRun, stationaryRun, winScenarios, titanRules };
 })();
