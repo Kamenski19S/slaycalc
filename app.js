@@ -52,15 +52,24 @@ const modes = {
   slot: "Волны",
   bossSlot: "Босс волн",
   stoneGiantSlot: "Каменный гигант",
-  pvpSlot: "PvP",
   golemSlot: "Кристальный голем",
-  nightSlot: "Бесконечная ночь",
   clanBossSlot: "Клановый босс",
+  titanSlot: "Титан",
+  pvpSlot: "PvP",
+  nightSlot: "Бесконечная ночь",
   clanTowerSlot: "Клановая башня",
   frontierSlot: "Рубеж",
   clanChampionsSlot: "Чемпионы кланов",
-  titanSlot: "Титан",
   storySlot: "Сюжет",
+};
+
+const shortModes = {
+  stoneGiantSlot: "Кам. гигант",
+  golemSlot: "Крист. голем",
+  clanBossSlot: "Клан. босс",
+  nightSlot: "Беск. ночь",
+  clanTowerSlot: "Клан. башня",
+  clanChampionsSlot: "Чемп. кланов",
 };
 
 const spellNames = {
@@ -83,6 +92,8 @@ const profile = document.querySelector("#profile");
 const status = document.querySelector("#lookup-status");
 const mode = document.querySelector("#mode");
 const spells = document.querySelector("#spells");
+const matrixView = document.querySelector("#matrix-view");
+const matrixScroll = document.querySelector(".matrix-scroll");
 const metrics = document.querySelector("#metrics");
 const summary = document.querySelector("#profile-summary");
 const emptySpells = document.querySelector("#empty-spells");
@@ -173,8 +184,12 @@ function renderMatrix() {
   const headings = head.insertRow();
   const columns = [["Заклинание", ""], ...Object.entries(modes).map(([key, title]) => [title, key])];
   for (const [title, key] of columns) {
-    const heading = makeElement("th", title);
+    const heading = makeElement("th", shortModes[key] ?? title);
     heading.scope = "col";
+    if (shortModes[key]) {
+      heading.title = title;
+      heading.setAttribute("aria-label", title);
+    }
     heading.dataset.mode = key;
     headings.append(heading);
   }
@@ -192,7 +207,9 @@ function renderMatrix() {
       progress.value = spell.level;
       progress.max = 20;
       progress.setAttribute("aria-label", spellTitle(spell) + " · уровень из 20");
-      meter.append(progress, makeElement("span", spell.level + " / 20"));
+      const level = makeElement("span", "ур. " + spell.level);
+      level.title = "Уровень " + spell.level + " из 20";
+      meter.append(progress, level);
       label.append(meter);
     }
     row.append(label);
@@ -213,7 +230,33 @@ function renderMatrix() {
   document.querySelector(".matrix-fold").hidden = !rows.length;
 }
 
-function renderSpells() {
+function renderMatrixView(reveal) {
+  const key = mode.value;
+  const single = matrixView.checked;
+  spells.classList.toggle("single-mode", single);
+  for (const cell of spells.querySelectorAll("[data-mode]")) {
+    const current = cell.dataset.mode === key;
+    cell.dataset.current = String(current);
+    cell.hidden = single && cell.dataset.mode !== "" && !current;
+  }
+  if (!reveal) return;
+  if (single) {
+    matrixScroll.scrollLeft = 0;
+    return;
+  }
+  const header = [...spells.querySelectorAll("thead th")].find(cell => cell.dataset.mode === key);
+  if (!header || !matrixScroll.clientWidth) return;
+  const leading = spells.querySelector("thead th");
+  const area = matrixScroll.getBoundingClientRect();
+  const column = header.getBoundingClientRect();
+  const availableLeft = area.left + matrixScroll.clientLeft + leading.offsetWidth;
+  const availableRight = area.left + matrixScroll.clientLeft + matrixScroll.clientWidth;
+  if (column.left < availableLeft || column.right > availableRight) {
+    matrixScroll.scrollLeft += column.left - availableLeft;
+  }
+}
+
+function renderSpells(reveal = false) {
   const key = mode.value;
   const assigned = assignedTo(magic, key);
   const slots = document.querySelector("#mode-slots");
@@ -225,9 +268,7 @@ function renderSpells() {
     return button;
   }));
   emptySpells.hidden = assigned.length > 0;
-  for (const cell of spells.querySelectorAll("[data-mode]")) {
-    cell.dataset.current = String(cell.dataset.mode === key);
-  }
+  renderMatrixView(reveal);
   const activeCdrLimit = .6;
   const cooldown = combat.cooldownReduction;
   const hasCdr = Number.isFinite(cooldown);
@@ -310,6 +351,7 @@ function renderProfile(exported, playerId) {
   spellCalculator.setProfile(magic);
   mode.value = "slot";
   renderMatrix();
+  matrixScroll.scrollLeft = 0;
   renderSpells();
   profile.hidden = false;
 }
@@ -468,7 +510,11 @@ document.querySelector("#spell-select").addEventListener("spell-profile", event 
 });
 renderShardPlan();
 
-mode.addEventListener("change", renderSpells);
+mode.addEventListener("change", () => renderSpells(true));
+matrixView.addEventListener("change", () => renderMatrixView(true));
+document.querySelector(".matrix-fold").addEventListener("toggle", event => {
+  if (event.currentTarget.open) renderMatrixView(true);
+});
 document.querySelector("#clear-profile").addEventListener("click", () => {
   beginLoad();
   profile.hidden = true;
