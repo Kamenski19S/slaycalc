@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#171015">
   <title>SlayCalc — калькулятор SlayLands</title>
-  <link rel="stylesheet" href="./styles.css?v=live-formulas">
+  <link rel="stylesheet" href="./styles.css?v=wave-fight">
   <script defer src="./spell-data.js?v=spell-catalog"></script>
-  <script defer src="./battle-formulas.js?v=live-formulas"></script>
+  <script defer src="./battle-formulas.js?v=wave-fight"></script>
   <script defer src="./spell-calculator.js?v=live-formulas"></script>
-  <script defer src="./app.js?v=live-formulas"></script>
+  <script defer src="./app.js?v=wave-fight"></script>
 </head>
 <body data-screen="home">
   <div class="splash" id="splash" aria-hidden="true" hidden>
@@ -77,9 +77,29 @@
               <h2 id="analysis-title">Разбор сборки</h2>
               <label class="mode-label">Прогон <select id="analysis-duration"><option value="10">10 с</option><option value="30" selected>30 с</option><option value="60">60 с</option><option value="120">120 с</option></select></label>
             </div>
-            <div class="analysis-target-row">
-              <p id="analysis-target"></p>
-              <label class="mode-label" id="analysis-wave-field">Волна <input id="analysis-wave" type="number" min="1" max="1000000" inputmode="numeric"></label>
+            <form id="analysis-scenario">
+              <div class="analysis-target-row">
+                <p id="analysis-target"></p>
+                <label class="mode-label" id="analysis-wave-field">Волна <input id="analysis-wave" type="number" min="1" max="1000000" inputmode="numeric"></label>
+                <button class="primary analysis-submit" id="analysis-submit" type="submit">Рассчитать волну</button>
+              </div>
+              <details class="fold" id="analysis-overrides">
+                <summary>Параметры противника</summary>
+                <div class="catalog-fields">
+                  <label>HP цели <input id="enemy-health" type="number" min="1" max="1000000000000000" inputmode="numeric"></label>
+                  <label>Урон по герою без щита <input id="enemy-hit" type="number" min="1" max="1000000000000000" inputmode="numeric"></label>
+                  <label>Интервал ударов, с <input id="enemy-interval" type="number" min="0.05" max="60" step="any" inputmode="decimal"></label>
+                </div>
+                <p class="analysis-note">На волнах пустые поля берут параметры типовой цели. В остальных режимах для оценки боя заполни три поля по своему бою.</p>
+              </details>
+              <p class="status" id="analysis-status" role="status"></p>
+            </form>
+            <div id="fight-summary" class="fight-summary" hidden>
+              <h3 id="fight-result"></h3>
+              <dl class="metrics headline" id="fight-metrics"></dl>
+              <p id="fight-explanation"></p>
+              <div id="fight-alternatives" class="fight-alternatives" hidden></div>
+              <p id="fight-limit" class="analysis-note"></p>
             </div>
             <dl class="metrics headline" id="analysis-metrics"></dl>
             <div id="mana-chart" class="mana-chart" hidden>
@@ -98,7 +118,7 @@
                   <tbody id="cast-results"></tbody>
                 </table>
               </div>
-              <p class="analysis-note">Цель в радиусе, герой начинает с полным HP и не получает урон. Указан урон основного попадания за применение, без тиков, промахов и условных эффектов. Отражение указано за ответный удар.</p>
+              <p class="analysis-note">В колонке «Попадание» указан урон одного основного попадания, без тиков и условных эффектов. Отражение указано за ответный удар.</p>
             </details>
           </section>
         </section>

@@ -103,6 +103,7 @@ let magic = [];
 let combat = {};
 let combatCharacter;
 const selectedWaves = new Map();
+const selectedEncounters = new Map();
 let overviewProfile;
 let lookupVersion = 0;
 let activeLookup;
@@ -273,6 +274,7 @@ function renderSpells(reveal = false) {
   renderMatrixView(reveal);
   const calculation = getCalculation();
   spellCalculator.setCalculation(calculation);
+  syncScenario(calculation);
   renderAnalysis(calculation);
 }
 
@@ -283,9 +285,98 @@ function getCalculation() {
   if (!combatCharacter) return undefined;
   const key = mode.value;
   const build = battleFormulas.loadout(combatCharacter, key);
-  const target = battleFormulas.targetForMode(combatCharacter, key, selectedWaves.get(key));
+  const baseTarget = battleFormulas.targetForMode(combatCharacter, key, selectedWaves.get(key));
+  const custom = selectedEncounters.get(key) ?? {};
+  const target = { ...baseTarget, ...custom };
   const label = modes[key] + (target.wave ? " · волна " + number.format(target.wave) : " · до сопротивления цели");
-  return { build, target, label };
+  return { build, target, label, baseTarget, custom };
+}
+
+const scenarioForm = document.querySelector("#analysis-scenario");
+const waveInput = document.querySelector("#analysis-wave");
+const enemyInputs = {
+  health: document.querySelector("#enemy-health"),
+  receivedHit: document.querySelector("#enemy-hit"),
+  attackInterval: document.querySelector("#enemy-interval"),
+};
+const scenarioStatus = document.querySelector("#analysis-status");
+
+function syncScenario(calculation) {
+  const hasWave = Number.isFinite(calculation?.target.wave);
+  document.querySelector("#analysis-wave-field").hidden = !hasWave;
+  document.querySelector("#analysis-submit").textContent = hasWave ? "Рассчитать волну" : "Рассчитать бой";
+  waveInput.required = hasWave;
+  waveInput.value = hasWave ? String(calculation.target.wave) : "";
+  for (const [key, input] of Object.entries(enemyInputs)) {
+    const inputValue = calculation?.custom[key];
+    input.value = Number.isFinite(inputValue) ? String(inputValue) : "";
+    const typical = calculation?.baseTarget[key];
+    input.placeholder = Number.isFinite(typical) ? String(typical) : "Из своего боя";
+  }
+  scenarioStatus.textContent = "";
+  scenarioStatus.classList.remove("error");
+}
+
+function renderFight(result, calculation, seconds) {
+  const card = document.querySelector("#fight-summary");
+  const heading = document.querySelector("#fight-result");
+  const sheet = document.querySelector("#fight-metrics");
+  const explanation = document.querySelector("#fight-explanation");
+  const limit = document.querySelector("#fight-limit");
+  const alternatives = document.querySelector("#fight-alternatives");
+  alternatives.replaceChildren();
+  alternatives.hidden = true;
+  card.hidden = !calculation;
+  if (!calculation) return;
+  card.dataset.outcome = result?.outcome ?? "";
+  sheet.replaceChildren();
+  if (!result?.fight) {
+    heading.textContent = "Для оценки боя нужны данные цели";
+    explanation.textContent = "Укажи HP противника, урон принятого удара без щита и интервал в «Параметрах противника».";
+    limit.textContent = "Ниже — отдельный прогон маны без ответных ударов.";
+    return;
+  }
+  const fight = result.fight;
+  const title = { defeat: "Поражение в модели", victory: "Победа в модели", timeout: "Цель не побеждена за отведённое время" };
+  heading.textContent = title[result.outcome] + " · " + number.format(result.duration) + " с";
+  sheet.append(...metricCards({ player: "HP героя", enemy: "HP цели", hit: "Базовый входящий удар" }, {
+    player: Math.round(fight.hp), enemy: Math.round(fight.bossHp), hit: Math.round(fight.incoming),
+  }));
+  const remaining = percent.format(fight.bossHp / fight.enemyMaxHp);
+  if (result.outcome === "defeat") {
+    const buffer = Math.max(1, Math.floor(fight.fatal.hit - fight.fatal.health) + 1);
+    explanation.textContent = "Для последнего удара не хватило " + number.format(buffer) +
+      " HP или эквивалентного поглощения. У противника осталось " + remaining + " HP.";
+  } else if (result.outcome === "timeout") {
+    const dps = fight.bossHp / Math.max(1, result.duration);
+    explanation.textContent = "У цели осталось " + remaining + " HP. Для победы за это время нужно ещё около " +
+      number.format(Math.ceil(dps)) + " урона/с при тех же условиях.";
+  } else {
+    explanation.textContent = "Щиты поглотили " + number.format(Math.round(fight.blocked)) +
+      " урона, восстановлено " + number.format(Math.round(fight.healed)) + " HP.";
+  }
+  if (result.outcome !== "victory") {
+    const labels = {
+      health: factor => "+" + percent.format(factor - 1) + " к максимуму HP",
+      damage: factor => "+" + percent.format(factor - 1) + " к урону атак и магии",
+      incoming: factor => "на " + percent.format(1 - factor) + " меньше входящего урона",
+    };
+    const paths = battleFormulas.winScenarios(calculation.build, calculation.target, seconds, result);
+    alternatives.hidden = false;
+    alternatives.replaceChildren(makeElement("p", paths.length
+      ? "Дали победу в отдельных повторных расчётах"
+      : "Изменения одного параметра в проверенных пределах не хватило для победы в модели."));
+    if (paths.length) {
+      const list = document.createElement("ul");
+      for (const { skill, factor, duration } of paths) {
+        list.append(makeElement("li", labels[skill](factor) + " · " + number.format(duration) + " с"));
+      }
+      alternatives.append(list);
+    }
+  }
+  limit.textContent = calculation.target.reference
+    ? "Одна типовая цель, оба стоят в радиусе удара. Считаются базовые ответные удары. Спецатаки, уклонение и появление новых врагов вне модели."
+    : "Оба стоят в радиусе удара. Ответные удары считаются по введённому урону и интервалу. Особые фазы и спецатаки вне модели.";
 }
 
 function renderAnalysis(calculation) {
@@ -297,12 +388,11 @@ function renderAnalysis(calculation) {
   const castDetails = document.querySelector("#analysis-spells");
   const chart = document.querySelector("#mana-chart");
   const bars = document.querySelector("#mana-bars");
-  const result = calculation && battleFormulas.manaRun(calculation.build, calculation.target, Number(analysisDuration.value));
+  const seconds = Number(analysisDuration.value);
+  const encounter = calculation && battleFormulas.stationaryRun(calculation.build, calculation.target, seconds);
+  const result = encounter ?? (calculation && battleFormulas.manaRun(calculation.build, calculation.target, seconds));
   targetLabel.textContent = calculation?.label ?? "";
-  const waveField = document.querySelector("#analysis-wave-field");
-  const waveInput = document.querySelector("#analysis-wave");
-  waveField.hidden = !Number.isFinite(calculation?.target.wave);
-  if (!waveField.hidden) waveInput.value = String(calculation.target.wave);
+  renderFight(encounter, calculation, seconds);
   pills.replaceChildren();
   castResults.replaceChildren();
   bars.replaceChildren();
@@ -320,13 +410,13 @@ function renderAnalysis(calculation) {
   shortage.textContent = delay
     ? spellTitle({ id: delay.skill }) + " ждёт ману с " + number.format(delay.time) + " с. Не хватило " +
       number.format(Math.ceil(delay.needed)) + " маны."
-    : result.spells.length ? "За " + result.duration + " с задержек из-за маны не было." : "В режиме нет активных заклинаний.";
+    : result.spells.length ? "До " + number.format(result.duration) + " с задержек из-за маны не было." : "В режиме нет активных заклинаний.";
   surplus.textContent = build.excessCooldown > 1e-8
     ? "Ауры и фокусирование дают " + percent.format(build.excessCooldown) + " сверх лимита КД 60%."
     : "После прогона осталось " + number.format(Math.round(result.mana)) + " маны.";
   if (!result.spells.length) return;
-  bars.setAttribute("aria-label", "Запас маны от 0 до " + result.duration + " секунд. Минимум " + number.format(Math.round(result.minimum)));
-  document.querySelector("#mana-chart-end").textContent = result.duration + " с";
+  bars.setAttribute("aria-label", "Запас маны от 0 до " + number.format(result.duration) + " секунд. Минимум " + number.format(Math.round(result.minimum)));
+  document.querySelector("#mana-chart-end").textContent = number.format(result.duration) + " с";
   bars.replaceChildren(...result.trace.map(point => {
     const bar = document.createElement("span");
     bar.style.setProperty("--fill", String(Math.max(.02, point.mana / build.usableMana)));
@@ -347,13 +437,24 @@ function renderAnalysis(calculation) {
 }
 
 analysisDuration.addEventListener("change", () => renderAnalysis(getCalculation()));
-document.querySelector("#analysis-wave").addEventListener("change", event => {
-  const wave = event.currentTarget.valueAsNumber;
-  if (Number.isInteger(wave) && wave >= 1 && wave <= 1_000_000) selectedWaves.set(mode.value, wave);
-  else selectedWaves.delete(mode.value);
+scenarioForm.addEventListener("submit", event => {
+  event.preventDefault();
+  if (!combatCharacter) return;
+  const key = mode.value;
+  const wave = waveInput.valueAsNumber;
+  const custom = Object.fromEntries(Object.entries(enemyInputs)
+    .filter(([, input]) => Number.isFinite(input.valueAsNumber))
+    .map(([field, input]) => [field, input.valueAsNumber]));
+  if (!waveInput.closest("label").hidden && Number.isInteger(wave)) selectedWaves.set(key, wave);
+  selectedEncounters.set(key, custom);
   const calculation = getCalculation();
   spellCalculator.setCalculation(calculation);
+  syncScenario(calculation);
   renderAnalysis(calculation);
+  const hasFight = Boolean(document.querySelector("#fight-summary").dataset.outcome);
+  scenarioStatus.textContent = hasFight
+    ? "Расчёт обновлён." : "Для оценки боя нужны HP цели, урон удара и интервал.";
+  scenarioStatus.classList.toggle("error", !hasFight);
 });
 
 function metricCards(labels, data) {
@@ -408,7 +509,10 @@ function renderProfile(exported, playerId) {
   appendMetricGroup("Базовые характеристики", metricCards(baseStats, character?.baseStats));
 
   document.querySelector("#profile-title").textContent = exported.user?.firstName?.trim() || "Персонаж";
-  if (profile.dataset.id !== playerId) selectedWaves.clear();
+  if (profile.dataset.id !== playerId) {
+    selectedWaves.clear();
+    selectedEncounters.clear();
+  }
   profile.dataset.id = playerId;
   const details = [];
   if (Number.isFinite(character.level)) details.push("Уровень " + number.format(character.level));
@@ -646,6 +750,7 @@ document.querySelector("#clear-profile").addEventListener("click", () => {
   combat = {};
   combatCharacter = undefined;
   selectedWaves.clear();
+  selectedEncounters.clear();
   playerIdInput.value = "";
   showStatus("");
   spellCalculator.setProfile(magic);

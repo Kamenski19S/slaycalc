@@ -205,3 +205,13 @@ body:has(#profile:not([hidden])) #home .screen-heading p { display: none; }
 .cast-table .spell-link { font-size: .79rem; }
 .analysis-target-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .3rem .6rem; margin-top: .3rem; }
 .analysis-target-row input { width: 5.35rem; min-height: 1.8rem; padding: .2rem .35rem; }
+
+.analysis-submit { min-height: 2rem; padding: .2rem .62rem; font-size: .79rem; }
+#analysis-overrides .catalog-fields { margin-top: .2rem; }
+.fight-summary { margin-top: .6rem; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: .3rem; padding: .5rem; }
+.fight-summary[data-outcome="defeat"] { border-left-color: var(--damage); }
+.fight-summary[data-outcome="victory"] { border-left-color: var(--heal); }
+.fight-summary p { margin-top: .38rem; font-size: .83rem; }
+.fight-summary p.analysis-note { font-size: .75rem; }
+.fight-alternatives { margin-top: .35rem; padding-top: .14rem; border-top: 1px solid var(--line); }
+.fight-alternatives ul { margin-top: .18rem; padding-left: 1.2rem; font-size: .82rem; }
