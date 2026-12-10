@@ -30,9 +30,9 @@ body::before {
   inset: 0;
   z-index: -1;
   background:
-    linear-gradient(180deg, #130b1366, #160f14dd 70%, var(--bg)),
-    radial-gradient(ellipse at 70% 8%, color-mix(in srgb, var(--glow) 70%, transparent), transparent 56%),
-    url("./gothic-vault.webp") center 36% / cover;
+    linear-gradient(180deg, #100c14c9, #100c14b8 18%, #100c1442 38%, #100c144d 66%, #100c14ad),
+    radial-gradient(ellipse at 70% 8%, color-mix(in srgb, var(--glow) 50%, transparent), transparent 56%),
+    url("./gothic-castle-mist.webp") center 12% / cover no-repeat;
 }
 body[data-screen="settings"] {
   --bg: #100e1a; --panel: #211b2c; --surface: #2a223a;
@@ -42,8 +42,6 @@ body[data-screen="simulation"] {
   --bg: #171116; --panel: #241923; --surface: #33212d;
   --border: #7e4861; --line: #543750; --accent: #ffb8a6; --warm: #a95d76; --glow: #612837;
 }
-body[data-screen="settings"]::before { background-position: center, center, 43% 18%; }
-body[data-screen="simulation"]::before { background-position: center, center, 63% 70%; }
 h1, h2, h3, p, dl, dd, ul { margin: 0; }
 h1, h2, h3 { font-family: var(--title); font-weight: 700; }
 h1 { font-size: clamp(1.55rem, 5vw, 2.2rem); line-height: 1.08; letter-spacing: -.025em; text-wrap: balance; }
