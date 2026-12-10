@@ -631,6 +631,7 @@ function renderProfile(exported, playerId) {
   document.querySelector("#headline-metrics").replaceChildren(...headline);
   magic = Array.isArray(character.magic) ? character.magic.filter(spell => typeof spell?.id === "string") : [];
   mode.value = "slot";
+  compactSelects.refresh(mode);
   spellCalculator.setProfile(magic, getCalculation());
   renderMatrix();
   matrixScroll.scrollLeft = 0;
@@ -854,6 +855,7 @@ document.querySelector("#clear-profile").addEventListener("click", () => {
   selectedEncounters.clear();
   selectedMovement.clear();
   fightView.value = "standing";
+  compactSelects.refresh(fightView);
   playerIdInput.value = "";
   showStatus("");
   spellCalculator.setProfile(magic);

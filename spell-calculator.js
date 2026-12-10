@@ -183,6 +183,7 @@ const spellCalculator = (() => {
           renderResults();
         });
         label.append(input);
+        compactSelects.enhance(input);
         const description = element("small", input.disabled ? node.description + " · Требуется ранг 2 предыдущего узла." : node.description);
         field.append(label, description);
         if (slot === 1) {
@@ -197,7 +198,7 @@ const spellCalculator = (() => {
       full.addEventListener("click", () => {
         ranks.splice(branchIndex * 2, 2, 2, 1);
         renderMastery();
-        mastery.querySelectorAll("button")[branchIndex].focus();
+        mastery.querySelectorAll(".text-button")[branchIndex].focus();
         renderResults();
       });
       field.append(full);
@@ -228,6 +229,7 @@ const spellCalculator = (() => {
   function activate(id) {
     spell = find(id);
     select.value = spell.id;
+    compactSelects.refresh(select);
     const known = profileSpells.find(entry => find(entry.id) === spell);
     const actualRanks = Array.isArray(known?.mastery) && known.mastery.length === 6
       ? known.mastery : undefined;
@@ -274,7 +276,7 @@ const spellCalculator = (() => {
     open(entry) {
       if (!find(entry.id)) return;
       activate(entry.id);
-      select.focus();
+      compactSelects.focus(select);
     },
     setProfile(spells, currentCalculation) {
       profileSpells = spells.filter(entry => entry && typeof entry.id === "string");
