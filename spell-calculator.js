@@ -176,10 +176,11 @@ const spellCalculator = (() => {
           renderResults();
         });
         label.append(input);
-        field.append(label, element("small", input.disabled ? node.description + " · Требуется ранг 2 предыдущего узла." : node.description));
+        const description = element("small", input.disabled ? node.description + " · Требуется ранг 2 предыдущего узла." : node.description);
+        field.append(label, description);
         if (slot === 1) {
           field.querySelector("select").addEventListener("change", () => {
-            field.lastElementChild.textContent = input.disabled ? node.description + " · Требуется ранг 2 предыдущего узла." : node.description;
+            description.textContent = input.disabled ? node.description + " · Требуется ранг 2 предыдущего узла." : node.description;
           });
         }
       });
@@ -231,6 +232,7 @@ const spellCalculator = (() => {
     ].map(note => element("li", note)));
     renderMastery();
     updateLevel();
+    select.dispatchEvent(new CustomEvent("spell-profile", { detail: { level: known?.level } }));
   }
 
   for (const entry of [...spellCatalog].sort((a, b) => a.name.localeCompare(b.name, "ru"))) {

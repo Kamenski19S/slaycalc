@@ -3,52 +3,86 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#11141b">
+  <meta name="theme-color" content="#171015">
   <title>SlayCalc — калькулятор SlayLands</title>
-  <link rel="stylesheet" href="./styles.css?v=spell-catalog">
+  <link rel="stylesheet" href="./styles.css?v=gothic-1">
   <script defer src="./spell-data.js?v=spell-catalog"></script>
-  <script defer src="./spell-calculator.js?v=spell-catalog"></script>
-  <script defer src="./app.js?v=spell-catalog"></script>
+  <script defer src="./spell-calculator.js?v=gothic-1"></script>
+  <script defer src="./app.js?v=gothic-1"></script>
 </head>
-<body>
+<body data-screen="home">
+  <div class="splash" id="splash" aria-hidden="true" hidden>
+    <div class="splash-plate left"></div>
+    <div class="splash-plate right"></div>
+    <div class="splash-bolt"></div>
+    <div class="splash-brand"><span class="crest"></span><strong>SlayCalc</strong></div>
+  </div>
   <div class="shell">
     <header class="topbar">
-      <a class="wordmark" href="./index.html"><span class="mark" aria-hidden="true">S</span> SlayCalc</a>
+      <button class="wordmark" type="button" data-go="home" aria-label="SlayCalc — главная"><span class="crest" aria-hidden="true"></span> SlayCalc</button>
       <span class="game">SlayLands</span>
     </header>
     <main>
-      <section class="intro" aria-labelledby="page-title">
-        <h1 id="page-title">Профиль<br class="wide-break"> персонажа</h1>
-        <p>Введи игровой ID SlayLands, чтобы увидеть боевые показатели и сборки по режимам.</p>
-      </section>
-      <form class="upload lookup" id="profile-lookup">
-        <label for="player-id">Игровой ID SlayLands</label>
-        <div class="lookup-controls">
-          <input id="player-id" type="text" inputmode="numeric" autocomplete="off" required>
-          <button type="submit">Показать профиль</button>
-        </div>
-      </form>
-      <p id="lookup-status" class="status" role="status"></p>
-      <section id="profile" class="profile" aria-labelledby="profile-title" hidden>
-        <div class="section-head">
-          <div>
-            <h2 id="profile-title">Боевые показатели</h2>
-            <p id="profile-summary"></p>
+      <section class="screen" id="home" aria-labelledby="page-title">
+        <header class="screen-heading">
+          <h1 id="page-title">Обзор персонажа</h1>
+          <p>Профиль и сборки по режимам SlayLands.</p>
+        </header>
+        <form class="panel lookup" id="profile-lookup">
+          <label for="player-id">Игровой ID SlayLands</label>
+          <div class="lookup-controls">
+            <input id="player-id" type="text" inputmode="numeric" autocomplete="off" placeholder="Введите ID игрока" required>
+            <button type="submit" class="primary">Загрузить</button>
           </div>
-          <button type="button" class="text-button" id="clear-profile">Очистить</button>
-        </div>
-        <dl id="metrics" class="metrics"></dl>
-        <div class="spell-panel">
-          <div class="section-head">
-            <h2>Заклинания</h2>
-            <label class="mode-label">Режим <select id="mode"></select></label>
-          </div>
-          <ul id="spells" class="spells"></ul>
-          <p id="empty-spells" hidden>В профиле нет заклинаний для этого режима.</p>
-        </div>
+          <p id="lookup-status" class="status" role="status"></p>
+        </form>
+
+        <section id="profile" class="profile" aria-labelledby="profile-title" hidden>
+          <section class="panel profile-card">
+            <div class="section-head">
+              <div>
+                <h2 id="profile-title">Персонаж</h2>
+                <p id="profile-summary"></p>
+              </div>
+              <button type="button" class="text-button" id="clear-profile">Очистить</button>
+            </div>
+            <dl id="headline-metrics" class="metrics headline"></dl>
+            <details class="fold">
+              <summary>Все боевые показатели</summary>
+              <dl id="metrics" class="metrics"></dl>
+            </details>
+          </section>
+
+          <section class="panel spell-panel" aria-labelledby="build-title">
+            <div class="section-head">
+              <h2 id="build-title">Сборки по режимам</h2>
+              <label class="mode-label">Режим <select id="mode"></select></label>
+            </div>
+            <div class="mode-slots" id="mode-slots" aria-label="Заклинания в порядке слотов"></div>
+            <p id="empty-spells" hidden>В профиле нет заклинаний для этого режима.</p>
+            <details class="fold matrix-fold" open>
+              <summary>Таблица всех режимов</summary>
+              <div class="matrix-scroll" tabindex="0" role="region" aria-label="Слоты заклинаний по режимам, прокрутка вправо">
+                <table id="spells" class="matrix"></table>
+              </div>
+            </details>
+          </section>
+
+          <section class="panel spell-panel" aria-labelledby="analysis-title">
+            <h2 id="analysis-title">Разбор сборки</h2>
+            <dl class="diagnostics">
+              <div class="shortage"><dt>Не хватает</dt><dd id="shortage"></dd></div>
+              <div class="surplus"><dt>Избыток</dt><dd id="surplus"></dd></div>
+            </dl>
+          </section>
+        </section>
       </section>
-      <section class="spell-panel catalog" aria-labelledby="catalog-title">
-        <h2 id="catalog-title">Калькулятор заклинаний</h2>
+      <section class="screen" id="settings" aria-labelledby="catalog-title" hidden>
+        <header class="screen-heading">
+          <h1 id="catalog-title">Настройка магии</h1>
+          <p>Сравни уровни, мастерство и эволюции.</p>
+        </header>
+        <div class="panel catalog">
         <div class="catalog-fields">
           <label>Заклинание <select id="spell-select"></select></label>
           <label>Уровень предпросмотра <select id="spell-level"></select></label>
@@ -59,7 +93,10 @@
           <button type="button" class="text-button" id="spell-preset">Ранги примера</button>
           <button type="button" class="text-button" id="spell-clear">Убрать ранги</button>
         </div>
-        <div id="spell-mastery" class="mastery-grid"></div>
+        <details class="fold" open>
+          <summary>Ветки мастерства</summary>
+          <div id="spell-mastery" class="mastery-grid"></div>
+        </details>
         <p id="spell-points" aria-live="polite"></p>
         <p id="spell-evolution-note"></p>
         <div class="spell-results">
@@ -68,9 +105,59 @@
             <tbody id="spell-results"></tbody>
           </table>
         </div>
-        <ul id="spell-notes" class="spell-notes"></ul>
+        <details class="fold">
+          <summary>Условия предпросмотра</summary>
+          <ul id="spell-notes" class="spell-notes"></ul>
+        </details>
+        </div>
+        <details class="panel fold shard-planner">
+          <summary>План прокачки в осколках</summary>
+          <div class="catalog-fields">
+            <label>Текущий уровень <input id="shard-current" type="number" min="1" max="20" inputmode="numeric" value="1"></label>
+            <label>Целевой уровень <input id="shard-target" type="number" min="1" max="20" inputmode="numeric" value="20"></label>
+            <label>Цена следующего уровня <input id="shard-next" type="number" min="0" max="1000000" inputmode="numeric" placeholder="Из игры"></label>
+            <label>Прибавка цены за уровень <input id="shard-step" type="number" min="0" max="1000000" inputmode="numeric" value="5"></label>
+            <label>Осколков в запасе <input id="shard-stock" type="number" min="0" max="1000000" inputmode="numeric" value="0"></label>
+          </div>
+          <p id="shard-result" role="status"></p>
+        </details>
+      </section>
+
+      <section class="screen" id="simulation" aria-labelledby="arena-title" hidden>
+        <header class="screen-heading">
+          <h1 id="arena-title">Арена</h1>
+          <p>Загрузи профили двух игроков, чтобы сравнить их сборки PvP.</p>
+        </header>
+        <div class="arena">
+          <form class="panel lookup fighter" data-fighter>
+            <label for="fighter-one">Первый игрок</label>
+            <div class="lookup-controls">
+              <input id="fighter-one" type="text" inputmode="numeric" autocomplete="off" placeholder="Игровой ID" required>
+              <button class="primary" type="submit">Загрузить</button>
+            </div>
+            <p class="status" role="status"></p>
+            <div class="fighter-card"></div>
+          </form>
+          <form class="panel lookup fighter" data-fighter>
+            <label for="fighter-two">Второй игрок</label>
+            <div class="lookup-controls">
+              <input id="fighter-two" type="text" inputmode="numeric" autocomplete="off" placeholder="Игровой ID" required>
+              <button class="primary" type="submit">Загрузить</button>
+            </div>
+            <p class="status" role="status"></p>
+            <div class="fighter-card"></div>
+          </form>
+        </div>
+        <p class="arena-note">Сейчас доступно сравнение профилей и сборок. Симуляция боя появится после подключения боевых формул.</p>
       </section>
     </main>
   </div>
+  <nav class="bottom-nav" aria-label="Разделы SlayCalc">
+    <div class="nav-inner">
+      <button type="button" data-go="settings" aria-controls="settings"><span aria-hidden="true">✦</span>Настройка</button>
+      <button type="button" data-go="home" aria-controls="home" aria-current="page"><span aria-hidden="true">◆</span>Главная</button>
+      <button type="button" data-go="simulation" aria-controls="simulation"><span aria-hidden="true">⚔</span>Симуляция</button>
+    </div>
+  </nav>
 </body>
 </html>

@@ -51,8 +51,8 @@ const percentageStats = new Set([
 const modes = {
   slot: "Волны",
   bossSlot: "Босс волн",
-  pvpSlot: "PvP",
   stoneGiantSlot: "Каменный гигант",
+  pvpSlot: "PvP",
   golemSlot: "Кристальный голем",
   nightSlot: "Бесконечная ночь",
   clanBossSlot: "Клановый босс",
@@ -87,8 +87,9 @@ const metrics = document.querySelector("#metrics");
 const summary = document.querySelector("#profile-summary");
 const emptySpells = document.querySelector("#empty-spells");
 const extraMetrics = document.createElement("div");
-metrics.after(extraMetrics);
+metrics.parentElement.after(extraMetrics);
 let magic = [];
+let combat = {};
 let lookupVersion = 0;
 let activeLookup;
 
@@ -102,31 +103,138 @@ function makeElement(tag, text) {
   return element;
 }
 
-function renderSpells() {
-  const modeKey = mode.value;
-  const assigned = magic
-    .filter(spell => spell && typeof spell.id === "string" &&
-      Number.isInteger(spell[modeKey]) && spell[modeKey] > 0)
-    .sort((left, right) => left[modeKey] - right[modeKey]);
+const screenButtons = [...document.querySelectorAll(".bottom-nav [data-go]")];
 
-  spells.replaceChildren(...assigned.map(spell => {
-    const row = document.createElement("li");
-    const card = spellCalculator.find(spell.id);
-    const title = card?.name ?? spellNames[spell.id] ?? spell.id;
-    const label = makeElement(card ? "button" : "span", title);
-    if (card) {
-      label.type = "button";
-      label.className = "spell-link";
-      label.addEventListener("click", () => spellCalculator.open(spell));
+function openScreen(name) {
+  for (const screen of document.querySelectorAll(".screen")) screen.hidden = screen.id !== name;
+  for (const button of screenButtons) {
+    if (button.dataset.go === name) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  }
+  document.body.dataset.screen = name;
+  if (name === "simulation" && !profile.hidden) {
+    const first = document.querySelector("#fighter-one");
+    if (!first.value) first.value = profile.dataset.id ?? "";
+  }
+  window.scrollTo(0, 0);
+}
+
+for (const button of document.querySelectorAll("[data-go]")) {
+  button.addEventListener("click", () => openScreen(button.dataset.go));
+}
+
+const splash = document.querySelector("#splash");
+if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  let seen = false;
+  try {
+    seen = sessionStorage.getItem("slaycalc-gothic-intro") === "1";
+    sessionStorage.setItem("slaycalc-gothic-intro", "1");
+  } catch {
+    // The animation can still play when storage is disabled.
+  }
+  if (!seen) {
+    splash.hidden = false;
+    window.setTimeout(() => { splash.hidden = true; }, 1450);
+  }
+}
+
+function isAssigned(spell, key) {
+  return Number.isInteger(spell?.[key]) && spell[key] > 0;
+}
+
+function assignedTo(entries, key) {
+  return entries.filter(spell => isAssigned(spell, key)).sort((a, b) => a[key] - b[key]);
+}
+
+function spellTitle(spell) {
+  return spellCalculator.find(spell.id)?.name ?? spellNames[spell.id] ?? spell.id;
+}
+
+function spellButton(spell, className) {
+  const button = makeElement("button", spellTitle(spell));
+  button.className = className;
+  button.type = "button";
+  button.disabled = !spellCalculator.find(spell.id);
+  button.addEventListener("click", () => {
+    openScreen("settings");
+    spellCalculator.open(spell);
+  });
+  return button;
+}
+
+function renderMatrix() {
+  const keys = Object.keys(modes);
+  const rows = magic.filter(spell => keys.some(key => isAssigned(spell, key)));
+  rows.sort((a, b) => (a.slot || Infinity) - (b.slot || Infinity) || spellTitle(a).localeCompare(spellTitle(b), "ru"));
+  const head = document.createElement("thead");
+  const headings = head.insertRow();
+  const columns = [["Заклинание", ""], ...Object.entries(modes).map(([key, title]) => [title, key])];
+  for (const [title, key] of columns) {
+    const heading = makeElement("th", title);
+    heading.scope = "col";
+    heading.dataset.mode = key;
+    headings.append(heading);
+  }
+  const body = document.createElement("tbody");
+  for (const spell of rows) {
+    const row = body.insertRow();
+    const label = document.createElement("th");
+    label.scope = "row";
+    label.append(spellButton(spell, "spell-link"));
+    if (Number.isFinite(spell.level)) {
+      const meter = document.createElement("div");
+      meter.className = "level-meter";
+      meter.dataset.kind = spellCalculator.find(spell.id)?.kind ?? "";
+      const progress = document.createElement("progress");
+      progress.value = spell.level;
+      progress.max = 20;
+      progress.setAttribute("aria-label", spellTitle(spell) + " · уровень из 20");
+      meter.append(progress, makeElement("span", spell.level + " / 20"));
+      label.append(meter);
     }
-    row.append(
-      makeElement("span", spell[modeKey]),
-      label,
-      makeElement("span", Number.isFinite(spell.level) ? "Ур. " + spell.level : ""),
-    );
-    return row;
+    row.append(label);
+    for (const key of keys) {
+      const cell = row.insertCell();
+      cell.dataset.mode = key;
+      if (isAssigned(spell, key)) {
+        const slot = makeElement("span", spell[key]);
+        slot.className = "slot-number";
+        slot.setAttribute("aria-label", "Слот " + spell[key]);
+        cell.append(slot);
+      } else {
+        cell.textContent = "—";
+      }
+    }
+  }
+  spells.replaceChildren(head, body);
+  document.querySelector(".matrix-fold").hidden = !rows.length;
+}
+
+function renderSpells() {
+  const key = mode.value;
+  const assigned = assignedTo(magic, key);
+  const slots = document.querySelector("#mode-slots");
+  slots.replaceChildren(...assigned.map(spell => {
+    const button = spellButton(spell, "slot-card");
+    const slot = makeElement("span", spell[key]);
+    slot.className = "slot-number";
+    button.prepend(slot);
+    return button;
   }));
   emptySpells.hidden = assigned.length > 0;
+  for (const cell of spells.querySelectorAll("[data-mode]")) {
+    cell.dataset.current = String(cell.dataset.mode === key);
+  }
+  const activeCdrLimit = .6;
+  const cooldown = combat.cooldownReduction;
+  const hasCdr = Number.isFinite(cooldown);
+  document.querySelector("#shortage").textContent = assigned.length
+    ? "Чтобы оценить нехватку маны и выживаемости, нужен расчёт боя для этого режима."
+    : "В режиме «" + modes[key] + "» в профиле пустой набор заклинаний.";
+  document.querySelector("#surplus").textContent = hasCdr && cooldown > activeCdrLimit
+    ? "Сокращение КД в профиле " + percent.format(cooldown) + " при лимите 60% для активной магии."
+    : "По доступным параметрам превышение лимита КД не обнаружено.";
+  if (!hasCdr) document.querySelector("#surplus").textContent = "В профиле нет данных о сокращении КД.";
 }
 
 function metricCards(labels, data) {
@@ -167,7 +275,7 @@ function appendMetricGroup(title, cards) {
   extraMetrics.append(group);
 }
 
-function renderProfile(exported) {
+function renderProfile(exported, playerId) {
   const character = exported?.character;
   const primary = metricCards(stats, character?.combat);
   const additional = metricCards(additionalStats, character?.combat);
@@ -180,10 +288,9 @@ function renderProfile(exported) {
   appendMetricGroup("Дополнительные боевые показатели", additional);
   appendMetricGroup("Базовые характеристики", metricCards(baseStats, character?.baseStats));
 
+  document.querySelector("#profile-title").textContent = exported.user?.firstName?.trim() || "Персонаж";
+  profile.dataset.id = playerId;
   const details = [];
-  if (typeof exported.user?.firstName === "string" && exported.user.firstName.trim()) {
-    details.push(exported.user.firstName.trim());
-  }
   if (Number.isFinite(character.level)) details.push("Уровень " + number.format(character.level));
   if (Number.isFinite(character.currentWave)) {
     details.push("Волна " + number.format(character.currentWave));
@@ -193,9 +300,13 @@ function renderProfile(exported) {
   }
   summary.textContent = details.join(" · ");
 
-  magic = Array.isArray(character.magic) ? character.magic : [];
+  combat = character.combat ?? {};
+  const headline = metricCards({ cp: "Боевая мощь", maxHp: "Здоровье", maxMp: "Мана" }, combat);
+  document.querySelector("#headline-metrics").replaceChildren(...headline);
+  magic = Array.isArray(character.magic) ? character.magic.filter(spell => typeof spell?.id === "string") : [];
   spellCalculator.setProfile(magic);
   mode.value = "slot";
+  renderMatrix();
   renderSpells();
   profile.hidden = false;
 }
@@ -222,55 +333,147 @@ function lookupError(statusCode) {
   return "SlayLands временно не может загрузить профиль.";
 }
 
+const validId = /^[1-9]\d{0,19}$/;
+const loadingMessage = "Загружаю профиль из SlayLands. При первом запуске это может занять до минуты…";
+
+async function fetchProfile(id, controller) {
+  const timeout = setTimeout(() => controller.abort(), 75000);
+  try {
+    const response = await fetch("https://slaycalc-api-test.onrender.com/profile/" + id, {
+      signal: controller.signal,
+      credentials: "omit",
+    });
+    if (!response.ok) throw new Error(lookupError(response.status));
+    const data = await response.json();
+    if (!data?.character || !Object.values(data.character.combat ?? {}).some(Number.isFinite)) {
+      throw new Error("В профиле нет боевых показателей SlayLands.");
+    }
+    return data;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function loadError(error) {
+  if (error.name === "AbortError") return "SlayLands долго отвечает. Попробуй ещё раз.";
+  if (error instanceof TypeError || error instanceof SyntaxError) return "Не удалось получить профиль из SlayLands.";
+  return error.message;
+}
+
 lookup.addEventListener("submit", async event => {
   event.preventDefault();
   const version = beginLoad();
   const playerId = playerIdInput.value.trim();
-  if (!/^[1-9]\d{0,19}$/.test(playerId)) {
+  if (!validId.test(playerId)) {
     showLoadError("Введи игровой ID цифрами.");
     return;
   }
-
-  showStatus("Загружаю профиль из SlayLands. При первом запуске это может занять до минуты…");
+  showStatus(loadingMessage);
   const controller = new AbortController();
   activeLookup = controller;
-  const timeout = setTimeout(() => controller.abort(), 75000);
   try {
-    const url = "https://slaycalc-api-test.onrender.com/profile/" + playerId;
-    const response = await fetch(url, {
-      signal: controller.signal,
-      credentials: "omit",
-    });
+    const data = await fetchProfile(playerId, controller);
     if (version !== lookupVersion) return;
-    if (!response.ok) {
-      showLoadError(lookupError(response.status));
-      return;
-    }
-    const data = await response.json();
-    if (version !== lookupVersion) return;
-    renderProfile(data);
+    renderProfile(data, playerId);
     showStatus("Профиль загружен из SlayLands.");
   } catch (error) {
-    if (version !== lookupVersion) return;
-    const message = error.name === "AbortError"
-      ? "SlayLands долго отвечает. Попробуй ещё раз."
-      : "Не удалось получить профиль из SlayLands.";
-    showLoadError(message);
+    if (version === lookupVersion) showLoadError(loadError(error));
   } finally {
-    clearTimeout(timeout);
     if (activeLookup === controller) activeLookup = undefined;
   }
 });
+
+for (const form of document.querySelectorAll("[data-fighter]")) {
+  const input = form.querySelector("input");
+  const message = form.querySelector(".status");
+  const card = form.querySelector(".fighter-card");
+  let active;
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    active?.abort();
+    active = undefined;
+    card.replaceChildren();
+    const id = input.value.trim();
+    message.classList.toggle("error", !validId.test(id));
+    if (!validId.test(id)) {
+      message.textContent = "Введи игровой ID цифрами.";
+      return;
+    }
+    const controller = new AbortController();
+    active = controller;
+    message.textContent = loadingMessage;
+    try {
+      const data = await fetchProfile(id, controller);
+      if (active !== controller) return;
+      const character = data.character;
+      const name = data.user?.firstName?.trim() || "Игрок " + id;
+      const metricsList = document.createElement("dl");
+      metricsList.className = "metrics headline";
+      metricsList.append(...metricCards({ cp: "Боевая мощь", maxHp: "Здоровье", maxMp: "Мана" }, character.combat));
+      const pvp = assignedTo(Array.isArray(character.magic) ? character.magic : [], "pvpSlot");
+      const list = document.createElement("ol");
+      for (const spell of pvp) {
+        const item = makeElement("li", spellTitle(spell));
+        item.value = spell.pvpSlot;
+        list.append(item);
+      }
+      card.append(makeElement("h3", name), metricsList, makeElement("p", pvp.length ? "Сборка PvP" : "Сборка PvP пуста."));
+      if (pvp.length) card.append(list);
+      message.textContent = "";
+    } catch (error) {
+      if (active !== controller) return;
+      message.textContent = loadError(error);
+      message.classList.add("error");
+    } finally {
+      if (active === controller) active = undefined;
+    }
+  });
+}
+
+const shardInputs = ["current", "target", "next", "step", "stock"].map(key => document.querySelector("#shard-" + key));
+const shardResult = document.querySelector("#shard-result");
+
+function renderShardPlan() {
+  const [current, target, next, step, stock] = shardInputs.map(input => input.valueAsNumber);
+  if (shardInputs.some(input => !input.validity.valid) || target < current) {
+    shardResult.textContent = "Укажи целые значения. Целевой уровень должен быть не ниже текущего.";
+    return;
+  }
+  if (current === target) {
+    shardResult.textContent = "Для этого уровня осколки не требуются.";
+    return;
+  }
+  if (![current, target, next, step, stock].every(Number.isInteger)) {
+    shardResult.textContent = "Введи цену следующего уровня из игры. Прибавку можно изменить.";
+    return;
+  }
+  const levels = target - current;
+  const total = levels * next + (levels * (levels - 1) / 2) * step;
+  shardResult.textContent = "Всего " + number.format(total) + " осколков. " +
+    (total > stock ? "Не хватает " + number.format(total - stock) + "." : "Запаса достаточно.");
+}
+
+for (const input of shardInputs) input.addEventListener("input", renderShardPlan);
+document.querySelector("#spell-select").addEventListener("spell-profile", event => {
+  const current = event.detail.level;
+  shardInputs[0].value = String(Number.isInteger(current) && current >= 1 && current <= 20 ? current : 1);
+  shardInputs[2].value = "";
+  renderShardPlan();
+});
+renderShardPlan();
 
 mode.addEventListener("change", renderSpells);
 document.querySelector("#clear-profile").addEventListener("click", () => {
   beginLoad();
   profile.hidden = true;
+  delete profile.dataset.id;
   metrics.replaceChildren();
   extraMetrics.replaceChildren();
   spells.replaceChildren();
   summary.textContent = "";
   magic = [];
+  combat = {};
+  playerIdInput.value = "";
   showStatus("");
   spellCalculator.setProfile(magic);
   playerIdInput.focus();
