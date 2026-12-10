@@ -90,6 +90,7 @@ const extraMetrics = document.createElement("div");
 metrics.parentElement.after(extraMetrics);
 let magic = [];
 let combat = {};
+let overviewProfile;
 let lookupVersion = 0;
 let activeLookup;
 
@@ -375,6 +376,7 @@ lookup.addEventListener("submit", async event => {
     const data = await fetchProfile(playerId, controller);
     if (version !== lookupVersion) return;
     renderProfile(data, playerId);
+    overviewProfile = { id: playerId, data, loadedAt: Date.now() };
     showStatus("Профиль загружен из SlayLands.");
   } catch (error) {
     if (version === lookupVersion) showLoadError(loadError(error));
@@ -403,7 +405,9 @@ for (const form of document.querySelectorAll("[data-fighter]")) {
     active = controller;
     message.textContent = loadingMessage;
     try {
-      const data = await fetchProfile(id, controller);
+      const current = overviewProfile;
+      const data = current?.id === id && Date.now() - current.loadedAt < 60_000
+        ? current.data : await fetchProfile(id, controller);
       if (active !== controller) return;
       const character = data.character;
       const name = data.user?.firstName?.trim() || "Игрок " + id;
@@ -466,6 +470,7 @@ mode.addEventListener("change", renderSpells);
 document.querySelector("#clear-profile").addEventListener("click", () => {
   beginLoad();
   profile.hidden = true;
+  overviewProfile = undefined;
   delete profile.dataset.id;
   metrics.replaceChildren();
   extraMetrics.replaceChildren();
