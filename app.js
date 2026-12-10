@@ -101,6 +101,8 @@ const extraMetrics = document.createElement("div");
 metrics.parentElement.after(extraMetrics);
 let magic = [];
 let combat = {};
+let combatCharacter;
+const selectedWaves = new Map();
 let overviewProfile;
 let lookupVersion = 0;
 let activeLookup;
@@ -269,17 +271,90 @@ function renderSpells(reveal = false) {
   }));
   emptySpells.hidden = assigned.length > 0;
   renderMatrixView(reveal);
-  const activeCdrLimit = .6;
-  const cooldown = combat.cooldownReduction;
-  const hasCdr = Number.isFinite(cooldown);
-  document.querySelector("#shortage").textContent = assigned.length
-    ? "Чтобы оценить нехватку маны и выживаемости, нужен расчёт боя для этого режима."
-    : "В режиме «" + modes[key] + "» в профиле пустой набор заклинаний.";
-  document.querySelector("#surplus").textContent = hasCdr && cooldown > activeCdrLimit
-    ? "Сокращение КД в профиле " + percent.format(cooldown) + " при лимите 60% для активной магии."
-    : "По доступным параметрам превышение лимита КД не обнаружено.";
-  if (!hasCdr) document.querySelector("#surplus").textContent = "В профиле нет данных о сокращении КД.";
+  const calculation = getCalculation();
+  spellCalculator.setCalculation(calculation);
+  renderAnalysis(calculation);
 }
+
+const analysisDuration = document.querySelector("#analysis-duration");
+const compactNumber = new Intl.NumberFormat("ru", { notation: "compact", maximumFractionDigits: 2 });
+
+function getCalculation() {
+  if (!combatCharacter) return undefined;
+  const key = mode.value;
+  const build = battleFormulas.loadout(combatCharacter, key);
+  const target = battleFormulas.targetForMode(combatCharacter, key, selectedWaves.get(key));
+  const label = modes[key] + (target.wave ? " · волна " + number.format(target.wave) : " · до сопротивления цели");
+  return { build, target, label };
+}
+
+function renderAnalysis(calculation) {
+  const pills = document.querySelector("#analysis-metrics");
+  const targetLabel = document.querySelector("#analysis-target");
+  const shortage = document.querySelector("#shortage");
+  const surplus = document.querySelector("#surplus");
+  const castResults = document.querySelector("#cast-results");
+  const castDetails = document.querySelector("#analysis-spells");
+  const chart = document.querySelector("#mana-chart");
+  const bars = document.querySelector("#mana-bars");
+  const result = calculation && battleFormulas.manaRun(calculation.build, calculation.target, Number(analysisDuration.value));
+  targetLabel.textContent = calculation?.label ?? "";
+  const waveField = document.querySelector("#analysis-wave-field");
+  const waveInput = document.querySelector("#analysis-wave");
+  waveField.hidden = !Number.isFinite(calculation?.target.wave);
+  if (!waveField.hidden) waveInput.value = String(calculation.target.wave);
+  pills.replaceChildren();
+  castResults.replaceChildren();
+  bars.replaceChildren();
+  castDetails.hidden = !result?.spells.length;
+  chart.hidden = !result?.spells.length;
+  if (!result) {
+    shortage.textContent = "Профиль не вернул все характеристики для расчёта маны.";
+    surplus.textContent = "Нет данных для оценки.";
+    return;
+  }
+  const { build } = calculation;
+  pills.append(...metricCards({ pool: "Доступно маны", regen: "Базовая мана/с", min: "Минимум маны" },
+    { pool: build.usableMana, regen: build.regen, min: result.minimum }));
+  const delay = result.firstDelay;
+  shortage.textContent = delay
+    ? spellTitle({ id: delay.skill }) + " ждёт ману с " + number.format(delay.time) + " с. Не хватило " +
+      number.format(Math.ceil(delay.needed)) + " маны."
+    : result.spells.length ? "За " + result.duration + " с задержек из-за маны не было." : "В режиме нет активных заклинаний.";
+  surplus.textContent = build.excessCooldown > 1e-8
+    ? "Ауры и фокусирование дают " + percent.format(build.excessCooldown) + " сверх лимита КД 60%."
+    : "После прогона осталось " + number.format(Math.round(result.mana)) + " маны.";
+  if (!result.spells.length) return;
+  bars.setAttribute("aria-label", "Запас маны от 0 до " + result.duration + " секунд. Минимум " + number.format(Math.round(result.minimum)));
+  document.querySelector("#mana-chart-end").textContent = result.duration + " с";
+  bars.replaceChildren(...result.trace.map(point => {
+    const bar = document.createElement("span");
+    bar.style.setProperty("--fill", String(Math.max(.02, point.mana / build.usableMana)));
+    bar.title = number.format(point.time) + " с · " + number.format(Math.round(point.mana));
+    return bar;
+  }));
+  castResults.replaceChildren(...result.spells.map(spell => {
+    const row = document.createElement("tr");
+    const name = makeElement("th", "");
+    name.scope = "row";
+    name.append(spellButton(spell.skill, "spell-link"));
+    const damage = spell.skill.id === "reflection" ? spell.extraHit : spell.hit;
+    row.append(name, makeElement("td", compactNumber.format(spell.mana)),
+      makeElement("td", number.format(spell.cd) + " с"),
+      makeElement("td", spell.casts), makeElement("td", Number.isFinite(damage) ? compactNumber.format(damage) : "—"));
+    return row;
+  }));
+}
+
+analysisDuration.addEventListener("change", () => renderAnalysis(getCalculation()));
+document.querySelector("#analysis-wave").addEventListener("change", event => {
+  const wave = event.currentTarget.valueAsNumber;
+  if (Number.isInteger(wave) && wave >= 1 && wave <= 1_000_000) selectedWaves.set(mode.value, wave);
+  else selectedWaves.delete(mode.value);
+  const calculation = getCalculation();
+  spellCalculator.setCalculation(calculation);
+  renderAnalysis(calculation);
+});
 
 function metricCards(labels, data) {
   const values = data && typeof data === "object" ? data : {};
@@ -333,6 +408,7 @@ function renderProfile(exported, playerId) {
   appendMetricGroup("Базовые характеристики", metricCards(baseStats, character?.baseStats));
 
   document.querySelector("#profile-title").textContent = exported.user?.firstName?.trim() || "Персонаж";
+  if (profile.dataset.id !== playerId) selectedWaves.clear();
   profile.dataset.id = playerId;
   const details = [];
   if (Number.isFinite(character.level)) details.push("Уровень " + number.format(character.level));
@@ -345,11 +421,12 @@ function renderProfile(exported, playerId) {
   summary.textContent = details.join(" · ");
 
   combat = character.combat ?? {};
+  combatCharacter = character;
   const headline = metricCards({ cp: "Боевая мощь", maxHp: "Здоровье", maxMp: "Мана" }, combat);
   document.querySelector("#headline-metrics").replaceChildren(...headline);
   magic = Array.isArray(character.magic) ? character.magic.filter(spell => typeof spell?.id === "string") : [];
-  spellCalculator.setProfile(magic);
   mode.value = "slot";
+  spellCalculator.setProfile(magic, getCalculation());
   renderMatrix();
   matrixScroll.scrollLeft = 0;
   renderSpells();
@@ -429,6 +506,43 @@ lookup.addEventListener("submit", async event => {
   }
 });
 
+const arenaEntries = new Map();
+
+function renderArenaComparison() {
+  const panel = document.querySelector("#arena-analysis");
+  const results = document.querySelector("#arena-matches");
+  const entries = ["fighter-one", "fighter-two"].map(id => arenaEntries.get(id));
+  panel.hidden = !entries.every(Boolean);
+  if (panel.hidden) {
+    results.replaceChildren();
+    return;
+  }
+  const builds = entries.map(({ character }) => battleFormulas.loadout(character, "pvpSlot"));
+  results.replaceChildren(...builds.map((build, index) => {
+    const side = document.createElement("div");
+    side.className = "spell-results";
+    const target = battleFormulas.arenaTarget(builds[1 - index], build);
+    const table = document.createElement("table");
+    const header = table.createTHead().insertRow();
+    for (const label of ["Заклинание", "Попадание", "Мана"]) {
+      const cell = makeElement("th", label);
+      cell.scope = "col";
+      header.append(cell);
+    }
+    const rows = table.createTBody();
+    for (const skill of build.skills) {
+      const stats = battleFormulas.calculate(skill, build, target);
+      if (!Number.isFinite(stats.hit)) continue;
+      const row = rows.insertRow();
+      const name = makeElement("th", spellTitle(skill));
+      name.scope = "row";
+      row.append(name, makeElement("td", compactNumber.format(stats.hit)), makeElement("td", compactNumber.format(stats.mana)));
+    }
+    side.append(makeElement("h3", entries[index].name), rows.rows.length ? table : makeElement("p", "Нет прямых атакующих заклинаний."));
+    return side;
+  }));
+}
+
 for (const form of document.querySelectorAll("[data-fighter]")) {
   const input = form.querySelector("input");
   const message = form.querySelector(".status");
@@ -439,6 +553,8 @@ for (const form of document.querySelectorAll("[data-fighter]")) {
     active?.abort();
     active = undefined;
     card.replaceChildren();
+    arenaEntries.delete(input.id);
+    renderArenaComparison();
     const id = input.value.trim();
     message.classList.toggle("error", !validId.test(id));
     if (!validId.test(id)) {
@@ -467,6 +583,8 @@ for (const form of document.querySelectorAll("[data-fighter]")) {
       }
       card.append(makeElement("h3", name), metricsList, makeElement("p", pvp.length ? "Сборка PvP" : "Сборка PvP пуста."));
       if (pvp.length) card.append(list);
+      arenaEntries.set(input.id, { character, name });
+      renderArenaComparison();
       message.textContent = "";
     } catch (error) {
       if (active !== controller) return;
@@ -526,6 +644,8 @@ document.querySelector("#clear-profile").addEventListener("click", () => {
   summary.textContent = "";
   magic = [];
   combat = {};
+  combatCharacter = undefined;
+  selectedWaves.clear();
   playerIdInput.value = "";
   showStatus("");
   spellCalculator.setProfile(magic);

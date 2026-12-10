@@ -1,0 +1,472 @@
+"use strict";
+
+const battleFormulas = (() => {
+  // Spell prices and cooldowns from the client tables. The last three pairs
+  // are the evolution's price multiplier and its replacement cooldown.
+  const active = {
+    fireball:          [45, .02,   3,   2.65,  [[1.25, 3], [1.25, 3.4], [1.25, 3]]],
+    "chain-lightning": [55, .03,   4,   3.6,   [[1.25, 4.6], [1.25, 4.5], [1.25, 4.6]]],
+    meteor:            [110, .05, 10,   8.8,   [[1.25, 11.5], [1.25, 11.5], [1.25, 11.5]]],
+    blizzard:          [85, .045,  9,   8.1,   [[1.25, 10.3], [1.25, 8], [1.25, 10.3]]],
+    "frozen-orb":       [70, .03,   7,   6.2,   [[1.25, 7], [1.25, 7], [1.25, 7]]],
+    "arcane-beam":      [20, .03,   4.5, 4,     [[1.2, 5.2], [1.25, 5.2], [.9, 5.2]]],
+    implosion:         [90, .04,  10,   8.8,   [[1.25, 10.5], [1.25, 10.5], [1.25, 10.5]]],
+    doom:              [50, .03,   8,   7.2,   [[1.25, 8.5], [1.25, 8.5], [1.25, 8.5]]],
+    "blade-storm":      [95, .03,  12,   8,     [[1.25, 12], [1.25, 11], [1.25, 8]]],
+    "echo-stomp":       [75, .04,   8,   8,     [[1.25, 9.2], [1.25, 8], [1.25, 9]]],
+    "cleave-splash":    [30, .01,   2.2, 1.9,   [[1.25, 2.5], [1.25, 2.5], [1.1, 2.2]]],
+    "magic-missile":    [25, .015,  1.8, 1.6,   [[1.25, 2.1], [1.25, 2.1], [1.2, 2]]],
+    "orbital-magic":    [100, .05, 18,   16,    [[1.25, 18.5], [1.25, 18.5], [1.25, 18.5]]],
+    freeze:            [75, .02,  13,   11.5,  [[1.25, 14], [.75, 7], [1.15, 11.5]]],
+    "time-warp":        [60, .0175,14,   12,    [[1.2, 14], [1.2, 15], [1.25, 16]]],
+    curse:             [40, 0,     8,   7,     [[1.25, 8], [1.25, 9.2], [1.2, 9.2]]],
+    "magic-shield":     [80, .025, 15,   13.5,  [[1.2, 15.5], [1.15, 15], [1.2, 15]]],
+    reflection:        [55, .025, 11,   9.9,   [[1.2, 12], [1.2, 11.5], [1.2, 12]]],
+    "minor-heal":       [55, .025,  6,   5.3,   [[.75, 3.4], [1.3, 7], [1.15, 6.2]]],
+    "blink-strike":     [45, .03,   5,   4.4,   [[1.25, 5.75], [1.25, 5.75], [1.25, 5.75]]],
+    berserk:           [60, .025, 16,   14,    [[1.2, 17], [1.2, 17], [1.2, 18]]],
+    "black-hole":       [115, .07, 18,   16,    [[1.25, 19], [1.25, 19], [1.25, 19]]],
+  };
+  const damageBases = {
+    fireball: 1.4, "chain-lightning": 1.5, meteor: 3.2, blizzard: .23, "frozen-orb": .31,
+    "arcane-beam": 1.4, implosion: 2.4, doom: 4.2, "blade-storm": .15, "echo-stomp": 1.3,
+    "cleave-splash": 2.5, "magic-missile": 1.53, "orbital-magic": .36, reflection: 2.4,
+    "blink-strike": 3, "black-hole": 1,
+  };
+  const weaponSpells = new Set(["blade-storm", "cleave-splash"]);
+  const accuracySpells = new Set(["fireball", "chain-lightning", "frozen-orb", "arcane-beam", "doom",
+    "cleave-splash", "magic-missile", "curse", "blink-strike"]);
+  const duelCoefficients = {
+    "chain-lightning": 1.35, meteor: 1.45, blizzard: 1.7, "frozen-orb": 1.25, implosion: 1.4,
+    "blade-storm": 1.8, "echo-stomp": 1.35, "cleave-splash": 1.55, "orbital-magic": 1.35,
+    "black-hole": 1.55, reflection: .8,
+  };
+  const smallReserveDiscount = new Set(["aura-of-haste", "aura-of-weakness", "aura-of-slowness"]);
+  const bossModes = new Set(["bossSlot", "stoneGiantSlot", "golemSlot", "clanBossSlot", "titanSlot"]);
+  const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+  const nonnegative = value => Math.max(0, Number.isFinite(value) ? value : 0);
+  const number = new Intl.NumberFormat("ru", { maximumFractionDigits: 3 });
+  const points = level => level - 1;
+  const damageLevel = level => 1 + .035 * points(level);
+  const utilityLevel = level => 1 + .03 * points(level);
+  const recoveryLevel = level => 1 - .01 * points(level);
+  const expect = (evolution, values, fallback = 1) => values[evolution] ?? fallback;
+
+  function normalize(entry) {
+    const aliases = { berserker: "berserk", "aura-of-vulnerability": "aura-of-frailty" };
+    const id = aliases[entry.id] ?? entry.id;
+    const level = clamp(Math.trunc(entry.level) || 1, 1, 20);
+    const ranks = Array.from({ length: 6 }, (_, index) =>
+      clamp(Math.trunc(entry.mastery?.[index]) || 0, 0, index % 2 ? 1 : 2));
+    return { id, level, ranks, evolution: /^e[1-3]$/.test(entry.evolution) ? Number(entry.evolution[1]) - 1 : -1 };
+  }
+
+  function auraEffects(skill) {
+    const { id, level, ranks: [first, finisher, discount, efficiency, personal, capstone], evolution } = skill;
+    const result = {};
+    let reserve = .25;
+    const rankMultiplier = finisher ? 1.15 : 1;
+    const power = .08 + .005 * points(level);
+    const protection = .08 + .004 * points(level);
+    if (id === "aura-of-power") {
+      const shared = (power + .015 * first) * rankMultiplier;
+      const bonus = shared + .02 * personal + .04 * capstone;
+      result.physicalBonus = bonus * expect(evolution, [.5, 1.6, .7]);
+      result.magicBonus = bonus * expect(evolution, [1.6, .5, .7]);
+      if (evolution === 2) {
+        result.bossBonus = 1.8 * shared;
+        reserve = .3;
+      }
+    } else if (id === "aura-of-protection") {
+      result.reduction = (protection + .01 * first) * rankMultiplier * expect(evolution, [.75, .8]);
+      result.defense = result.mres = (1 + .05 * personal) * (evolution === 0 ? 1.25 : 1) - 1;
+      result.critResistance = .1 * capstone;
+      if (evolution === 1) result.manaRegen = .3;
+      if (evolution === 2) reserve = .3;
+    } else if (id === "aura-of-haste") {
+      result.attackSpeed = (power + .015 * first) * rankMultiplier * expect(evolution, [1.7, .5, .75]);
+      result.activeCdr = (.04 + .003 * points(level) + .005 * first) * rankMultiplier * expect(evolution, [.5, 1.7, .75]);
+      result.movement = (1 + .03 * personal + .05 * capstone) * (evolution === 2 ? 1.2 : 1) - 1;
+      reserve = expect(evolution, [.25, .25, .2], .2);
+    } else if (id === "aura-of-weakness") {
+      const value = (protection + .01 * first) * rankMultiplier * (evolution === 0 ? 1.4 : 1);
+      result.enemyReduction = value * (evolution === 1 ? .7 : 1);
+      result.enemyReductionBoss = value * ((evolution === 1 ? 1 : .5) + .1 * personal + .15 * capstone);
+      reserve = expect(evolution, [.3, .25, .25], .2);
+    } else if (id === "aura-of-frailty") {
+      const value = (power + .015 * first) * rankMultiplier;
+      result.vuln = value * expect(evolution, [1.5, .6, .8]);
+      result.vulnElite = result.vuln * (1 + .1 * personal);
+      result.vulnBoss = value * expect(evolution, [1.5, 1.8, .8]) * (1 + .1 * personal) * (1 + .15 * capstone);
+      if (evolution === 2) result.defenseLoss = result.resistLoss = .2;
+      reserve = expect(evolution, [.35, .3, .3], .25);
+    } else if (id === "aura-of-slowness") {
+      result.slow = (.1 + .005 * points(level) + .015 * first) * rankMultiplier * expect(evolution, [1.8, .6, .85]);
+      result.actionSlow = (protection + .01 * first) * rankMultiplier * expect(evolution, [.6, 1.6, .85]);
+      const bossShare = .4 + .1 * personal + .15 * capstone;
+      result.slowBoss = result.slow * bossShare;
+      result.actionSlowBoss = result.actionSlow * bossShare;
+      reserve = evolution < 0 ? .2 : .25;
+    }
+    const discountPerFinisher = smallReserveDiscount.has(id) ? .02 : .03;
+    result.reserve = Math.max(0, reserve - .02 * discount - discountPerFinisher * efficiency);
+    return result;
+  }
+
+  function loadout(character, mode) {
+    const combat = character?.combat ?? {};
+    const entries = Array.isArray(character?.magic) ? character.magic : [];
+    const skills = entries.filter(entry => typeof entry?.id === "string" && Number.isInteger(entry[mode]) && entry[mode] > 0)
+      .sort((a, b) => a[mode] - b[mode])
+      .map(entry => ({ ...normalize(entry), slot: entry[mode] }));
+    const auras = skills.filter(skill => skill.id.startsWith("aura-of-")).map(auraEffects);
+    const overflow = skills.find(skill => skill.id === "mana-overflow");
+    const freeShare = auras.reduce((value, aura) => value * (1 - aura.reserve), 1);
+    const add = key => auras.reduce((sum, aura) => sum + (aura[key] ?? 0), 0);
+    const multiply = key => auras.reduce((product, aura) => product * (1 + (aura[key] ?? 0)), 1);
+    const maxMana = Math.max(1, Math.round(combat.maxMp * (1 + .05 * (overflow?.ranks[2] ?? 0))));
+    const cooldownBeforeCap = nonnegative(combat.cooldownReduction) + add("activeCdr");
+    return {
+      combat, skills, auras, overflow, mode,
+      luck: combat.luck ?? (Number.isFinite(character?.baseStats?.luck) ? 3 * character.baseStats.luck : undefined),
+      maxMana, usableMana: Math.max(1, Math.round(maxMana * freeShare)),
+      freeShare, regen: combat.manaPerSecond * freeShare * multiply("manaRegen"),
+      cooldown: Math.min(.6, cooldownBeforeCap),
+      excessCooldown: Math.max(0, cooldownBeforeCap - .6),
+      attackDelay: Math.max(.1, combat.attackDelayMs / 1000 / multiply("attackSpeed")),
+      physical: multiply("physicalBonus"), magical: multiply("magicBonus"), boss: multiply("bossBonus"),
+    };
+  }
+
+  function price(skill, build) {
+    if (!Object.hasOwn(active, skill.id)) return {};
+    const [flat, fractional, base, faster, evolutions] = active[skill.id];
+    const isFireball = skill.id === "fireball";
+    const rank = skill.ranks[isFireball ? 2 : 4];
+    const cooldownTalent = skill.ranks[isFireball ? 3 : 5];
+    const [evolutionPrice, cooldown] = evolutions[skill.evolution] ?? [1, cooldownTalent ? faster : base];
+    const byPower = Object.hasOwn(damageBases, skill.id) && !weaponSpells.has(skill.id) && skill.id !== "reflection";
+    const costBasis = byPower ? 6 * (build.combat.manaPriceMagicPower ?? build.combat.magicPower) : build.usableMana;
+    const beamPrice = skill.id === "arcane-beam" ? skill.evolution === 2 ? 2.5 : 1.5 : 1;
+    return {
+      cd: Math.max(.05, cooldown * recoveryLevel(skill.level) * (1 - build.cooldown)),
+      mana: (flat + (fractional ? fractional * costBasis : 0)) * (1 - .08 * rank) * evolutionPrice * beamPrice,
+    };
+  }
+
+  function waveTarget(wave, boss = false) {
+    if (!Number.isFinite(wave)) return { boss };
+    wave = clamp(Math.trunc(wave), 1, 1_000_000);
+    const budget = ((wave + 50) / 51) ** 2;
+    const ramp = .05 + .95 * clamp((wave - 1) / 21, 0, 1);
+    const defense = Math.max(1, 4 * (budget * ramp) ** .9 * (boss ? 1.4 : 1));
+    const rating = (1 + .2 * (wave - 1) + .5 * Math.max(0, budget - (100 / 51) ** 2)) * (boss ? 1.25 : 1);
+    return {
+      boss, wave, defense, mres: defense, luck: 3 * rating,
+      dodgeRating: (boss ? 2.15 : 2.2) * rating,
+      criticalResistance: .2 * Math.max(0, wave - 100) * (boss ? 1.25 : 1),
+    };
+  }
+
+  function targetForMode(character, mode, selectedWave) {
+    if (mode === "slot") return waveTarget(selectedWave ?? character?.currentWave);
+    if (mode === "bossSlot") {
+      const wave = selectedWave ?? character?.currentWave;
+      return waveTarget(Number.isFinite(wave) ? Math.ceil(wave / 5) * 5 : undefined, true);
+    }
+    return { boss: bossModes.has(mode) };
+  }
+
+  function arenaTarget(rival, attacker) {
+    const { combat, auras, luck } = rival;
+    const multiply = key => auras.reduce((value, aura) => value * (1 + (aura[key] ?? 0)), 1);
+    const lowerHp = Math.min(combat.maxHp, attacker.combat.maxHp);
+    const ramp = lowerHp > 20_000 ? Math.min(1, Math.log(lowerHp / 20_000) / Math.log(50)) : 0;
+    return {
+      pvp: true, luck,
+      defense: combat.defense * multiply("defense"),
+      mres: combat.mres * multiply("mres"),
+      dodgeRating: combat.dodgeRating,
+      criticalResistance: nonnegative(combat.criticalResistance) +
+        auras.reduce((value, aura) => value + (aura.critResistance ?? 0), 0),
+      absorptionRatio: combat.absorptionRatio,
+      incoming: auras.reduce((value, aura) => value * (1 - (aura.reduction ?? 0)), 1),
+      outgoing: rival.auras.reduce((value, aura) => value * (1 - (aura.enemyReduction ?? 0)), 1),
+      scale: Math.round((1 - .2 * ramp) * 1024) / 1024,
+    };
+  }
+
+  function hitValue(skill, build, target, coefficient) {
+    if (!Number.isFinite(coefficient)) return undefined;
+    const combat = build.combat;
+    const physical = weaponSpells.has(skill.id);
+    const rage = combat.rageMultiplier ?? 1;
+    const raw = physical ? combat.damage * build.physical
+      : combat.magicPower * rage * build.magical + (skill.id === "blink-strike" ? .5 * combat.damage * build.physical : 0);
+    if (!Number.isFinite(raw)) return undefined;
+    const product = (key, inverse = false) => build.auras.reduce((value, aura) =>
+      value * (1 + (inverse ? -1 : 1) * (aura[key] ?? 0)), 1);
+    const power = physical ? combat.physicalPower ?? combat.damage / rage : combat.magicPower;
+    const penetration = physical ? clamp(nonnegative(combat.armorPenetration), 0, 60) / 100 : 0;
+    const defense = nonnegative(physical ? target.defense : target.mres) *
+      product(physical ? "defenseLoss" : "resistLoss", true) * (1 - penetration);
+    const mitigation = .95 * defense / Math.max(1, defense + Math.max(1, power));
+    const critChance = Number.isFinite(build.luck) && Number.isFinite(target.luck)
+      ? .05 + .45 * build.luck / Math.max(1, build.luck + 3 * target.luck) : 0;
+    const crushing = nonnegative(combat.crushing);
+    const criticalResistance = nonnegative(target.criticalResistance);
+    const critMultiplier = clamp(2 + (crushing - criticalResistance) / (crushing + criticalResistance + 75), 1, 3);
+    const boss = target.boss ? (combat.bossDamageMultiplier ?? 1) * build.boss : 1;
+    const versus = target.pvp ? .025 * (duelCoefficients[skill.id] ?? 1) : 1;
+    const averageCrit = 1 + critChance * (critMultiplier - 1);
+    return raw * coefficient * (1 - mitigation) * (1 - nonnegative(target.absorptionRatio)) *
+      (target.incoming ?? 1) * (target.outgoing ?? 1) * (target.scale ?? 1) *
+      product(target.boss ? "vulnBoss" : "vuln") * boss * versus * averageCrit;
+  }
+
+  function coefficients(skill) {
+    const { id, level, ranks: [a, b, , d], evolution: e } = skill;
+    const c = damageBases[id] * damageLevel(level);
+    const rising = c * (1 + .1 * a);
+    switch (id) {
+      case "fireball": {
+        const hit = rising * (b ? 1.3 : 1) * (e === 1 ? 1.8 : 1);
+        return { hit, splash: hit * (b ? .4 : .6), burnHit: skill.ranks[5] ? hit * .1 : undefined,
+          dotHit: e === 0 ? hit * .35 : undefined, extraHit: e === 2 ? hit * .35 : undefined };
+      }
+      case "chain-lightning":
+        return { hit: rising * (b ? 1.35 : 1), chainHit: rising * (b ? .9 : 1),
+          extraHit: e === 1 ? c * .7 : e === 2 ? c * .45 : undefined };
+      case "meteor": {
+        const hit = rising * (b ? 1.35 : 1) * expect(e, [2.4, .6, 1]);
+        return { hit, dotHit: e === 2 ? hit * .15 : undefined };
+      }
+      case "blizzard": return { hit: c * (1 + .08 * a) * expect(e, [.8, .8, 1]) };
+      case "frozen-orb": return { hit: rising * (e === 1 ? .9 : 1),
+        splash: e === 1 ? rising * .4 : undefined, pierceHit: b ? rising * .6 : undefined };
+      case "arcane-beam": {
+        const tick = c * .25 * (1 + .08 * a) * expect(e, [1.7, .8, .9]);
+        return { hit: tick * (b ? 1.35 : 1), chainHit: e !== 0 ? tick * (b ? .85 : 1) : undefined };
+      }
+      case "implosion": return { hit: rising * expect(e, [1, 1.75, 1.15]), dotHit: e === 0 ? c * .3 : undefined };
+      case "doom": {
+        const hit = c * (1 + .12 * a);
+        return { hit, splash: hit * .7, dotHit: e === 1 ? hit * .2 : undefined,
+          extraHit: e === 2 ? hit * .7 : undefined };
+      }
+      case "blade-storm": return { hit: c * (1 + .08 * a) * expect(e, [.9, 1.1, .75]) };
+      case "echo-stomp": {
+        const hit = rising * expect(e, [1, 1.25, 1.7]);
+        return { hit, extraHit: b ? hit * .3 : undefined, evoExtraHit: e === 0 ? hit * .5 : undefined };
+      }
+      case "cleave-splash": {
+        const base = rising * (e === 0 ? 1.6 : 1);
+        return { hit: base * (e === 1 ? .9 : b ? 1.3 : 1), splash: base * (e === 1 ? .9 : d || e === 2 ? .85 : .65) };
+      }
+      case "magic-missile": return { hit: rising * (e === 1 ? 1.8 : 1),
+        extraHit: e === 0 ? rising * .45 : e === 2 ? rising * .7 : undefined };
+      case "orbital-magic": return { hit: c * (1 + .1 * skill.ranks[2]) * expect(e, [.6, .8, .87]),
+        extraHit: e === 1 ? .5 * damageLevel(level) : undefined };
+      case "blink-strike": return { hit: rising * expect(e, [.8, 2, 1]) };
+      case "black-hole": return { hit: c * (1 + .08 * a) * expect(e, [.7, 1.8, 1]) };
+      case "reflection": return { extraHit: c * (1 + .12 * a) * expect(e, [1.5, 1.5, 1]) };
+      case "magic-shield": return { extraHit: e === 1 ? 2.5 * damageLevel(level) : undefined };
+      case "time-warp": return { dotHit: e === 2 ? .25 * damageLevel(level) : undefined };
+      default: return {};
+    }
+  }
+
+  function healStats(skill, hp) {
+    if (!Number.isFinite(hp)) return {};
+    const { level, ranks: [strength, emergency, care, regeneration], evolution } = skill;
+    const healing = missing => .18 * hp * utilityLevel(level) *
+      (.3 + (evolution === 1 ? 2.66 : 1.4) * missing) *
+      (1 + .1 * strength) * expect(evolution, [.8, 1.1, .7]) *
+      (emergency && missing > .65 ? 1.35 : 1);
+    const min = healing(.14);
+    const max = healing(1);
+    const overTime = .24 * care + (evolution === 2 ? 1.2 : 0);
+    const range = (low, high) => number.format(low) + "–" + number.format(high);
+    return {
+      healActual: range(Math.min(.14 * hp, min), Math.min(hp, max)),
+      healPotential: range(min, max),
+      hot: overTime ? range(overTime * min, overTime * max) : null,
+      hpRegen: regeneration ? 20 : null,
+      hpRegenDuration: regeneration ? 4 : null,
+      hotDuration: care ? 3 : null,
+      evolutionHotDuration: evolution === 2 ? 5 : null,
+      lowHeal: emergency ? healing(.651) * (1 + overTime) : null,
+    };
+  }
+
+  function overflowMultiplier(skill, manaRatio) {
+    if (!skill) return 1;
+    const { level, ranks: [strength, high, , , floor, capstone], evolution } = skill;
+    let rate = .12 + .006 * points(level) + .03 * strength + (high && manaRatio >= .8 ? .08 : 0);
+    let factor = Math.max(.1 * floor, capstone ? .35 : 0, manaRatio);
+    if (evolution === 0) {
+      rate *= 1.5;
+      factor = manaRatio >= .7 ? manaRatio : 0;
+    } else if (evolution === 1) factor = .75;
+    else if (evolution === 2) {
+      rate *= 1.2;
+      factor = 1 - manaRatio;
+    }
+    return 1 + rate * factor;
+  }
+
+  function utility(skill, combat) {
+    const { id, level, ranks: [a, b, c, d, e, f], evolution: evolution } = skill;
+    const { maxHp, magicPower } = combat;
+    const growth = utilityLevel(level);
+    switch (id) {
+      case "minor-heal": return healStats(skill, maxHp);
+      case "magic-shield": return {
+        shield: (.068 * maxHp + 2 * magicPower) * growth * (1 + .1 * a) * (b ? 1.25 : 1) *
+          expect(evolution, [1.5, .8, .75]),
+        duration: (8 + c) * (1 + .1 * a),
+      };
+      case "reflection": {
+        const boost = evolution === 0 || evolution === 1 ? 1.5 : 1;
+        return {
+          reflect: 100 * (.4 + .0075 * points(level) + .05 * a) * expect(evolution, [1.6, .85, .6]),
+          cap: 4 * magicPower * damageLevel(level) * (b ? 1.3 : 1) * (evolution === 0 ? 1.5 : 1),
+          pool: 9 * magicPower * damageLevel(level) * (1 + .12 * a) * boost * (b ? 1.25 : 1) * (1 + .15 * c),
+          duration: evolution === 0 ? 4 : 6 + c,
+        };
+      }
+      case "berserk": return {
+        movement: 28 * growth * expect(evolution, [.5, 1, 1.4]),
+        attackSpeed: 9 * growth * expect(evolution, [.5, 1.8, 1]),
+        magicReduction: Math.min(50, 27 * growth * (evolution === 1 ? .5 : 1)),
+        shieldBonus: (28 + 104 * points(level) / 19 + 18 * a) * expect(evolution, [1.25, 1, .6]),
+        manaBurn: 1 + 4 * points(level) / 19,
+      };
+      case "freeze": {
+        const factor = (1 + .015 * points(level)) * (1 + .1 * a) * expect(evolution, [1.5, .6, .8]);
+        const vulnerability = 100 + 10 * c + 20 * d + (evolution === 2 ? 40 : 0);
+        return { freeze: 2.5 * factor, freezeElite: 1.25 * factor, freezeBoss: .5 * factor * (b ? 1.5 : 1),
+          vulnDuration: 6 * factor, vuln: vulnerability, vulnBoss: vulnerability / 2 };
+      }
+      case "time-warp": {
+        const slow = (50 + .5 * points(level) + 8 * a) * expect(evolution, [1.45, 1, .8]);
+        const vulnerability = 30 + 8 * c + 12 * d;
+        return { slow: Math.min(95, slow), slowElite: Math.min(95, slow * 2 / 3), slowBoss: Math.min(95, slow / 3),
+          enemyReduction: slow * .9, enemyReductionBoss: slow * .3, vuln: vulnerability, vulnBoss: vulnerability / 2,
+          duration: expect(evolution, [8, 15], 9 + 1.5 * c) };
+      }
+      case "curse": {
+        const normal = (35 + .4 * points(level) + 6 * a);
+        return { vuln: normal * expect(evolution, [1.5, 1, .8]),
+          vulnBoss: normal * (b ? 1.2 : 1) * expect(evolution, [1.5, 1, 1.5]),
+          duration: evolution === 2 ? 10 : (8 + 3 * c) * (evolution === 0 ? .85 : 1) };
+      }
+      case "emergency-barrier": return {
+        threshold: expect(evolution, [25, 45], f ? 40 : 35),
+        icd: expect(evolution, [35, 15], 25 - 2 * e) * recoveryLevel(level),
+        shield: (.1 * maxHp + 3 * magicPower) * growth * (1 + .1 * a) * expect(evolution, [1.8, .65]),
+      };
+      case "arcane-echo": {
+        const delay = Math.max(.05, .35 - .1 * e);
+        const secondChance = evolution === 1 ? 100 : 10 * f;
+        return { chance: (8 + .4 * points(level) + 2 * a) * expect(evolution, [.65, 1, 1.5]),
+          echoPower: expect(evolution, [100, 35, 40], 50 + 10 * c + 20 * d),
+          icd: expect(evolution, [3, 2.5, 1.5], b ? 1.6 : 2) * recoveryLevel(level),
+          delay, echoChance: secondChance || null, echoPower2: secondChance ? 30 : null,
+          repeatDelay: secondChance ? delay + .25 : null };
+      }
+      case "mana-overflow": {
+        const endpoints = [0, 1].map(mana => 100 * (overflowMultiplier(skill, mana) - 1));
+        return { maxBonus: Math.max(...endpoints), minBonus: Math.min(...endpoints),
+          highBonus: 100 * (overflowMultiplier(skill, .8) - 1), constantBonus: null };
+      }
+      default: return {};
+    }
+  }
+
+  function calculate(skill, build, target) {
+    const result = { ...price(skill, build), ...utility(skill, build.combat) };
+    if (accuracySpells.has(skill.id) && Number.isFinite(target.dodgeRating) && Number.isFinite(build.combat.hitRating)) {
+      result.hitChance = 100 - 50 * target.dodgeRating / Math.max(1, target.dodgeRating + 1.5 * build.combat.hitRating);
+    }
+    if (skill.id.startsWith("aura-of-")) {
+      for (const [key, value] of Object.entries(auraEffects(skill))) result[key] = value * 100;
+    }
+    const sheet = coefficients(skill);
+    for (const [key, coefficient] of Object.entries(sheet)) {
+      result[key] = hitValue(skill, build, target, coefficient);
+    }
+    if (skill.id === "arcane-beam" && skill.evolution === 0) result.chainHit = null;
+    if (skill.id === "chain-lightning" && skill.evolution === 0) {
+      result.targets = 10;
+      result.retention = 90;
+    }
+    if (skill.id === "orbital-magic" && skill.evolution === 1) result.contact = 48 * (skill.ranks[1] ? 1.2 : 1);
+    if (skill.id === "blizzard" && skill.evolution >= 0 && skill.evolution < 2) {
+      result.duration = skill.evolution === 0 ? 10 : 4;
+      result.ticks = skill.evolution === 0 ? 12 : 8;
+    }
+    if (skill.id === "echo-stomp" && skill.ranks[5]) result.delay = .55;
+    const damageKeys = ["hit", "splash", "chainHit", "burnHit", "dotHit", "extraHit", "evoExtraHit", "pierceHit"];
+    for (const key of damageKeys) {
+      if (Object.hasOwn(result, key) && !Number.isFinite(result[key])) result[key] = null;
+    }
+    for (const key of Object.keys(result)) {
+      if (typeof result[key] === "number" && !Number.isFinite(result[key])) result[key] = null;
+    }
+    return result;
+  }
+
+  function manaRun(build, target, duration) {
+    if (!Number.isFinite(build.usableMana) || !Number.isFinite(build.regen)) return null;
+    const interval = 1 / 60;
+    const spells = build.skills.filter(skill => Object.hasOwn(active, skill.id)).map(skill => ({
+      skill, ...calculate(skill, build, target), nextAt: 0, casts: 0, delays: 0, waiting: false,
+    }));
+    if (spells.some(spell => !Number.isFinite(spell.mana) || !Number.isFinite(spell.cd))) return null;
+    const trace = [];
+    let mana = build.usableMana;
+    let minimum = mana;
+    let spent = 0;
+    let firstDelay;
+    let nextWeapon = build.attackDelay;
+    const steps = Math.round(duration / interval);
+    for (let step = 0; step < steps; step++) {
+      const now = step * interval;
+      const regenBoost = mana >= build.usableMana / 2 && build.overflow?.ranks[3] ? 1.2 : 1;
+      if (step) mana = Math.min(build.usableMana, mana + build.regen * regenBoost * interval);
+      const weaponReady = now + 1e-8 >= nextWeapon;
+      if (weaponReady) nextWeapon = now + build.attackDelay;
+      for (const spell of spells) {
+        const id = spell.skill.id;
+        // Stationary-target drill. The caster starts with full HP and takes no damage.
+        if (now + 1e-8 < spell.nextAt || id === "minor-heal" ||
+          (id === "cleave-splash" && !weaponReady) ||
+          ((id === "freeze" || id === "time-warp") && !target.boss && !target.pvp)) continue;
+        if (mana + 1e-8 < spell.mana) {
+          if (!spell.waiting) {
+            firstDelay ??= { time: now, skill: spell.skill.id, needed: spell.mana - mana };
+            spell.delays++;
+          }
+          spell.waiting = true;
+          continue;
+        }
+        mana = Math.max(0, mana - spell.mana);
+        spent += spell.mana;
+        spell.casts++;
+        spell.waiting = false;
+        const uptime = ["magic-shield", "reflection", "berserk"].includes(id)
+          ? (spell.duration ?? (id === "berserk" ? 9 + spell.skill.ranks[2] + (spell.skill.evolution === 2 ? 3 : 0) : 0)) : 0;
+        spell.nextAt = now + Math.max(spell.cd, uptime - (id === "magic-shield" ? 1 : 0));
+      }
+      minimum = Math.min(minimum, mana);
+      if (step % 60 === 0) trace.push({ time: now, mana });
+    }
+    const finalRegenBoost = mana >= build.usableMana / 2 && build.overflow?.ranks[3] ? 1.2 : 1;
+    mana = Math.min(build.usableMana, mana + build.regen * finalRegenBoost * interval);
+    trace.push({ time: duration, mana });
+    return { spells, mana, minimum, spent, firstDelay, trace, duration };
+  }
+
+  return { normalize, loadout, targetForMode, arenaTarget, calculate, manaRun };
+})();

@@ -15,13 +15,13 @@ const spellCalculator = (() => {
       echoChance:"Шанс второго повтора", echoPower:"Сила повтора", echoPower2:"Сила второго повтора",
       enemyReduction:"Снижение урона врагов", enemyReductionBoss:"Снижение урона босса",
       execBonus:"Бонус казни", execThreshold:"Порог казни", floorPercent:"Минимальная доля максимального бонуса",
-      healPercent:"Восстановление HP", highBonus:"Бонус при высокой мане", hpRegen:"Бонус регенерации HP", initialShare:"Доля эффекта при наложении",
+      healPercent:"Восстановление HP", hitChance:"Шанс попадания", highBonus:"Бонус при высокой мане", hpRegen:"Бонус регенерации HP", initialShare:"Доля эффекта при наложении",
       lateBonus:"Бонус позднего попадания", lateVuln:"Дополнительная уязвимость", lateVulnBoss:"Дополнительная уязвимость босса",
       longBonus:"Бонус дальнего прыжка", lowHp:"Порог усиленного лечения", lowThreshold:"Порог низкого HP",
       magicBonus:"Бонус магического урона", magicReduction:"Снижение магического урона",
       manaBurn:"Сжигание маны цели", manaPoolBonus:"Бонус максимальной маны", manaRegen:"Бонус регенерации маны",
       manaSpend:"Расход маны для усиления", manaThreshold:"Порог запаса маны",
-      maxBonus:"Максимальный бонус урона", movement:"Бонус скорости движения", mres:"Бонус магического сопротивления",
+      maxBonus:"Максимальный бонус урона", minBonus:"Минимальный бонус урона", movement:"Бонус скорости движения", mres:"Бонус магического сопротивления",
       nthBonus:"Бонус усиленного попадания", personalBonus:"Личный бонус владельца", physicalBonus:"Бонус физического урона",
       projectileSlow:"Замедление снарядов", reduction:"Снижение входящего урона", reflect:"Доля отражения", regen:"Бонус регенерации HP",
       regenThreshold:"Порог регенерации маны", reserve:"Резерв маны", resistLoss:"Снижение магического сопротивления",
@@ -54,7 +54,7 @@ const spellCalculator = (() => {
       chainHit:"Урон по следующей цели до затухания", dotHit:"Урон периодического попадания",
       evoExtraHit:"Урон повтора эволюции", extraHit:"Урон дополнительного попадания", extraTargets:"Дополнительные цели",
       healActual:"Мгновенное лечение", healPotential:"Потенциал мгновенного лечения", hit:"Урон основного попадания",
-      hot:"Потенциал лечения со временем", impacts:"Число ударов", lastTargets:"Цели последнего залпа", mana:"Манакост",
+      hot:"Потенциал лечения со временем", lowHeal:"Потенциал лечения при 34,9% HP", impacts:"Число ударов", lastTargets:"Цели последнего залпа", mana:"Манакост",
       nth:"Каждое усиленное попадание", orbs:"Число сфер", pierceHit:"Урон пробивания", pierceTargets:"Цели пробивания",
       pool:"Общий запас отражения", repeats:"Повторные попадания", shield:"Прочность щита", splash:"Урон по соседней цели",
       targets:"Число целей", ticks:"Число тиков", volleys:"Число залпов",
@@ -97,6 +97,12 @@ const spellCalculator = (() => {
       if (Number.isFinite(stats.hotMin)) stats.hot = range(stats.hotMin, stats.hotMax);
       for (const key of ["healMin","healMax","hotMin","hotMax"]) delete stats[key];
     }
+    if (calculation) {
+      // The reference healing strings were derived from a fixed HP pool.
+      if (spell.healCap) for (const key of ["healActual", "healPotential", "hot"]) delete stats[key];
+      const current = { id: spell.id, level, ranks, evolution: level === 20 ? evolution : -1 };
+      Object.assign(stats, battleFormulas.calculate(current, calculation.build, calculation.target));
+    }
     return stats;
   }
 
@@ -114,6 +120,7 @@ const spellCalculator = (() => {
   const zero = [0, 0, 0, 0, 0, 0];
   const branchNames = ["I", "II", "III"];
   let profileSpells = [];
+  let calculation;
   let spell;
   let ranks;
 
@@ -136,7 +143,7 @@ const spellCalculator = (() => {
     const result = evaluate(spell, level, ranks, evolution);
     const keys = new Set([...Object.keys(result), ...Object.keys(baseline)]);
     const rows = [...keys].filter(key => result[key] != null || baseline[key] != null).map(key => {
-      const { title, unit } = labels.get(key);
+      const { title, unit } = labels.get(key) ?? { title: key, unit: "" };
       const format = value => value == null ? "—" : typeof value === "number" ? number.format(value) + unit : value;
       const row = element("tr");
       const heading = element("th", title);
@@ -203,6 +210,21 @@ const spellCalculator = (() => {
     renderResults();
   }
 
+  function renderContext() {
+    const known = profileSpells.find(entry => find(entry.id) === spell);
+    const actualLevel = known?.level ? " · В профиле ур. " + known.level : "";
+    const referenceNotice = known?.level && !calculation && ![spell.level, spell.level + 1, 20].includes(known.level)
+      ? " Для этого уровня нет сохранённого примера." : "";
+    context.textContent = kinds[spell.kind] + " · Тир " + spell.tier + actualLevel +
+      (calculation ? " · " + calculation.label : "") + "." + referenceNotice;
+    notes.replaceChildren(...[
+      calculation
+        ? "Урон, лечение, мана и КД рассчитаны по данным загруженного профиля. Урон означает одно попавшее попадание без условных бонусов боя."
+        : "Показан сохранённый игровой предпросмотр для волны 16 107. Загрузи профиль для расчёта по своим характеристикам.",
+      ...(spell.notes ?? []),
+    ].map(note => element("li", note)));
+  }
+
   function activate(id) {
     spell = find(id);
     select.value = spell.id;
@@ -213,23 +235,17 @@ const spellCalculator = (() => {
     for (let index = 1; index < ranks.length; index += 2) {
       if (ranks[index - 1] < 2) ranks[index] = 0;
     }
-    const levels = [...new Set([spell.level, ...(spell.next ? [spell.level + 1] : []), 20])];
+    const levels = calculation ? Array.from({ length: 20 }, (_, index) => index + 1)
+      : [...new Set([spell.level, ...(spell.next ? [spell.level + 1] : []), 20])];
     levelSelect.replaceChildren(...levels.map(level => new Option("Уровень " + level, level)));
-    if (levels.includes(known?.level)) levelSelect.value = String(known.level);
+    levelSelect.value = String(levels.includes(known?.level) ? known.level : spell.level);
     evolutionSelect.replaceChildren(new Option("Обычная версия", "-1"),
       ...spell.evolutions.map((item, index) => new Option(item.name, index)));
     if (/^e[1-3]$/.test(known?.evolution ?? "")) evolutionSelect.value = String(Number(known.evolution[1]) - 1);
     preset.hidden = !spell.example;
-    const actualLevel = known?.level ? " · В профиле ур. " + known.level : "";
-    const missingLevel = known?.level && !levels.includes(known.level)
-      ? " Для этого уровня нет предпросмотра, выбран ближайший доступный уровень." : "";
-    if (missingLevel) levelSelect.value = String(levels.reduce((best, level) =>
+    if (known?.level && !levels.includes(known.level)) levelSelect.value = String(levels.reduce((best, level) =>
       Math.abs(level - known.level) < Math.abs(best - known.level) ? level : best));
-    context.textContent = kinds[spell.kind] + " · Тир " + spell.tier + actualLevel + "." + missingLevel;
-    notes.replaceChildren(...[
-      "Числа из игровых предпросмотров для волны 16 107. Профиль подставляет доступные уровни и ранги. Урон и другие значения в таблице относятся к исходному примеру.",
-      ...(spell.notes ?? []),
-    ].map(note => element("li", note)));
+    renderContext();
     renderMastery();
     updateLevel();
     select.dispatchEvent(new CustomEvent("spell-profile", { detail: { level: known?.level } }));
@@ -260,9 +276,15 @@ const spellCalculator = (() => {
       activate(entry.id);
       select.focus();
     },
-    setProfile(spells) {
+    setProfile(spells, currentCalculation) {
       profileSpells = spells.filter(entry => entry && typeof entry.id === "string");
+      calculation = currentCalculation;
       activate(select.value);
+    },
+    setCalculation(currentCalculation) {
+      calculation = currentCalculation;
+      renderContext();
+      renderResults();
     },
   };
 })();

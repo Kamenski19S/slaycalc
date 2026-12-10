@@ -195,3 +195,13 @@ body:has(#profile:not([hidden])) #home .screen-heading p { display: none; }
   #home .panel { padding: .65rem .62rem; }
   #home .diagnostics { gap: .35rem; }
 }
+
+#analysis-target, .analysis-note { margin-top: .32rem; font-size: .79rem; }
+.mana-chart { margin-top: .55rem; }
+.mana-bars { display: flex; align-items: flex-end; justify-content: space-between; gap: 1px; height: 2.4rem; border-bottom: 1px solid var(--border); }
+.mana-bars span { flex: 1; min-width: 0; height: calc(var(--fill) * 100%); background: linear-gradient(0deg, #4465a2, var(--mana)); border-radius: .15rem .15rem 0 0; opacity: .8; }
+.mana-chart p { display: flex; justify-content: space-between; font-size: .72rem; }
+.spell-results .cast-table thead th:first-child { width: 31%; }
+.cast-table .spell-link { font-size: .79rem; }
+.analysis-target-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .3rem .6rem; margin-top: .3rem; }
+.analysis-target-row input { width: 5.35rem; min-height: 1.8rem; padding: .2rem .35rem; }

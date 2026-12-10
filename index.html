@@ -5,10 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#171015">
   <title>SlayCalc — калькулятор SlayLands</title>
-  <link rel="stylesheet" href="./styles.css?v=compact-modes">
+  <link rel="stylesheet" href="./styles.css?v=live-formulas">
   <script defer src="./spell-data.js?v=spell-catalog"></script>
-  <script defer src="./spell-calculator.js?v=gothic-1"></script>
-  <script defer src="./app.js?v=compact-modes"></script>
+  <script defer src="./battle-formulas.js?v=live-formulas"></script>
+  <script defer src="./spell-calculator.js?v=live-formulas"></script>
+  <script defer src="./app.js?v=live-formulas"></script>
 </head>
 <body data-screen="home">
   <div class="splash" id="splash" aria-hidden="true" hidden>
@@ -72,11 +73,33 @@
           </section>
 
           <section class="panel spell-panel" aria-labelledby="analysis-title">
-            <h2 id="analysis-title">Разбор сборки</h2>
+            <div class="section-head">
+              <h2 id="analysis-title">Разбор сборки</h2>
+              <label class="mode-label">Прогон <select id="analysis-duration"><option value="10">10 с</option><option value="30" selected>30 с</option><option value="60">60 с</option><option value="120">120 с</option></select></label>
+            </div>
+            <div class="analysis-target-row">
+              <p id="analysis-target"></p>
+              <label class="mode-label" id="analysis-wave-field">Волна <input id="analysis-wave" type="number" min="1" max="1000000" inputmode="numeric"></label>
+            </div>
+            <dl class="metrics headline" id="analysis-metrics"></dl>
+            <div id="mana-chart" class="mana-chart" hidden>
+              <div id="mana-bars" class="mana-bars" role="img"></div>
+              <p>0 с <span id="mana-chart-end"></span></p>
+            </div>
             <dl class="diagnostics">
               <div class="shortage"><dt>Не хватает</dt><dd id="shortage"></dd></div>
               <div class="surplus"><dt>Избыток</dt><dd id="surplus"></dd></div>
             </dl>
+            <details class="fold" id="analysis-spells">
+              <summary>Применения и параметры заклинаний</summary>
+              <div class="spell-results">
+                <table class="cast-table">
+                  <thead><tr><th scope="col">Заклинание</th><th scope="col">Мана</th><th scope="col">КД</th><th scope="col">Применено</th><th scope="col">Попадание</th></tr></thead>
+                  <tbody id="cast-results"></tbody>
+                </table>
+              </div>
+              <p class="analysis-note">Цель в радиусе, герой начинает с полным HP и не получает урон. Указан урон основного попадания за применение, без тиков, промахов и условных эффектов. Отражение указано за ответный удар.</p>
+            </details>
           </section>
         </section>
       </section>
@@ -151,7 +174,11 @@
             <div class="fighter-card"></div>
           </form>
         </div>
-        <p class="arena-note">Сейчас доступно сравнение профилей и сборок. Симуляция боя появится после подключения боевых формул.</p>
+        <section class="panel spell-panel" id="arena-analysis" aria-labelledby="arena-analysis-title" hidden>
+          <h2 id="arena-analysis-title">Урон по сопернику</h2>
+          <p class="analysis-note">Одно попавшее заклинание в начале дуэли. Движение, ответные удары и динамические эффекты боя не учитываются.</p>
+          <div class="arena" id="arena-matches"></div>
+        </section>
       </section>
     </main>
   </div>
