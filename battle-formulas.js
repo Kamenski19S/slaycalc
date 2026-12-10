@@ -43,6 +43,9 @@ const battleFormulas = (() => {
   };
   const smallReserveDiscount = new Set(["aura-of-haste", "aura-of-weakness", "aura-of-slowness"]);
   const titanRules = Object.freeze({ duration: 180, baseCursePercent: 2, maxCursePercent: 4 });
+  const circleDefaults = Object.freeze({ avoidedPercent: 85, inRangePercent: 80 });
+  const selfCasts = new Set(["magic-shield", "reflection", "minor-heal"]);
+  const still = Object.freeze({ hitShare: 1, attackShare: 1 });
   const bossModes = new Set(["bossSlot", "stoneGiantSlot", "golemSlot", "clanBossSlot"]);
   const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
   const nonnegative = value => Math.max(0, Number.isFinite(value) ? value : 0);
@@ -491,7 +494,8 @@ const battleFormulas = (() => {
       breakReductionUntil: 0, breakReduction: 0, breakHealing: 0, breakBlast: 0, berserkUntil: 0, berserkAttackSpeed: 0,
       slowUntil: 0, slow: 0, disabledUntil: 0,
       curseUntil: 0, curseMultiplier: 1, vulnerableUntil: 0, vulnerability: 1,
-      time: 0, peakHit: 0, blocked: 0, received: 0, healed: 0, damageDealt: 0, events: [],
+      time: 0, peakHit: 0, blocked: 0, received: 0, healed: 0, damageDealt: 0,
+      strikeCredit: 0, avoidedStrikes: 0, enemyHits: 0, events: [],
     };
   }
 
@@ -652,11 +656,21 @@ const battleFormulas = (() => {
     }
   }
 
-  function enemyStrike(fight, build, target, now, mana) {
+  function enemyStrike(fight, build, target, now, mana, movement = still) {
     // Titan curse follows a wall-clock tick, independent of control and evasion.
     if (now + 1e-8 < fight.nextEnemy || (!target.titan && now < fight.disabledUntil)) return mana;
     const attackSpeed = !target.titan && now < fight.slowUntil ? Math.max(.05, 1 - fight.slow) : 1;
     fight.nextEnemy = now + target.attackInterval / attackSpeed;
+    if (!target.titan) {
+      // Spread landed hits evenly across the possible strikes for a reproducible scenario.
+      fight.strikeCredit += movement.hitShare;
+      if (fight.strikeCredit + 1e-8 < 1) {
+        fight.avoidedStrikes++;
+        return mana;
+      }
+      fight.strikeCredit = Math.max(0, fight.strikeCredit - 1);
+    }
+    fight.enemyHits++;
     let damage = fight.incoming;
     if (now < fight.reflectUntil) damage *= 1 - (fight.reflection.reduction ?? 0) / 100;
     if (now < fight.breakReductionUntil) damage *= 1 - fight.breakReduction;
@@ -707,7 +721,7 @@ const battleFormulas = (() => {
     return mana;
   }
 
-  function run(build, target, duration, fight) {
+  function run(build, target, duration, fight, movement = still) {
     if (!Number.isFinite(build.usableMana) || !Number.isFinite(build.regen)) return null;
     const interval = 1 / 60;
     const auraVulnerability = build.auras.reduce((value, aura) => value * (1 + (aura[target.boss ? "vulnBoss" : "vuln"] ?? 0)), 1);
@@ -733,7 +747,9 @@ const battleFormulas = (() => {
     for (let step = 0; step < steps; step++) {
       const now = step * interval;
       if (step) mana = Math.min(build.usableMana, mana + manaRecovery());
-      const weaponReady = now + 1e-8 >= nextWeapon;
+      // Each second starts with an engagement window. Cooldowns keep ticking outside it.
+      const inRange = (step % 60) / 60 < movement.attackShare;
+      const weaponReady = inRange && now + 1e-8 >= nextWeapon;
       if (weaponReady) {
         const speed = fight && now < fight.berserkUntil ? fight.berserkAttackSpeed : 0;
         nextWeapon = now + Math.max(.1, build.attackDelay / (1 + speed));
@@ -752,6 +768,7 @@ const battleFormulas = (() => {
       for (const spell of spells) {
         const id = spell.skill.id;
         if (fight?.bossHp === 0 || now + 1e-8 < spell.nextAt ||
+          (!inRange && !selfCasts.has(id)) ||
           (id === "minor-heal" && (!fight || fight.hp >= .86 * fight.maxHp)) ||
           (id === "cleave-splash" && !weaponReady) ||
           ((id === "freeze" || id === "time-warp") && !target.boss && !target.pvp &&
@@ -776,7 +793,7 @@ const battleFormulas = (() => {
       }
       if (fight) {
         if (fight.bossHp > 0) applyTargetEvents(fight, step, now, target);
-        if (fight.bossHp > 0) mana = enemyStrike(fight, build, target, now, mana);
+        if (fight.bossHp > 0) mana = enemyStrike(fight, build, target, now, mana, movement);
       }
       minimum = Math.min(minimum, mana);
       if (step % 60 === 0) trace.push({ time: now, mana });
@@ -808,9 +825,20 @@ const battleFormulas = (() => {
     return fight ? run(build, target, target.titan ? titanRules.duration : duration, fight) : null;
   }
 
-  function winScenarios(build, target, duration, original) {
+  function circlingRun(build, target, duration, settings = circleDefaults) {
+    if (target.titan) return null;
+    const fight = makeFight(build, target);
+    if (!fight) return null;
+    const avoided = Number.isFinite(settings.avoidedPercent) ? settings.avoidedPercent : circleDefaults.avoidedPercent;
+    const inRange = Number.isFinite(settings.inRangePercent) ? settings.inRangePercent : circleDefaults.inRangePercent;
+    const movement = { hitShare: 1 - clamp(avoided, 0, 100) / 100, attackShare: clamp(inRange, 0, 100) / 100 };
+    return run(build, target, duration, fight, movement);
+  }
+
+  function winScenarios(build, target, duration, original, circle) {
     if (!original?.fight || original.outcome === "victory" || target.titan) return [];
     const result = [];
+    const simulate = (stats, enemy) => circle ? circlingRun(stats, enemy, duration, circle) : stationaryRun(stats, enemy, duration);
     const scenarios = [
       { skill: "health", values: [1.25, 1.5, 2, 3, 4], override: value => [
         { ...build, combat: { ...build.combat, maxHp: build.combat.maxHp * value } }, target,
@@ -825,7 +853,7 @@ const battleFormulas = (() => {
     for (const { skill, values, override } of scenarios) {
       for (const factor of values) {
         const [adjustedBuild, adjustedTarget] = override(factor);
-        const estimate = stationaryRun(adjustedBuild, adjustedTarget, duration);
+        const estimate = simulate(adjustedBuild, adjustedTarget);
         if (estimate?.outcome !== "victory") continue;
         result.push({ skill, factor, duration: estimate.duration });
         break;
@@ -834,7 +862,7 @@ const battleFormulas = (() => {
     if (!result.length) {
       const pairs = [[.7, 1.5], [.5, 1.5], [.5, 2], [.25, 2], [.25, 3], [.1, 2], [.1, 3], [.1, 4]];
       for (const [incomingFactor, outputScale] of pairs) {
-        const estimate = stationaryRun({ ...build, outputScale }, { ...target, attackScale: incomingFactor }, duration);
+        const estimate = simulate({ ...build, outputScale }, { ...target, attackScale: incomingFactor });
         if (estimate?.outcome !== "victory") continue;
         result.push({ skill: "combined", factor: outputScale, incomingFactor, duration: estimate.duration });
         break;
@@ -843,5 +871,5 @@ const battleFormulas = (() => {
     return result;
   }
 
-  return { normalize, loadout, targetForMode, arenaTarget, calculate, manaRun, stationaryRun, winScenarios, titanRules };
+  return { normalize, loadout, targetForMode, arenaTarget, calculate, manaRun, stationaryRun, circlingRun, winScenarios, titanRules, circleDefaults };
 })();

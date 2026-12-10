@@ -215,3 +215,8 @@ body:has(#profile:not([hidden])) #home .screen-heading p { display: none; }
 .fight-summary p.analysis-note { font-size: .75rem; }
 .fight-alternatives { margin-top: .35rem; padding-top: .14rem; border-top: 1px solid var(--line); }
 .fight-alternatives ul { margin-top: .18rem; padding-left: 1.2rem; font-size: .82rem; }
+
+#fight-view-field { margin-top: .48rem; }
+#fight-view { min-height: 2rem; }
+#circle-table td[data-outcome="victory"] { color: var(--heal); }
+#circle-table td[data-outcome="defeat"] { color: var(--damage); }

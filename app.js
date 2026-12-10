@@ -104,6 +104,7 @@ let combat = {};
 let combatCharacter;
 const selectedWaves = new Map();
 const selectedEncounters = new Map();
+const selectedMovement = new Map();
 let overviewProfile;
 let lookupVersion = 0;
 let activeLookup;
@@ -291,12 +292,16 @@ function getCalculation() {
   const qualifier = target.titan ? " · общая цель" : target.wave
     ? " · волна " + number.format(target.wave) : " · до сопротивления цели";
   const label = modes[key] + qualifier;
-  return { build, target, label, baseTarget, custom };
+  const movement = selectedMovement.get(key) ?? battleFormulas.circleDefaults;
+  return { build, target, label, baseTarget, custom, movement };
 }
 
 const scenarioForm = document.querySelector("#analysis-scenario");
 const waveInput = document.querySelector("#analysis-wave");
 const titanCurseInput = document.querySelector("#titan-curse");
+const circleAvoidInput = document.querySelector("#circle-avoid");
+const circleRangeInput = document.querySelector("#circle-range");
+const fightView = document.querySelector("#fight-view");
 const enemyInputs = {
   health: document.querySelector("#enemy-health"),
   receivedHit: document.querySelector("#enemy-hit"),
@@ -311,6 +316,11 @@ function syncScenario(calculation) {
   document.querySelector("#titan-duration").hidden = !titan;
   document.querySelector("#titan-curse-field").hidden = !titan;
   document.querySelector("#analysis-overrides").hidden = titan;
+  document.querySelector("#circle-settings").hidden = titan;
+  circleAvoidInput.disabled = titan;
+  circleRangeInput.disabled = titan;
+  circleAvoidInput.value = String(calculation?.movement.avoidedPercent ?? battleFormulas.circleDefaults.avoidedPercent);
+  circleRangeInput.value = String(calculation?.movement.inRangePercent ?? battleFormulas.circleDefaults.inRangePercent);
   titanCurseInput.disabled = !titan;
   titanCurseInput.value = titan ? String(calculation.target.cursePercent) : "";
   document.querySelector("#analysis-wave-field").hidden = !hasWave;
@@ -351,7 +361,38 @@ function renderTitan(result, heading, sheet, explanation, limit) {
   }
 }
 
-function renderFight(result, calculation, seconds) {
+const fightOutcomes = { defeat: "Поражение", victory: "Победа", timeout: "Вышло время" };
+
+function renderCircleComparison(standing, circle, movement) {
+  const panel = document.querySelector("#circle-comparison");
+  const results = document.querySelector("#circle-results");
+  panel.hidden = !standing?.fight || !circle?.fight;
+  results.replaceChildren();
+  if (panel.hidden) return;
+  const rows = [
+    ["Исход", result => fightOutcomes[result.outcome]],
+    ["Время", result => number.format(result.duration) + " с"],
+    ["HP героя", result => compactNumber.format(Math.round(result.fight.hp))],
+    ["HP цели", result => compactNumber.format(Math.round(result.fight.bossHp))],
+    ["Получено ударов", result => result.fight.enemyHits],
+  ];
+  rows.forEach(([label, format], index) => {
+    const row = results.insertRow();
+    const header = makeElement("th", label);
+    header.scope = "row";
+    row.append(header);
+    for (const result of [standing, circle]) {
+      const cell = makeElement("td", format(result));
+      if (index === 0) cell.dataset.outcome = result.outcome;
+      row.append(cell);
+    }
+  });
+  document.querySelector("#circle-assumptions").textContent =
+    "В модели бега мимо проходит " + movement.avoidedPercent +
+    "% ударов, цель в радиусе " + movement.inRangePercent + "% времени. Эти оценки можно менять.";
+}
+
+function renderFight(result, calculation, seconds, circling) {
   const card = document.querySelector("#fight-summary");
   const heading = document.querySelector("#fight-result");
   const sheet = document.querySelector("#fight-metrics");
@@ -376,7 +417,7 @@ function renderFight(result, calculation, seconds) {
   }
   const fight = result.fight;
   const title = { defeat: "Поражение в модели", victory: "Победа в модели", timeout: "Цель не побеждена за отведённое время" };
-  heading.textContent = title[result.outcome] + " · " + number.format(result.duration) + " с";
+  heading.textContent = (circling ? "По кругу" : "Стоя") + " · " + title[result.outcome].toLowerCase() + " · " + number.format(result.duration) + " с";
   sheet.append(...metricCards({ player: "HP героя", enemy: "HP цели", hit: "Базовый входящий удар" }, {
     player: Math.round(fight.hp), enemy: Math.round(fight.bossHp), hit: Math.round(fight.incoming),
   }));
@@ -401,7 +442,7 @@ function renderFight(result, calculation, seconds) {
       combined: (factor, incoming) => "+" + percent.format(factor - 1) + " к урону и на " +
         percent.format(1 - incoming) + " меньше входящего урона",
     };
-    const paths = battleFormulas.winScenarios(calculation.build, calculation.target, seconds, result);
+    const paths = battleFormulas.winScenarios(calculation.build, calculation.target, seconds, result, circling ? calculation.movement : undefined);
     alternatives.hidden = false;
     alternatives.replaceChildren(makeElement("p", paths.length
       ? "Дали победу в отдельных повторных расчётах"
@@ -413,6 +454,11 @@ function renderFight(result, calculation, seconds) {
       }
       alternatives.append(list);
     }
+  }
+  if (circling) {
+    limit.textContent = "Герой ушёл от " + number.format(fight.avoidedStrikes) +
+      " ударов в этой модели. Траектория, отдельные спецатаки и новые враги остаются вне расчёта.";
+    return;
   }
   limit.textContent = calculation.target.reference
     ? "Одна типовая цель, оба стоят в радиусе удара. Считаются базовые ответные удары. Спецатаки, уклонение и появление новых врагов вне модели."
@@ -429,10 +475,14 @@ function renderAnalysis(calculation) {
   const chart = document.querySelector("#mana-chart");
   const bars = document.querySelector("#mana-bars");
   const seconds = calculation?.target.titan ? battleFormulas.titanRules.duration : Number(analysisDuration.value);
-  const encounter = calculation && battleFormulas.stationaryRun(calculation.build, calculation.target, seconds);
+  const standing = calculation && battleFormulas.stationaryRun(calculation.build, calculation.target, seconds);
+  const circle = standing && battleFormulas.circlingRun(calculation.build, calculation.target, seconds, calculation.movement);
+  renderCircleComparison(standing, circle, calculation?.movement);
+  const circling = Boolean(circle && fightView.value === "circle");
+  const encounter = circling ? circle : standing;
   const result = encounter ?? (calculation && battleFormulas.manaRun(calculation.build, calculation.target, seconds));
   targetLabel.textContent = calculation?.label ?? "";
-  renderFight(encounter, calculation, seconds);
+  renderFight(encounter, calculation, seconds, circling);
   pills.replaceChildren();
   castResults.replaceChildren();
   bars.replaceChildren();
@@ -477,6 +527,7 @@ function renderAnalysis(calculation) {
 }
 
 analysisDuration.addEventListener("change", () => renderAnalysis(getCalculation()));
+fightView.addEventListener("change", () => renderAnalysis(getCalculation()));
 scenarioForm.addEventListener("submit", event => {
   event.preventDefault();
   if (!combatCharacter) return;
@@ -489,6 +540,13 @@ scenarioForm.addEventListener("submit", event => {
     .map(([field, input]) => [field, input.valueAsNumber]));
   if (!waveInput.closest("label").hidden && Number.isInteger(wave)) selectedWaves.set(key, wave);
   selectedEncounters.set(key, custom);
+  if (!circleAvoidInput.disabled) {
+    const defaults = battleFormulas.circleDefaults;
+    selectedMovement.set(key, {
+      avoidedPercent: Number.isFinite(circleAvoidInput.valueAsNumber) ? circleAvoidInput.valueAsNumber : defaults.avoidedPercent,
+      inRangePercent: Number.isFinite(circleRangeInput.valueAsNumber) ? circleRangeInput.valueAsNumber : defaults.inRangePercent,
+    });
+  }
   const calculation = getCalculation();
   spellCalculator.setCalculation(calculation);
   syncScenario(calculation);
@@ -554,6 +612,7 @@ function renderProfile(exported, playerId) {
   if (profile.dataset.id !== playerId) {
     selectedWaves.clear();
     selectedEncounters.clear();
+    selectedMovement.clear();
   }
   profile.dataset.id = playerId;
   const details = [];
@@ -793,6 +852,8 @@ document.querySelector("#clear-profile").addEventListener("click", () => {
   combatCharacter = undefined;
   selectedWaves.clear();
   selectedEncounters.clear();
+  selectedMovement.clear();
+  fightView.value = "standing";
   playerIdInput.value = "";
   showStatus("");
   spellCalculator.setProfile(magic);

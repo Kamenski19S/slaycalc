@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#171015">
   <title>SlayCalc — калькулятор SlayLands</title>
-  <link rel="stylesheet" href="./styles.css?v=titan-curse">
+  <link rel="stylesheet" href="./styles.css?v=circle-comparison">
   <script defer src="./spell-data.js?v=spell-catalog"></script>
-  <script defer src="./battle-formulas.js?v=titan-curse"></script>
+  <script defer src="./battle-formulas.js?v=circle-comparison"></script>
   <script defer src="./spell-calculator.js?v=live-formulas"></script>
-  <script defer src="./app.js?v=titan-curse"></script>
+  <script defer src="./app.js?v=circle-comparison"></script>
 </head>
 <body data-screen="home">
   <div class="splash" id="splash" aria-hidden="true" hidden>
@@ -94,8 +94,27 @@
                 </div>
                 <p class="analysis-note">На волнах пустые поля берут параметры типовой цели. В остальных режимах для оценки боя заполни три поля по своему бою.</p>
               </details>
+              <details class="fold" id="circle-settings" hidden>
+                <summary>Параметры бега по кругу</summary>
+                <div class="catalog-fields">
+                  <label>Ударов пропускаешь мимо себя, % <input id="circle-avoid" type="number" min="0" max="100" step="1" inputmode="numeric" disabled></label>
+                  <label>Времени в радиусе атаки, % <input id="circle-range" type="number" min="0" max="100" step="1" inputmode="numeric" disabled></label>
+                </div>
+                <p class="analysis-note">Введи свои оценки и нажми кнопку расчёта. Вне радиуса герой может лечиться и ставить щит, а атакующие заклинания ждут сближения.</p>
+              </details>
               <p class="status" id="analysis-status" role="status"></p>
             </form>
+            <div class="fight-summary" id="circle-comparison" hidden>
+              <h3>Сравнение тактик</h3>
+              <div class="spell-results">
+                <table id="circle-table">
+                  <thead><tr><th scope="col">Параметр</th><th scope="col">Стоя</th><th scope="col">По кругу</th></tr></thead>
+                  <tbody id="circle-results"></tbody>
+                </table>
+              </div>
+              <p id="circle-assumptions" class="analysis-note"></p>
+              <label class="mode-label" id="fight-view-field" for="fight-view">Подробнее <select id="fight-view"><option value="standing">Стоя</option><option value="circle">По кругу</option></select></label>
+            </div>
             <div id="fight-summary" class="fight-summary" hidden>
               <h3 id="fight-result"></h3>
               <dl class="metrics headline" id="fight-metrics"></dl>
