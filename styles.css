@@ -30,8 +30,8 @@ body::before {
   inset: 0;
   z-index: -1;
   background:
-    linear-gradient(180deg, #130b13b8, #160f14ee 75%, var(--bg)),
-    radial-gradient(ellipse at 70% 8%, var(--glow), transparent 56%),
+    linear-gradient(180deg, #130b1366, #160f14dd 70%, var(--bg)),
+    radial-gradient(ellipse at 70% 8%, color-mix(in srgb, var(--glow) 70%, transparent), transparent 56%),
     url("./gothic-vault.webp") center 36% / cover;
 }
 body[data-screen="settings"] {
