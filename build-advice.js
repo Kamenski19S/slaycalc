@@ -1,0 +1,226 @@
+"use strict";
+
+const buildAdvice = (() => {
+  const number = new Intl.NumberFormat("ru", { maximumFractionDigits: 2 });
+  const won = run => run?.outcome === "victory" || run?.outcome === "survived";
+  const name = id => spellTitle({ id });
+  const isLearned = spell => Number.isInteger(spell?.level) && spell.level > 0 && spellCalculator.find(spell.id);
+
+  function simulator({ character, calculation, seconds, circling, result }) {
+    const { build, target, movement } = calculation;
+    return (magic, combat = character.combat) => {
+      const updated = battleFormulas.loadout({ ...character, combat, magic }, build.mode);
+      if (!result.fight) return battleFormulas.manaRun(updated, target, seconds);
+      return circling
+        ? battleFormulas.circlingRun(updated, target, seconds, movement)
+        : battleFormulas.stationaryRun(updated, target, seconds);
+    };
+  }
+
+  function manaOption(context, simulate) {
+    const { character: { combat, magic }, result } = context;
+    let removesDelay;
+    for (const [stat, scale, unit] of [
+      ["maxMp", [1.05, 1.1, 1.2, 1.35, 1.5, 1.75, 2, 3], "запас маны"],
+      ["manaPerSecond", [1.1, 1.25, 1.5, 2, 3], "восстановление маны"],
+    ]) {
+      if (!(combat[stat] > 0)) continue;
+      for (const factor of scale) {
+        const value = Math.ceil(combat[stat] * factor);
+        const estimate = simulate(magic, { ...combat, [stat]: value });
+        if (!estimate || estimate.firstDelay) continue;
+        const amount = number.format(value) + (stat === "maxMp" ? "" : " в секунду");
+        const action = "Подними " + unit + " в профиле до " + amount + ".";
+        if (won(estimate)) return action + " В повторном расчёте маны хватило на " +
+          (estimate.outcome === "survived" ? "все 3 минуты." : "победу.");
+        if (!result.fight) return action + " В расчёте расхода заклинания перестали ждать ману.";
+        if (!won(result) && !removesDelay && (estimate.outcome === "timeout" || estimate.duration >= result.duration)) {
+          removesDelay = action + " Это убрало ожидание маны в модели. Для победы понадобится ещё изменение сборки.";
+        }
+      }
+    }
+    return removesDelay;
+  }
+
+  function swapOption(context, simulate) {
+    const { result, character: { magic }, calculation: { build: { mode } } } = context;
+    const equipped = magic.filter(spell => spell[mode] > 0);
+    const available = magic.filter(spell => isLearned(spell) && !(spell[mode] > 0));
+    let best;
+    for (const old of equipped) {
+      for (const replacement of available) {
+        const estimate = simulate(magic.map(spell => {
+          if (spell === old) return { ...spell, [mode]: 0 };
+          if (spell === replacement) return { ...spell, [mode]: old[mode] };
+          return spell;
+        }));
+        if (!estimate || !estimate.spells.some(spell => spell.casts > 0)) continue;
+        const helps = result.fight
+          ? won(estimate) && (!won(result) || !estimate.firstDelay && estimate.duration <= result.duration &&
+            estimate.fight.damageDealt >= result.fight.damageDealt - .01)
+          : !estimate.firstDelay;
+        if (!helps) continue;
+        const score = estimate.outcome === "victory" ? -estimate.duration :
+          estimate.fight?.damageDealt ?? -estimate.spent;
+        if (!best || score > best.score) best = { old, replacement, estimate, score };
+      }
+    }
+    if (!best) return undefined;
+    return "Поставь «" + name(best.replacement.id) + "» вместо «" + name(best.old.id) +
+      "» в слот " + best.old[mode] + ". " + (result.fight ? outcomeText(best.estimate)
+      : "В проверке расхода после этой замены заклинания перестали ждать ману.");
+  }
+
+  function outcomeText(estimate) {
+    return estimate.outcome === "survived"
+      ? "С этим изменением в модели герой выдержал 3 минуты."
+      : "Этого изменения в модели хватило для победы за " + number.format(estimate.duration) + " с.";
+  }
+
+  function levelOption(context, simulate) {
+    const { character: { magic }, calculation: { build: { mode } } } = context;
+    const skills = magic.filter(spell => spell[mode] > 0 && isLearned(spell) && spell.level < 20);
+    const preview = (first, level, second, otherLevel) => simulate(magic.map(spell => {
+      if (spell === first) return { ...spell, level };
+      if (spell === second) return { ...spell, level: otherLevel };
+      return spell;
+    }));
+    let best;
+    const atMax = [];
+    for (const spell of skills) {
+      const estimate = preview(spell, 20);
+      if (estimate) atMax.push({ spell, estimate });
+      for (const level of new Set([Math.min(20, spell.level + 4), 20])) {
+        const run = level === 20 ? estimate : preview(spell, level);
+        if (!won(run)) continue;
+        let chosen = { level, run };
+        for (let next = spell.level + 1; next < level; next++) {
+          const earlier = preview(spell, next);
+          if (!won(earlier)) continue;
+          chosen = { level: next, run: earlier };
+          break;
+        }
+        if (!best || chosen.level - spell.level < best.level - best.spell.level) {
+          best = { spell, ...chosen };
+        }
+        break;
+      }
+    }
+    const change = (spell, level) => "«" + name(spell.id) + "» до " + level + "-го уровня";
+    if (best) return "Прокачай " + change(best.spell, best.level) + ". " + outcomeText(best.run);
+    // Limit combination checks to equipped spells whose individually tested level 20 gives the best result.
+    const score = ({ estimate }) => context.calculation.target.titan
+      ? estimate.duration : (estimate.outcome === "timeout" ? 1 : 0) - estimate.fight.bossHp / estimate.fight.enemyMaxHp;
+    const candidates = atMax.sort((a, b) => score(b) - score(a)).slice(0, 4);
+    for (const [index, { spell }] of candidates.entries()) {
+      for (const { spell: other } of candidates.slice(index + 1)) {
+        const result = preview(spell, 20, other, 20);
+        if (won(result)) {
+          return "Прокачай вместе " + change(spell, 20) + " и " + change(other, 20) +
+            ". " + outcomeText(result);
+        }
+      }
+    }
+    return undefined;
+  }
+
+  function lack(context, simulate) {
+    const { result, alternative, paths, calculation: { target }, circling } = context;
+    const advice = [];
+    if (!result.fight) {
+      if (!result.spells.length) return ["Для расчёта расхода маны поставь активное заклинание в сборку этого режима."];
+      advice.push(result.firstDelay ? "Часть заклинаний ждёт ману." : "Для расхода заклинаний маны хватило.");
+      if (result.firstDelay) {
+        const mana = manaOption(context, simulate);
+        const swap = swapOption(context, simulate);
+        if (mana) advice.push(mana);
+        if (swap) advice.push(swap);
+      }
+      advice.push("Чтобы понять, хватит ли урона и защиты, укажи здоровье, урон и интервал ударов врага в «Параметрах противника».");
+      return advice;
+    }
+    if (won(result) && !result.firstDelay) {
+      return [result.outcome === "survived"
+        ? "Герой выдержал все 3 минуты, и заклинания не ждали ману. Для этой попытки сборку можно оставить как есть."
+        : "В этом бою хватило маны, урона и защиты. Для выбранной цели сборку можно оставить как есть."];
+    }
+    if (result.outcome === "survived") advice.push("Герой выдержал все 3 минуты, но некоторые заклинания ждали ману.");
+    else if (result.outcome === "victory") advice.push("Ты выиграл этот бой, но некоторые заклинания ждали ману.");
+    else if (target.titan) advice.push("Проклятие остановило попытку раньше 3 минут.");
+    else if (result.outcome === "defeat") advice.push("Герой погиб от удара врага прежде, чем успел добить его.");
+    else advice.push("Урон не успел добить цель за выбранное время.");
+    if (!result.firstDelay) advice.push("Маны до конца прогона хватило.");
+    else {
+      const tip = manaOption(context, simulate);
+      advice.push(tip ?? "Некоторые заклинания ждали ману. Проверенное увеличение запаса и восстановления не убрало все задержки при сопоставимом исходе.");
+    }
+    const swap = swapOption(context, simulate);
+    if (won(result)) {
+      if (swap) advice.push(swap);
+      return advice;
+    }
+    if (won(alternative)) {
+      advice.push((circling ? "Попробуй бой стоя." : "Попробуй бег по кругу.") +
+        " В модели эта тактика дала победу за " + number.format(alternative.duration) + " с.");
+    }
+    if (swap) advice.push(swap);
+    const level = levelOption(context, simulate);
+    if (level) advice.push(level);
+    if (won(alternative) || swap || level) return advice;
+
+    const path = paths[0];
+    const factor = amount => number.format(Math.round(amount * 100)) + " %";
+    const upgrade = path && {
+      health: () => "Подними максимум здоровья до " + number.format(Math.ceil(context.character.combat.maxHp * path.factor)) + " HP.",
+      damage: () => "Усиль урон оружия и заклинаний примерно на " + factor(path.factor - 1) + ".",
+      incoming: () => "Уменьши получаемый урон примерно на " + factor(1 - path.factor) + ".",
+      combined: () => "Усиль урон примерно на " + factor(path.factor - 1) +
+        " и уменьши получаемый урон на " + factor(1 - path.incomingFactor) + ".",
+    }[path.skill]();
+    if (upgrade) advice.push(upgrade + " С таким изменением модель показала победу.");
+    else advice.push("Среди проверенных замен и уровней заклинаний подходящего варианта пока не нашлось.");
+    return advice;
+  }
+
+  function surplus(context, simulate) {
+    const { result, calculation: { build }, character: { combat, magic } } = context;
+    const advice = [];
+    const excessCooldown = build.excessCooldown >= .00005;
+    if (excessCooldown) {
+      advice.push("Ускорение заклинаний уже дошло до потолка 60 %. Свыше него набралось ещё " +
+        number.format(build.excessCooldown * 100) + " п. п. При той же сборке часть фокусирования можно заменить, сохранив общий бонус 60 %.");
+    }
+    if (result.firstDelay) {
+      advice.push("В ходе боя заклинания ждали ману. Даже если к концу осталась мана, запас лучше пока оставить.");
+      return advice;
+    }
+    if (!result.spells.some(spell => spell.casts > 0)) {
+      advice.push("В этом прогоне активные заклинания не применялись. По остатку маны оценить запас сборки нельзя.");
+      return advice;
+    }
+    advice.push("К концу прогона осталось " + number.format(Math.round(result.mana)) +
+      " маны. Самый низкий запас за весь прогон — " + number.format(Math.round(result.minimum)) + ".");
+    if (!won(result)) return advice;
+    for (const factor of [.7, .8, .9, .95]) {
+      const maxMp = Math.ceil(combat.maxMp * factor);
+      const estimate = simulate(magic, { ...combat, maxMp });
+      if (won(estimate) && !estimate.firstDelay && estimate.duration <= result.duration &&
+          estimate.fight.hp >= result.fight.hp - .01 &&
+          (!context.calculation.target.titan || estimate.fight.damageDealt >= result.fight.damageDealt - .01)) {
+        advice.push("В модели хватило бы и " + number.format(maxMp) +
+          " максимальной маны в профиле при том же восстановлении. Это запас для этой цели и выбранной тактики.");
+        return advice;
+      }
+    }
+    advice.push("С проверенными меньшими запасами результат ухудшился или заклинания начинали ждать. Пока оставь текущий запас.");
+    return advice;
+  }
+
+  function get(kind, context) {
+    if (!context?.result) return ["В профиле не хватает данных для оценки маны. Обнови профиль и попробуй снова."];
+    const simulate = simulator(context);
+    return kind === "shortage" ? lack(context, simulate) : surplus(context, simulate);
+  }
+
+  return { get };
+})();

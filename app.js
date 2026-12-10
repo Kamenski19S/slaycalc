@@ -416,6 +416,7 @@ function renderFight(result, calculation, seconds, circling) {
     return;
   }
   const fight = result.fight;
+  let paths = [];
   const title = { defeat: "Поражение в модели", victory: "Победа в модели", timeout: "Цель не побеждена за отведённое время" };
   heading.textContent = (circling ? "По кругу" : "Стоя") + " · " + title[result.outcome].toLowerCase() + " · " + number.format(result.duration) + " с";
   sheet.append(...metricCards({ player: "HP героя", enemy: "HP цели", hit: "Базовый входящий удар" }, {
@@ -442,7 +443,7 @@ function renderFight(result, calculation, seconds, circling) {
       combined: (factor, incoming) => "+" + percent.format(factor - 1) + " к урону и на " +
         percent.format(1 - incoming) + " меньше входящего урона",
     };
-    const paths = battleFormulas.winScenarios(calculation.build, calculation.target, seconds, result, circling ? calculation.movement : undefined);
+    paths = battleFormulas.winScenarios(calculation.build, calculation.target, seconds, result, circling ? calculation.movement : undefined);
     alternatives.hidden = false;
     alternatives.replaceChildren(makeElement("p", paths.length
       ? "Дали победу в отдельных повторных расчётах"
@@ -458,12 +459,46 @@ function renderFight(result, calculation, seconds, circling) {
   if (circling) {
     limit.textContent = "Герой ушёл от " + number.format(fight.avoidedStrikes) +
       " ударов в этой модели. Траектория, отдельные спецатаки и новые враги остаются вне расчёта.";
-    return;
+    return paths;
   }
   limit.textContent = calculation.target.reference
     ? "Одна типовая цель, оба стоят в радиусе удара. Считаются базовые ответные удары. Спецатаки, уклонение и появление новых врагов вне модели."
     : "Оба стоят в радиусе удара. Ответные удары считаются по введённому урону и интервалу. Особые фазы и спецатаки вне модели.";
+  return paths;
 }
+
+const adviceDialog = document.querySelector("#build-advice");
+const adviceContent = document.querySelector("#advice-content");
+const adviceCache = new Map();
+let adviceContext;
+let adviceRequest = 0;
+
+for (const help of document.querySelectorAll("[data-advice]")) {
+  help.addEventListener("click", () => {
+    const request = ++adviceRequest;
+    const kind = help.dataset.advice;
+    const context = adviceContext;
+    document.querySelector("#advice-title").textContent = kind === "shortage" ? "Что улучшить" : "Что можно сэкономить";
+    document.querySelector("#advice-scenario").textContent = context
+      ? context.calculation.label + (context.result.fight && !context.calculation.target.titan
+        ? (context.circling ? " · по кругу" : " · стоя") : "") : "";
+    const render = items => adviceContent.replaceChildren(...items.map(text => makeElement("p", text)));
+    render(adviceCache.get(kind) ?? ["Проверяю варианты для этой сборки…"]);
+    adviceDialog.showModal();
+    if (adviceCache.has(kind)) return;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (!adviceDialog.open || request !== adviceRequest || context !== adviceContext) return;
+      const items = buildAdvice.get(kind, context);
+      adviceCache.set(kind, items);
+      render(items);
+    }));
+  });
+}
+adviceDialog.addEventListener("click", event => {
+  if (event.target !== adviceDialog) return;
+  const { top, bottom, left, right } = adviceDialog.getBoundingClientRect();
+  if (event.clientY < top || event.clientY > bottom || event.clientX < left || event.clientX > right) adviceDialog.close();
+});
 
 function renderAnalysis(calculation) {
   const pills = document.querySelector("#analysis-metrics");
@@ -482,7 +517,12 @@ function renderAnalysis(calculation) {
   const encounter = circling ? circle : standing;
   const result = encounter ?? (calculation && battleFormulas.manaRun(calculation.build, calculation.target, seconds));
   targetLabel.textContent = calculation?.label ?? "";
-  renderFight(encounter, calculation, seconds, circling);
+  const paths = renderFight(encounter, calculation, seconds, circling) ?? [];
+  adviceContext = result ? {
+    character: { ...combatCharacter, magic }, calculation, seconds, circling, result,
+    alternative: circling ? standing : circle, paths,
+  } : undefined;
+  adviceCache.clear();
   pills.replaceChildren();
   castResults.replaceChildren();
   bars.replaceChildren();
