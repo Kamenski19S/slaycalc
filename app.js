@@ -360,16 +360,18 @@ function renderFight(result, calculation, seconds) {
       health: factor => "+" + percent.format(factor - 1) + " к максимуму HP",
       damage: factor => "+" + percent.format(factor - 1) + " к урону атак и магии",
       incoming: factor => "на " + percent.format(1 - factor) + " меньше входящего урона",
+      combined: (factor, incoming) => "+" + percent.format(factor - 1) + " к урону и на " +
+        percent.format(1 - incoming) + " меньше входящего урона",
     };
     const paths = battleFormulas.winScenarios(calculation.build, calculation.target, seconds, result);
     alternatives.hidden = false;
     alternatives.replaceChildren(makeElement("p", paths.length
       ? "Дали победу в отдельных повторных расчётах"
-      : "Изменения одного параметра в проверенных пределах не хватило для победы в модели."));
+      : "В проверенном диапазоне характеристик цель не побеждена."));
     if (paths.length) {
       const list = document.createElement("ul");
-      for (const { skill, factor, duration } of paths) {
-        list.append(makeElement("li", labels[skill](factor) + " · " + number.format(duration) + " с"));
+      for (const { skill, factor, incomingFactor, duration } of paths) {
+        list.append(makeElement("li", labels[skill](factor, incomingFactor) + " · " + number.format(duration) + " с"));
       }
       alternatives.append(list);
     }

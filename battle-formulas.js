@@ -802,6 +802,15 @@ const battleFormulas = (() => {
         break;
       }
     }
+    if (!result.length) {
+      const pairs = [[.7, 1.5], [.5, 1.5], [.5, 2], [.25, 2], [.25, 3], [.1, 2], [.1, 3], [.1, 4]];
+      for (const [incomingFactor, outputScale] of pairs) {
+        const estimate = stationaryRun({ ...build, outputScale }, { ...target, attackScale: incomingFactor }, duration);
+        if (estimate?.outcome !== "victory") continue;
+        result.push({ skill: "combined", factor: outputScale, incomingFactor, duration: estimate.duration });
+        break;
+      }
+    }
     return result;
   }
 
