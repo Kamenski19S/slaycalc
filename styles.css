@@ -153,16 +153,31 @@ input, select { background: var(--bg); color: var(--text); border: 1px solid var
 .bottom-nav button { display: grid; place-items: center; gap: .08rem; min-height: 3rem; padding: .22rem .2rem; background: linear-gradient(150deg, #291e29, #180f19); color: var(--muted); border: 1px solid var(--line); border-radius: .35rem; font-size: .83rem; }
 .bottom-nav button span { font-size: 1.05rem; line-height: 1; }
 .bottom-nav button[aria-current="page"] { color: var(--accent); background: linear-gradient(148deg, var(--glow), var(--panel)); border-color: var(--accent); }
-.splash { position: fixed; z-index: 9; inset: 0; overflow: hidden; background: #09070c; pointer-events: none; animation: splash-out .28s 1.12s both; }
-.splash-plate { width: 51%; height: 100%; position: absolute; background: repeating-linear-gradient(138deg, #ffffff0f 0 1px, transparent 1px 16px), linear-gradient(135deg, #131015, #735241, #221821 58%, #100c14); border: 2px solid #846347; box-shadow: inset 0 0 0 10px #0e0a1177, inset 0 0 0 12px #9b766064; animation: join .53s cubic-bezier(.3,.02,.43,.98) both; }
+.splash { position: fixed; z-index: 9; inset: 0; overflow: hidden; background: #09070c; pointer-events: none; animation: splash-out .34s 2.18s both; }
+.splash-plate { width: 51%; height: 100%; position: absolute; background: repeating-linear-gradient(138deg, #ffffff0f 0 1px, transparent 1px 16px), linear-gradient(135deg, #131015, #735241, #221821 58%, #100c14); border: 2px solid #846347; box-shadow: inset 0 0 0 10px #0e0a1177, inset 0 0 0 12px #9b766064; animation: join .53s cubic-bezier(.3,.02,.43,.98) both, open-gate .62s 1.06s cubic-bezier(.32,.08,.28,.98) forwards; }
 .splash-plate.left { left: 0; --from: -105%; }
 .splash-plate.right { right: 0; --from: 105%; }
 .splash-bolt { position: absolute; left: calc(50% - 5rem); top: 7%; width: 10rem; height: 86%; background: #e0d0ff; clip-path: polygon(70% 0, 35% 36%, 76% 32%, 53% 63%, 88% 55%, 28% 100%, 55% 66%, 35% 74%, 52% 43%, 20% 47%); animation: bolt .34s .47s both; }
-.splash-brand { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: .85rem; color: #ffe4ba; font: 700 clamp(3rem, 13vw, 7rem)/1 var(--title); text-shadow: 0 3px 18px #140814; animation: reveal .32s .58s both; }
+.splash-brand { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: .85rem; color: #ffe4ba; font: 700 clamp(3rem, 13vw, 7rem)/1 var(--title); text-shadow: 0 3px 18px #140814; animation: reveal .30s .57s both, brand-out .29s 1.02s forwards; }
 .splash-brand .crest { font-size: 2rem; width: 4rem; }
 @keyframes join { from { transform: translateX(var(--from)); } to { transform: translateX(0); } }
 @keyframes bolt { 0%, 100% { opacity: 0; } 22% { opacity: .9; } }
 @keyframes reveal { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+.splash-castle, .splash-mist { position: absolute; inset: 0; }
+.splash-castle {
+  background: #d3cbdd url("./gothic-castle-mist.webp") center 48% / cover no-repeat;
+  animation: castle-in 1.45s 1.04s both;
+}
+.splash-mist {
+  background:
+    radial-gradient(ellipse at 50% 63%, #fff 0%, #fffaf5d9 16%, #f6f1ff70 38%, transparent 70%),
+    linear-gradient(0deg, #f8f2ffdc, transparent 39%);
+  animation: white-passage .98s 1.03s ease-out both;
+}
+@keyframes open-gate { to { transform: translateX(var(--from)); } }
+@keyframes brand-out { to { opacity: 0; transform: translateY(-5px); } }
+@keyframes castle-in { from { opacity: 0; transform: scale(1.025); } 38% { opacity: 1; } to { opacity: 1; transform: scale(1.07); } }
+@keyframes white-passage { 0%, 100% { opacity: 0; } 32% { opacity: .9; } }
 @keyframes splash-out { to { opacity: 0; visibility: hidden; } }
 @media (prefers-reduced-motion: reduce) { .splash { display: none; } }
 body:has(#profile:not([hidden])) #home .screen-heading { padding-top: 1.15rem; }

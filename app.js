@@ -128,14 +128,16 @@ const splash = document.querySelector("#splash");
 if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
   let seen = false;
   try {
-    seen = sessionStorage.getItem("slaycalc-gothic-intro") === "1";
-    sessionStorage.setItem("slaycalc-gothic-intro", "1");
+    seen = sessionStorage.getItem("slaycalc-white-gate-intro") === "1";
+    sessionStorage.setItem("slaycalc-white-gate-intro", "1");
   } catch {
     // The animation can still play when storage is disabled.
   }
   if (!seen) {
     splash.hidden = false;
-    window.setTimeout(() => { splash.hidden = true; }, 1450);
+    splash.addEventListener("animationend", event => {
+      if (event.target === splash) splash.hidden = true;
+    });
   }
 }
 
