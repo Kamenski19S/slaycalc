@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#171015">
   <title>SlayCalc — калькулятор SlayLands</title>
-  <link rel="stylesheet" href="./styles.css?v=circle-comparison">
+  <link rel="stylesheet" href="./styles.css?v=dense-ui">
   <script defer src="./spell-data.js?v=spell-catalog"></script>
   <script defer src="./battle-formulas.js?v=circle-comparison"></script>
   <script defer src="./spell-calculator.js?v=live-formulas"></script>
@@ -32,7 +32,7 @@
           <p>Профиль и сборки по режимам SlayLands.</p>
         </header>
         <form class="panel lookup" id="profile-lookup">
-          <label for="player-id">Игровой ID SlayLands</label>
+          <label for="player-id">Игровой ID</label>
           <div class="lookup-controls">
             <input id="player-id" type="text" inputmode="numeric" autocomplete="off" placeholder="Введите ID игрока" required>
             <button type="submit" class="primary">Загрузить</button>
@@ -152,7 +152,7 @@
         <div class="panel catalog">
         <div class="catalog-fields">
           <label>Заклинание <select id="spell-select"></select></label>
-          <label>Уровень предпросмотра <select id="spell-level"></select></label>
+          <label>Уровень <select id="spell-level"></select></label>
           <label>Эволюция <select id="spell-evolution"></select></label>
         </div>
         <p id="spell-context"></p>
