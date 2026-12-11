@@ -874,10 +874,10 @@ const battleFormulas = (() => {
     return { spells, mana, minimum, spent, firstDelay, trace, duration: elapsed, outcome, fight };
   }
 
-  function practiceRun(build, target, targets) {
+  function practiceRun(build, target, targets, duration = 60) {
     const enemy = build.mode === "pvpSlot" ? { ...target, pvp: true } : target;
     const count = enemy.titan || enemy.pvp ? 1 : targets;
-    return run(build, enemy, 60, undefined, still, count);
+    return run(build, enemy, duration, undefined, still, count);
   }
 
   function manaRun(build, target, duration) {

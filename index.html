@@ -7,11 +7,11 @@
   <title>SlayCalc — калькулятор SlayLands</title>
   <link rel="stylesheet" href="./styles.css?v=rotation-table">
   <script defer src="./spell-data.js?v=spell-catalog"></script>
-  <script defer src="./battle-formulas.js?v=rotation-table"></script>
+  <script defer src="./battle-formulas.js?v=mana-preview"></script>
   <script defer src="./compact-select.js?v=compact-menus"></script>
   <script defer src="./spell-calculator.js?v=compact-menus"></script>
-  <script defer src="./build-advice.js?v=build-advice"></script>
-  <script defer src="./app.js?v=rotation-table"></script>
+  <script defer src="./build-advice.js?v=mana-preview"></script>
+  <script defer src="./app.js?v=mana-preview"></script>
 </head>
 <body data-screen="home">
   <div class="splash" id="splash" aria-hidden="true" hidden>
@@ -117,13 +117,13 @@
                 <button class="primary analysis-submit" id="analysis-submit" type="submit">Рассчитать волну</button>
               </div>
               <details class="fold" id="analysis-overrides">
-                <summary>Параметры противника</summary>
+                <summary>Параметры противника (если известны)</summary>
                 <div class="catalog-fields">
                   <label>HP цели <input id="enemy-health" type="number" min="1" max="1000000000000000" inputmode="numeric"></label>
                   <label>Урон по герою без щита <input id="enemy-hit" type="number" min="1" max="1000000000000000" inputmode="numeric"></label>
                   <label>Интервал ударов, с <input id="enemy-interval" type="number" min="0.05" max="60" step="any" inputmode="decimal"></label>
                 </div>
-                <p class="analysis-note">На волнах пустые поля берут параметры типовой цели. В остальных режимах для оценки боя заполни три поля по своему бою.</p>
+                <p class="analysis-note">Оставь поля пустыми для автоматического расчёта. На волнах берутся данные типовой цели. В других режимах при отсутствии данных противника доступна проверка маны по сборке.</p>
               </details>
               <details class="fold" id="circle-settings" hidden>
                 <summary>Параметры бега по кругу</summary>

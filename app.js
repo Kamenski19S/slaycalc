@@ -390,6 +390,7 @@ function getCalculation() {
 const scenarioForm = document.querySelector("#analysis-scenario");
 const waveInput = document.querySelector("#analysis-wave");
 const titanCurseInput = document.querySelector("#titan-curse");
+const circleSettings = document.querySelector("#circle-settings");
 const circleAvoidInput = document.querySelector("#circle-avoid");
 const circleRangeInput = document.querySelector("#circle-range");
 const fightView = document.querySelector("#fight-view");
@@ -407,15 +408,11 @@ function syncScenario(calculation) {
   document.querySelector("#titan-duration").hidden = !titan;
   document.querySelector("#titan-curse-field").hidden = !titan;
   document.querySelector("#analysis-overrides").hidden = titan;
-  document.querySelector("#circle-settings").hidden = titan;
-  circleAvoidInput.disabled = titan;
-  circleRangeInput.disabled = titan;
   circleAvoidInput.value = String(calculation?.movement.avoidedPercent ?? battleFormulas.circleDefaults.avoidedPercent);
   circleRangeInput.value = String(calculation?.movement.inRangePercent ?? battleFormulas.circleDefaults.inRangePercent);
   titanCurseInput.disabled = !titan;
   titanCurseInput.value = titan ? String(calculation.target.cursePercent) : "";
   document.querySelector("#analysis-wave-field").hidden = !hasWave;
-  document.querySelector("#analysis-submit").textContent = titan ? "Оценить попытку" : hasWave ? "Рассчитать волну" : "Рассчитать бой";
   waveInput.required = hasWave;
   waveInput.value = hasWave ? String(calculation.target.wave) : "";
   for (const [key, input] of Object.entries(enemyInputs)) {
@@ -423,7 +420,7 @@ function syncScenario(calculation) {
     input.disabled = titan;
     input.value = Number.isFinite(inputValue) ? String(inputValue) : "";
     const typical = calculation?.baseTarget[key];
-    input.placeholder = Number.isFinite(typical) ? String(typical) : "Из своего боя";
+    input.placeholder = Number.isFinite(typical) ? String(typical) : "Необязательно";
   }
   scenarioStatus.textContent = "";
   scenarioStatus.classList.remove("error");
@@ -501,9 +498,9 @@ function renderFight(result, calculation, seconds, circling) {
     return;
   }
   if (!result?.fight) {
-    heading.textContent = "Для оценки боя нужны данные цели";
-    explanation.textContent = "Укажи HP противника, урон принятого удара без щита и интервал в «Параметрах противника».";
-    limit.textContent = "Ниже — отдельный прогон маны без ответных ударов.";
+    heading.textContent = "Проверка маны по сборке";
+    explanation.textContent = "Заклинания применяются по готовности и порядку слотов. Ниже видно, хватает ли маны и какое заклинание первым ждёт.";
+    limit.textContent = "Для оценки победы и выживаемости нужны данные противника. В загруженном профиле их нет.";
     return;
   }
   const fight = result.fight;
@@ -606,7 +603,12 @@ function renderAnalysis(calculation) {
   renderCircleComparison(standing, circle, calculation?.movement);
   const circling = Boolean(circle && fightView.value === "circle");
   const encounter = circling ? circle : standing;
-  const result = encounter ?? (calculation && battleFormulas.manaRun(calculation.build, calculation.target, seconds));
+  const result = encounter ?? (calculation && battleFormulas.practiceRun(calculation.build, calculation.target, 1, seconds));
+  circleSettings.hidden = !circle?.fight;
+  circleAvoidInput.disabled = circleSettings.hidden;
+  circleRangeInput.disabled = circleSettings.hidden;
+  document.querySelector("#analysis-submit").textContent = calculation?.target.titan
+    ? "Оценить попытку" : calculation?.target.wave ? "Рассчитать волну" : "Пересчитать";
   targetLabel.textContent = calculation?.label ?? "";
   const paths = renderFight(encounter, calculation, seconds, circling) ?? [];
   adviceContext = result ? {
@@ -683,10 +685,10 @@ scenarioForm.addEventListener("submit", event => {
   syncScenario(calculation);
   renderRotation(calculation);
   renderAnalysis(calculation);
-  const hasFight = Boolean(document.querySelector("#fight-summary").dataset.outcome);
-  scenarioStatus.textContent = hasFight
-    ? "Расчёт обновлён." : "Для оценки боя нужны HP цели, урон удара и интервал.";
-  scenarioStatus.classList.toggle("error", !hasFight);
+  const result = adviceContext?.result;
+  scenarioStatus.textContent = result?.fight ? "Расчёт боя обновлён."
+    : result ? "Проверка маны обновлена." : "В профиле не хватает данных для расчёта.";
+  scenarioStatus.classList.toggle("error", !result);
 });
 
 function metricCards(labels, data) {

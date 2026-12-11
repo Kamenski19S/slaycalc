@@ -10,7 +10,7 @@ const buildAdvice = (() => {
     const { build, target, movement } = calculation;
     return (magic, combat = character.combat) => {
       const updated = battleFormulas.loadout({ ...character, combat, magic }, build.mode);
-      if (!result.fight) return battleFormulas.manaRun(updated, target, seconds);
+      if (!result.fight) return battleFormulas.practiceRun(updated, target, 1, seconds);
       return circling
         ? battleFormulas.circlingRun(updated, target, seconds, movement)
         : battleFormulas.stationaryRun(updated, target, seconds);
@@ -136,7 +136,7 @@ const buildAdvice = (() => {
         if (mana) advice.push(mana);
         if (swap) advice.push(swap);
       }
-      advice.push("Чтобы понять, хватит ли урона и защиты, укажи здоровье, урон и интервал ударов врага в «Параметрах противника».");
+      advice.push("Эта проверка оценивает только ману. Исход боя и выживаемость зависят от параметров противника, которых нет в загруженном профиле.");
       return advice;
     }
     if (won(result) && !result.firstDelay) {
