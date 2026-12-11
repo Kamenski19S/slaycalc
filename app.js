@@ -666,7 +666,8 @@ function getCalculation() {
   const championsCharacter = key === clanChampions.mode ?
     { ...combatCharacter, magic: clanChampions.profilePreset(combatCharacter) } : undefined;
   const build = battleFormulas.loadout(championsCharacter ?? combatCharacter, key);
-  const baseTarget = battleFormulas.targetForMode(combatCharacter, key, selectedWaves.get(key));
+  const baseTarget = key === "storySlot" ? { ...battleFormulas.storyTargets(Number(storyFields.chapter.value), Number(storyFields.circle.value)).mob,
+    wave: undefined, health: undefined, attackPower: undefined } : battleFormulas.targetForMode(combatCharacter, key, selectedWaves.get(key));
   const custom = selectedEncounters.get(key) ?? {};
   const settings = { ...baseTarget, ...custom };
   const target = baseTarget.night ? battleFormulas.nightTarget(settings) :
@@ -757,12 +758,34 @@ championsReplay.addEventListener("input", () => {
   renderAnalysis(getCalculation());
 });
 
+const storyFields = Object.fromEntries(["chapter", "circle", "count", "packs", "time"].map(key =>
+  [key, document.querySelector("#story-" + key)]));
+for (let chapter = 1; chapter <= 14; chapter++) {
+  const name = "Акт " + (chapter <= 7 ? "I" : "II") + " · глава " + ((chapter - 1) % 7 + 1);
+  storyFields.chapter.add(new Option(name + (chapter === 12 ? " · Поле зеркал" : ""), chapter));
+}
+storyFields.chapter.value = "12";
+let storyResult;
+for (const field of Object.values(storyFields)) {
+  field.addEventListener("change", () => {
+    storyResult = undefined;
+    if (mode.value === "storySlot") {
+      const calculation = getCalculation();
+      renderRotation(calculation);
+      renderAnalysis(calculation);
+    }
+  });
+}
+
 function syncScenario(calculation) {
   const titan = !!calculation?.target.titan;
   const night = !!calculation?.target.night;
   const hasWave = Number.isFinite(calculation?.target.wave);
   const clan = calculation?.target.clan;
   const frontier = !!calculation?.target.frontier;
+  const story = calculation?.build.mode === "storySlot";
+  document.querySelector("#story-options").hidden = !story;
+  for (const field of Object.values(storyFields)) field.disabled = !story;
   const champions = !!calculation?.target.champions;
   document.querySelector("#champions-options").hidden = !champions;
   document.querySelector("#frontier-options").hidden = !frontier;
@@ -785,10 +808,10 @@ function syncScenario(calculation) {
   }
   document.querySelector("#clan-buff-note").textContent = (clan === "tower" ? "Штурм" : "Натиск") +
     " · +" + battleFormulas.clanBuffPercent + "% урона";
-  document.querySelector("#analysis-duration-field").hidden = titan || frontier || champions;
+  document.querySelector("#analysis-duration-field").hidden = titan || frontier || champions || story;
   document.querySelector("#titan-duration").hidden = !titan;
   document.querySelector("#titan-curse-field").hidden = !titan;
-  document.querySelector("#analysis-overrides").hidden = titan || night || frontier || champions || clan === "tower";
+  document.querySelector("#analysis-overrides").hidden = titan || night || frontier || champions || story || clan === "tower";
   document.querySelector("#night-settings").hidden = !night;
   nightStartInput.disabled = !night;
   nightStartInput.setCustomValidity("");
@@ -807,7 +830,7 @@ function syncScenario(calculation) {
   waveInput.value = hasWave ? String(calculation.target.wave) : "";
   for (const [key, input] of Object.entries(enemyInputs)) {
     const inputValue = calculation?.custom[key];
-    input.disabled = titan || night || frontier || champions || clan === "tower" || (clan === "boss" && key === "health");
+    input.disabled = titan || night || frontier || champions || story || clan === "tower" || (clan === "boss" && key === "health");
     input.closest("label").hidden = clan === "boss" && key === "health";
     input.value = Number.isFinite(inputValue) ? String(inputValue) : "";
     const typical = calculation?.baseTarget[key];
@@ -911,6 +934,23 @@ function renderFight(result, calculation, seconds, circling) {
   if (!calculation) return;
   card.dataset.outcome = result?.outcome === "survived" ? "victory" : result?.outcome ?? "";
   sheet.replaceChildren();
+  if (calculation.build.mode === "storySlot") {
+    const targets = battleFormulas.storyTargets(Number(storyFields.chapter.value), Number(storyFields.circle.value));
+    heading.textContent = "Сюжет · сила волны " + number.format(targets.wave);
+    const estimate = storyResult?.character === combatCharacter ? storyResult : undefined;
+    const mana = (run) => number.format(Math.round(run.minimum));
+    const describe = (run, seconds) => (run.fight.hp > 0 ? "выжил " + number.format(seconds) + " с" :
+      "гибель на " + number.format(run.duration) + " с") + ", минимум маны " + mana(run);
+    sheet.append(...metricCards({ mob: "HP типового моба", boss: "HP босса · " + targets.name },
+      { mob: targets.mob.health, boss: targets.boss.health }));
+    explanation.textContent = estimate?.standing && estimate.running && estimate.boss
+      ? "Подход стоя — " + describe(estimate.standing, estimate.time) + ". По кругу — " + describe(estimate.running, estimate.time) +
+        ". Отдельный бой с боссом с полными HP и маной — " + fightOutcomes[estimate.boss.outcome] +
+        " за " + number.format(estimate.boss.duration) + " с."
+      : "Нажми «Рассчитать сюжет», чтобы оценить подход и бой с боссом.";
+    limit.textContent = "Оценка по волне главы и её коэффициентам. Группы появляются по заданному сценарию. Особые свойства мобов, вспышки, активация зеркал и воскрешения пока вне модели.";
+    return;
+  }
   if (calculation.target.champions) {
     const match = championsMatch?.id === profile.dataset.id ? championsMatch : undefined;
     heading.textContent = match ? (match.scenario.practice ? "Тренировка 5 на 5" : "Матч по составам из реплея") :
@@ -1125,7 +1165,7 @@ function renderAnalysis(calculation) {
   circleAvoidInput.disabled = circleSettings.hidden;
   circleRangeInput.disabled = circleSettings.hidden;
   document.querySelector("#analysis-submit").hidden = frontier;
-  document.querySelector("#analysis-submit").textContent = calculation?.target.champions
+  document.querySelector("#analysis-submit").textContent = calculation?.build.mode === "storySlot" ? "Рассчитать сюжет" : calculation?.target.champions
     ? "Рассчитать 5 на 5" : calculation?.target.titan
     ? "Оценить попытку" : calculation?.target.night ? "Рассчитать выживание" : calculation?.target.wave ? "Рассчитать волну" : "Пересчитать";
   const singleFight = encounter?.fight && !calculation.target.titan && !calculation.target.night && !calculation.target.clan;
@@ -1201,6 +1241,20 @@ scenarioForm.addEventListener("submit", event => {
   event.preventDefault();
   if (!combatCharacter) return;
   const key = mode.value;
+  if (key === "storySlot") {
+    const values = Object.fromEntries(Object.entries(storyFields).map(([field, input]) => [field, Number(input.value)]));
+    if (values.time < 5 || values.count < 1 || values.packs < 1) return;
+    const { build, movement } = getCalculation();
+    const { mob, boss } = battleFormulas.storyTargets(values.chapter, values.circle);
+    storyResult = {
+      character: combatCharacter, time: values.time,
+      standing: battleFormulas.storyApproach(build, mob, values.time, values.count, values.packs),
+      running: battleFormulas.storyApproach(build, mob, values.time, values.count, values.packs, movement),
+      boss: battleFormulas.stationaryRun(build, boss, 120),
+    };
+    renderAnalysis(getCalculation());
+    return;
+  }
   if (key === clanChampions.mode) {
     if (championsRunning) return;
     const id = profile.dataset.id;

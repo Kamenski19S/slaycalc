@@ -207,6 +207,41 @@ const battleFormulas = (() => {
     };
   }
 
+  const storyWaves = [
+    [[8,14,22,35,55,90,150], [190,245,310,390,480,600,730], [900,1100,1350,1650,2000,2500,3000], [3700,4500,5500,6700,8100,9900,12000]],
+    [[150,190,235,290,350,420,500], [730,880,1050,1250,1450,1700,2000], [3000,3500,4100,4700,5400,6100,7000], [12000,13200,14400,15700,17000,18400,20000]],
+  ];
+  const storyMobScale = [[1.35,1.35,.95,1.5], [1.26,1.04,1.47,2.1]];
+  const storyBossHp = [1,1,1,.7,1,1.2,1,1,.7,1.5,1,.85,1.2,1];
+  const storyBossPower = [1,.7,.4,.58,.8,1,.31,.8,.58,.9,.8,.58,.8,1];
+  const storyBossNames = ["Некромант","Палач","Каменный гигант","Кристальный голем","Оборотень","Некромант","Демон",
+    "Разбойник","Песчаный голем","Некромант","Тролль","Голем","Костяной червь","Призрак склепа"];
+
+  function storyTargets(chapter, circle) {
+    const act = Math.floor((chapter - 1) / 7);
+    const index = circle - 1;
+    const wave = storyWaves[act][index][(chapter - 1) % 7];
+    const mob = waveTarget(wave);
+    const boss = waveTarget(wave, true);
+    const flow = chapter === 9 ? .65 : chapter === 11 ? .38 : 1;
+    const strength = chapter === 8 ? .8 : chapter === 10 ? 1.25 : 1;
+    const scale = chapter === 1 && circle === 1 ? 1 : storyMobScale[act][index] * flow * strength;
+    const hp = Math.round(mob.health * scale);
+    const champion = [8.4,8.4,10.5,24.5][index];
+    return { wave, name: storyBossNames[chapter - 1],
+      mob: { ...mob, health: hp, attackPower: mob.attackPower * scale },
+      boss: { ...boss, health: Math.round(Math.max(boss.health * storyBossHp[chapter - 1] *
+        [1,1,.6,1.3][index], chapter === 1 && circle === 1 ? 0 : hp * champion * 1.7 * 1.5)),
+        attackPower: boss.attackPower * storyBossPower[chapter - 1] * [.65,.65,.4,.75][index] },
+    };
+  }
+
+  function storyApproach(build, mob, seconds, count, packs, movement) {
+    const target = { ...mob, storyPack: true, night: true, firstContact: 3,
+      nightPackSize: count, nightPackInterval: (seconds - 3) / packs };
+    return movement ? circlingRun(build, target, seconds, movement) : stationaryRun(build, target, seconds);
+  }
+
   function nightWave(seconds) {
     return clamp(Math.floor(51 * nightRules.waveGrowth ** (seconds / nightRules.waveGrowthSeconds) - 50), 1, 1_000_000);
   }
@@ -935,7 +970,7 @@ const battleFormulas = (() => {
   function nightSpellPlan(spell, target) {
     let previous = new Map();
     const hits = [];
-    for (let count = 1; count <= maxNightMobs; count++) {
+    for (let count = 1; count <= (target.storyPack ? Math.min(20, target.nightPackSize) : maxNightMobs); count++) {
       const cumulative = new Map();
       for (const { delay, damage } of practicePlan(spell, count, target)) {
         cumulative.set(delay, (cumulative.get(delay) ?? 0) + damage);
@@ -952,10 +987,10 @@ const battleFormulas = (() => {
   function prepareNightPack(fight, build, target, now) {
     fight.nightMobs = fight.nightMobs.filter(mob => mob.hp > 0);
     if (now + 1e-8 >= fight.nextNightPack) {
-      const mob = nightTarget({ ...target, nightStart: target.nightStart + now });
+      const mob = target.storyPack ? target : nightTarget({ ...target, nightStart: target.nightStart + now });
       const maxHp = mob.health;
       const hit = incomingHit(build, mob);
-      const count = Math.min(maxNightMobs - fight.nightMobs.length, target.nightPackSize);
+      const count = Math.min((target.storyPack ? 100 : maxNightMobs) - fight.nightMobs.length, target.nightPackSize);
       for (let index = 0; index < count; index++) {
         fight.nightMobs.push({ hp: maxHp, maxHp, hit, nextHit: now + index * .15 });
       }
@@ -1258,7 +1293,7 @@ const battleFormulas = (() => {
         }
         if (target.night) {
           if (fight.hp > 0) mana = nightMobStrikes(fight, build, target, now, mana, movement);
-          mana = nightDarkness(fight, build, target, now, mana, oldKills);
+          if (!target.storyPack) mana = nightDarkness(fight, build, target, now, mana, oldKills);
           spent += beforeHits - mana;
         }
       }
@@ -1419,5 +1454,5 @@ const battleFormulas = (() => {
     return result;
   }
 
-  return { normalize, loadout, pvpHealthScale, targetForMode, adventureTarget, arenaTarget, arenaFight, calculate, dungeonSpell, dungeonWeapon, incomingHit, healAmount, overflowMultiplier, singleTargetMode, practiceRun, manaRun, stationaryRun, circlingRun, winScenarios, titanRules, nightRules, nightTarget, clanTarget, clanBuffPercent, clanDamageMultiplier, circleDefaults };
+  return { normalize, loadout, storyTargets, storyApproach, pvpHealthScale, targetForMode, adventureTarget, arenaTarget, arenaFight, calculate, dungeonSpell, dungeonWeapon, incomingHit, healAmount, overflowMultiplier, singleTargetMode, practiceRun, manaRun, stationaryRun, circlingRun, winScenarios, titanRules, nightRules, nightTarget, clanTarget, clanBuffPercent, clanDamageMultiplier, circleDefaults };
 })();

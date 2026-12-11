@@ -7,13 +7,13 @@
   <title>SlayCalc — калькулятор SlayLands</title>
   <link rel="stylesheet" href="./styles.css?v=clan-champions">
   <script defer src="./spell-data.js?v=spell-catalog"></script>
-  <script defer src="./battle-formulas.js?v=clan-champions"></script>
+  <script defer src="./battle-formulas.js?v=story-waves"></script>
   <script defer src="./compact-select.js?v=compact-menus"></script>
   <script defer src="./spell-calculator.js?v=compact-menus"></script>
   <script defer src="./champions.js?v=clan-champions"></script>
   <script defer src="./build-advice.js?v=mana-surplus"></script>
   <script defer src="./dungeon-simulator.js?v=dungeon-cards"></script>
-  <script defer src="./app.js?v=clan-champions"></script>
+  <script defer src="./app.js?v=story-waves"></script>
 </head>
 <body data-screen="home">
   <div class="splash" id="splash" aria-hidden="true" hidden>
@@ -130,6 +130,16 @@
                 <button class="text-button" type="button" data-frontier-targets="5" aria-pressed="true" aria-label="5 целей на Рубеже">5</button>
                 <button class="text-button" type="button" data-frontier-targets="10" aria-pressed="false" aria-label="10 целей на Рубеже">10</button>
                 <button class="text-button" type="button" data-advice="shortage">Подобрать заклинания</button>
+              </div>
+              <div id="story-options" hidden>
+                <div class="catalog-fields">
+                  <label>Глава <select id="story-chapter"></select></label>
+                  <label>Круг <select id="story-circle"><option value="1">I</option><option value="2">II</option><option value="3">III</option><option value="4" selected>IV</option></select></label>
+                  <label>Врагов в группе <input id="story-count" type="number" min="1" max="30" value="20"></label>
+                  <label>Групп на пути <input id="story-packs" type="number" min="1" max="5" value="3"></label>
+                  <label>Время подхода, с <input id="story-time" type="number" min="5" max="120" value="22"></label>
+                </div>
+                <p class="analysis-note">Группы и время подхода задают сценарий. Сила целей берётся из волны главы и круга.</p>
               </div>
               <div id="champions-options" hidden>
                 <details class="fold">
