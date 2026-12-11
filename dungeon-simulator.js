@@ -166,10 +166,12 @@ const dungeonSimulator = (() => {
       if (card.stat === "rageMultiplier") state.combat.damage *= state.combat.rageMultiplier / old;
     }
     rebuild(state);
+    return Boolean(card.skill);
   }
 
   function trial(config, start, seed) {
     const random = randomFrom(seed);
+    const chestRandom = randomFrom(seed ^ 0x78a31);
     const tactic = tactics[config.tactic];
     const combat = startingCombat(config.combat, config.wave, config.mode);
     const state = {
@@ -182,6 +184,10 @@ const dungeonSimulator = (() => {
     let minMana = initialMana, spent = 0, firstDelay, shield = 0, shieldUntil = 0, barrierAt = 0;
     let reflect, reflectUntil = 0, berserkUntil = 0, echoAt = 0;
     let nextWeapon = 0, nextPack = 0, experience = 0, upgrades = 0, revives = 2, resumeAt = 0;
+    let openedChests = 0, chestCrystals = 0, magicCards = 0, firstChoice;
+    const plannedChests = config.mode === "mine" ? config.chests ?? 0 : 0;
+    const chestInterval = config.bossTime / (plannedChests + 1);
+    const crystalShare = config.crystalShare ?? .72;
     let bossIndex = 0, bossKills = 0, progress = 0, time = 0;
     const ready = new Map(), events = new Map(), delays = new Set(), spellSpend = new Map();
     const timings = config.mode === "tomb" ? bosses : [{ ...demon, time: config.bossTime }];
@@ -197,7 +203,8 @@ const dungeonSimulator = (() => {
       enemy.hp -= actual;
       if (!enemy.hp) {
         if (enemy.boss) bossKills++;
-        experience += .2 + (enemy.boss && config.mode === "tomb" ? 24 : random() < Math.min(.95, .72 * combat.pickupMultiplier) ? 1 : 0);
+        experience += .2;
+        if (config.mode === "tomb" && random() < crystalShare) experience += enemy.boss ? 24 : 1;
       }
     };
 
@@ -217,11 +224,19 @@ const dungeonSimulator = (() => {
       }
       if (time < resumeAt) continue;
 
+      while (openedChests < plannedChests && time < config.bossTime &&
+          time >= chestInterval * (openedChests + 1)) {
+        const crystals = 1 + Math.floor(chestRandom() * 10);
+        chestCrystals += crystals;
+        experience += crystals;
+        openedChests++;
+      }
       const xpCost = (config.mode === "mine" ? 18 + .3 * upgrades : 24 + .4 * upgrades);
       if (experience >= xpCost) {
         experience -= xpCost;
         upgrades++;
-        offerCard(state, config, random);
+        firstChoice ??= time;
+        if (offerCard(state, config, random)) magicCards++;
       }
       const build = state.build;
       state.mana = Math.min(build.usableMana, state.mana + (step ? build.regen * stepSeconds : 0));
@@ -347,7 +362,7 @@ const dungeonSimulator = (() => {
 
     function finish(win) {
       return { win, time, spent, initialMana, minMana, endingMana: state.mana, firstDelay,
-        delays, picked: state.picked, spellSpend, bossKills, progress };
+        delays, picked: state.picked, spellSpend, bossKills, progress, upgrades, magicCards, openedChests, chestCrystals, firstChoice };
     }
   }
 
@@ -361,6 +376,7 @@ const dungeonSimulator = (() => {
     };
     const victorious = runs.filter(run => run.win);
     const wins = victorious.length;
+    const firstChoices = runs.flatMap(run => run.firstChoice === undefined ? [] : [run.firstChoice]);
     const progress = mean(runs.map(run => run.win ? (config.mode === "tomb" ? 3 : 1) : run.progress));
     const first = runs.filter(run => run.firstDelay).sort((a, b) => a.firstDelay.time - b.firstDelay.time)[0]?.firstDelay;
     const spending = new Map();
@@ -372,6 +388,10 @@ const dungeonSimulator = (() => {
       initialMana: runs[0].initialMana, spent: mean(runs.map(run => run.spent)),
       minMana: mean(runs.map(run => run.minMana)), endingMana: mean(runs.map(run => run.endingMana)),
       waits: runs.filter(run => run.firstDelay).length, first, delays: frequency("delays"),
+      cards: mean(runs.map(run => run.upgrades)), magicCards: mean(runs.map(run => run.magicCards)),
+      openedChests: mean(runs.map(run => run.openedChests)),
+      chestCrystals: mean(runs.map(run => run.chestCrystals)),
+      firstChoice: firstChoices.length ? firstChoices.reduce((total, time) => total + time, 0) / firstChoices.length : undefined,
       picks: frequency("picked"), spending: [...spending].sort((a, b) => b[1] - a[1]), bosses: mean(runs.map(run => run.bossKills)) };
   }
 

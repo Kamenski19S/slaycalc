@@ -129,6 +129,8 @@ const dungeonForm = document.querySelector("#dungeon-run");
 const dungeonMode = document.querySelector("#dungeon-mode");
 const dungeonStarter = document.querySelector("#dungeon-start");
 const dungeonPack = document.querySelector("#dungeon-pack");
+const dungeonChests = document.querySelector("#dungeon-chests");
+const dungeonCrystals = document.querySelector("#dungeon-crystals");
 const dungeonPackByMode = new Map();
 const dungeonRunStatus = document.querySelector("#dungeon-run-status");
 const dungeonRunResult = document.querySelector("#dungeon-run-result");
@@ -170,6 +172,13 @@ function syncDungeonMode() {
     : "Шахта · обычно до 10 врагов, если собрать толпу — до 20.";
   document.querySelector("#dungeon-boss-field").hidden = tomb;
   document.querySelector("#dungeon-boss-time").disabled = tomb;
+  dungeonChests.closest("label").hidden = tomb;
+  dungeonChests.disabled = tomb;
+  dungeonCrystals.closest("label").hidden = !tomb;
+  dungeonCrystals.disabled = !tomb;
+  document.querySelector("#dungeon-card-hint").textContent = tomb
+    ? "Карты открываются за опыт от врагов и подобранных кристаллов. Доля подбора влияет на частоту выбора."
+    : "Карты открываются за опыт. Ящики по пути дают по 1–10 кристаллов, в прогоне они подбираются до встречи с Демоном.";
 }
 
 function renderDungeonRun(config, selected, ranked) {
@@ -222,6 +231,15 @@ function renderDungeonRun(config, selected, ranked) {
     row.append(title, makeElement("td", number.format(amount)));
     return row;
   }));
+  const chestNote = config.mode === "mine" && config.chests
+    ? " Из ящиков подобрано в среднем " + number.format(selected.chestCrystals) + " кристаллов."
+    : "";
+  const cardNote = selected.cards
+    ? "В среднем за забег — " + number.format(selected.cards) + " выборов карт, из них заклинаний и их улучшений — " +
+      number.format(selected.magicCards) + ". Когда опыта хватало, первый выбор появлялся примерно на " +
+      number.format(Math.round(selected.firstChoice)) + " с."
+    : "В этих прогонах опыта для первого выбора карт не хватило.";
+  document.querySelector("#dungeon-progression").textContent = cardNote + chestNote;
   document.querySelector("#dungeon-picks").textContent = selected.picks.length
     ? "Из выпавших карт модель чаще выбирала " +
       selected.picks.slice(0, 4).map(([id, count]) => "«" + dungeonName(id) + "» (" + count + " из " + selected.samples + ")").join(", ") +
@@ -250,6 +268,8 @@ dungeonForm.addEventListener("submit", async event => {
     depth: document.querySelector("#dungeon-depth").valueAsNumber,
     wave: dungeonWaveInput.valueAsNumber,
     bossTime: document.querySelector("#dungeon-boss-time").valueAsNumber * 60,
+    chests: dungeonChests.disabled ? 0 : dungeonChests.valueAsNumber,
+    crystalShare: dungeonCrystals.disabled ? 0 : dungeonCrystals.valueAsNumber / 100,
     pack: dungeonPack.valueAsNumber,
     interval: document.querySelector("#dungeon-interval").valueAsNumber,
     tactic: document.querySelector("#dungeon-tactic").value,

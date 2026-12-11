@@ -11,8 +11,8 @@
   <script defer src="./compact-select.js?v=compact-menus"></script>
   <script defer src="./spell-calculator.js?v=compact-menus"></script>
   <script defer src="./build-advice.js?v=spell-advice"></script>
-  <script defer src="./dungeon-simulator.js?v=dungeon-crowds"></script>
-  <script defer src="./app.js?v=dungeon-crowds"></script>
+  <script defer src="./dungeon-simulator.js?v=dungeon-cards"></script>
+  <script defer src="./app.js?v=dungeon-cards"></script>
 </head>
 <body data-screen="home">
   <div class="splash" id="splash" aria-hidden="true" hidden>
@@ -272,8 +272,11 @@
                 <label>Врагов в группе <input id="dungeon-pack" type="number" min="1" max="20" step="1" value="10" inputmode="numeric" aria-describedby="dungeon-pack-hint" required></label>
                 <label>Группа каждые, с <input id="dungeon-interval" type="number" min="3" max="60" step="1" value="10" inputmode="numeric" required></label>
                 <label id="dungeon-boss-field">Вход к Демону, мин <input id="dungeon-boss-time" type="number" min="1" max="9" step="1" value="4" inputmode="numeric" required></label>
+                <label id="dungeon-chests-field">Ящиков до Демона <input id="dungeon-chests" type="number" min="0" max="40" step="1" value="0" inputmode="numeric" required></label>
+                <label id="dungeon-crystals-field" hidden>Подбор кристаллов, % <input id="dungeon-crystals" type="number" min="0" max="100" step="1" value="72" inputmode="numeric" disabled required></label>
               </div>
               <p class="analysis-note" id="dungeon-pack-hint"></p>
+              <p class="analysis-note" id="dungeon-card-hint"></p>
               <p class="analysis-note">Темп встреч, попадания и вход к Демону задают сценарий. В Гробнице боссы появляются на 6-й, 7-й и 8-й минутах.</p>
             </details>
             <button type="submit" class="primary dungeon-run-button" id="dungeon-submit" disabled>Сравнить заклинания</button>
@@ -299,7 +302,9 @@
               </div>
             </details>
             <h3 class="dungeon-result-title">Какие карты брать дальше</h3>
+            <p id="dungeon-progression" class="analysis-note"></p>
             <p id="dungeon-picks" class="analysis-note"></p>
+            <p class="analysis-note">Новая карта заклинания даёт 1-й уровень. Повторная карта добавляет два уровня, максимум 12.</p>
             <p class="analysis-note">Сравнение основано на случайных прогонах при этих условиях. Оно учитывает уровни карт забега, ману, глубину и появление боссов. Модель приближённо оценивает встречи и набор опыта. Маршрут, печати, отдельные спецатаки и игра в команде в расчёт не входят.</p>
           </div>
         </section>
