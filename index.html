@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#171015">
   <title>SlayCalc — калькулятор SlayLands</title>
-  <link rel="stylesheet" href="./styles.css?v=single-boss">
+  <link rel="stylesheet" href="./styles.css?v=dungeons-tab">
   <script defer src="./spell-data.js?v=spell-catalog"></script>
   <script defer src="./battle-formulas.js?v=single-boss"></script>
   <script defer src="./compact-select.js?v=compact-menus"></script>
   <script defer src="./spell-calculator.js?v=compact-menus"></script>
   <script defer src="./build-advice.js?v=spell-advice"></script>
-  <script defer src="./app.js?v=spell-advice"></script>
+  <script defer src="./app.js?v=dungeons-tab"></script>
 </head>
 <body data-screen="home">
   <div class="splash" id="splash" aria-hidden="true" hidden>
@@ -181,8 +181,8 @@
       </section>
       <section class="screen" id="settings" aria-labelledby="catalog-title" hidden>
         <header class="screen-heading">
-          <h1 id="catalog-title">Настройка магии</h1>
-          <p>Сравни уровни, мастерство и эволюции.</p>
+          <h1 id="catalog-title">Прокачка заклинаний</h1>
+          <p>Сравнивай силу заклинаний, мастерство и эволюции, планируй расходы осколков.</p>
         </header>
         <div class="panel catalog">
         <div class="catalog-fields">
@@ -223,6 +223,59 @@
           </div>
           <p id="shard-result" role="status"></p>
         </details>
+      </section>
+
+      <section class="screen" id="dungeons" aria-labelledby="dungeons-title" hidden>
+        <header class="screen-heading">
+          <h1 id="dungeons-title">Шахта и гробница</h1>
+          <p>Посмотри, как рекорд максимальной волны влияет на силу персонажа в обоих подземельях.</p>
+        </header>
+
+        <section class="panel dungeon-panel" aria-labelledby="dungeon-calculator-title">
+          <div class="section-head">
+            <div>
+              <h2 id="dungeon-calculator-title">Расчёт усиления</h2>
+              <p id="dungeon-profile-status" class="dungeon-status">Загрузи профиль или введи рекорд вручную.</p>
+            </div>
+          </div>
+          <label class="dungeon-wave-label" for="dungeon-wave">Максимальная пройденная волна
+            <input id="dungeon-wave" type="number" min="1" max="1000000" step="1" inputmode="numeric" placeholder="Например, 15933">
+          </label>
+          <div class="dungeon-result-grid" aria-live="polite">
+            <div class="dungeon-result">
+              <span>Здоровье и сила</span>
+              <output id="dungeon-factor">—</output>
+              <small>Здоровье, урон, физическая и магическая сила</small>
+            </div>
+            <div class="dungeon-result">
+              <span>Боевая мощь</span>
+              <output id="dungeon-cp-factor">—</output>
+              <small>Множитель CP</small>
+            </div>
+          </div>
+          <p id="dungeon-summary" class="dungeon-summary" role="status">Введи максимальную волну, чтобы увидеть расчёт.</p>
+        </section>
+
+        <section class="panel dungeon-info" aria-labelledby="dungeon-info-title">
+          <h2 id="dungeon-info-title">Где действует усиление?</h2>
+          <div class="dungeon-mode-tags">
+            <span>⛏ Шахта</span>
+            <span>⚱ Гробница</span>
+          </div>
+          <p>Оба режима используют один и тот же множитель, зависящий от максимальной волны.</p>
+          <details class="fold">
+            <summary>Что именно усиливается?</summary>
+            <ul class="spell-notes">
+              <li>Здоровье, обычный урон, физическая и магическая сила растут пропорционально множителю.</li>
+              <li>Боевая мощь (CP) растёт пропорционально квадрату множителя.</li>
+              <li>Защита, сопротивление магии и запас маны этим коэффициентом напрямую не умножаются.</li>
+            </ul>
+          </details>
+          <details class="fold">
+            <summary>Как считается множитель?</summary>
+            <p>Формула игрового кода: max(1, (максимальная волна + 50) / 250). Базовая точка — 200-я волна: на ней множитель равен ×1. Каждые следующие 250 волн добавляют ещё ×1.</p>
+          </details>
+        </section>
       </section>
 
       <section class="screen" id="simulation" aria-labelledby="arena-title" hidden>
@@ -268,8 +321,9 @@
   </dialog>
   <nav class="bottom-nav" aria-label="Разделы SlayCalc">
     <div class="nav-inner">
-      <button type="button" data-go="settings" aria-controls="settings"><span aria-hidden="true">✦</span>Настройка</button>
+      <button type="button" data-go="settings" aria-controls="settings"><span aria-hidden="true">✦</span>Прокачка</button>
       <button type="button" data-go="home" aria-controls="home" aria-current="page"><span aria-hidden="true">◆</span>Главная</button>
+      <button type="button" data-go="dungeons" aria-controls="dungeons"><span aria-hidden="true">⛏</span>Подземелья</button>
       <button type="button" data-go="simulation" aria-controls="simulation"><span aria-hidden="true">⚔</span>Симуляция</button>
     </div>
   </nav>
