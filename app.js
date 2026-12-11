@@ -1121,11 +1121,12 @@ for (const help of document.querySelectorAll("[data-advice]")) {
     const context = adviceContext;
     document.querySelector("#advice-title").textContent = kind === "shortage" ? "Что улучшить" : "Что можно сэкономить";
     document.querySelector("#advice-scenario").textContent = context
-      ? context.calculation.label + (context.champions
+      ? (context.story ? "Сюжет · волна " + number.format(context.story.mob.wave) + " · подход по кругу" :
+        context.calculation.label + (context.champions
         ? (context.champions.scenario.practice ? " · условные команды" : " · составы из реплея")
         : (context.result.fight && !context.calculation.target.titan
         ? (context.circling ? " · по кругу" : " · стоя") : "") +
-        " · " + number.format(context.result.duration) + " с") : "";
+        " · " + number.format(context.result.duration) + " с")) : "";
     const render = items => adviceContent.replaceChildren(...items.map(text => makeElement("p", text)));
     render(adviceCache.get(kind) ?? ["Проверяю варианты для этой сборки…"]);
     adviceDialog.showModal();
@@ -1167,7 +1168,8 @@ function renderAnalysis(calculation) {
   renderCircleComparison(standing, circle, calculation?.movement);
   const circling = Boolean(circle && fightView.value === "circle");
   const encounter = circling ? circle : standing;
-  const result = encounter ?? (calculation && battleFormulas.practiceRun(calculation.build, calculation.target, frontier ? frontierGroupSize : 1, seconds));
+  const story = calculation?.build.mode === "storySlot" && storyResult?.character === combatCharacter ? storyResult : undefined;
+  const result = story?.running ?? encounter ?? (calculation && battleFormulas.practiceRun(calculation.build, calculation.target, frontier ? frontierGroupSize : 1, seconds));
   circleSettings.hidden = !circle?.fight;
   circleAvoidInput.disabled = circleSettings.hidden;
   circleRangeInput.disabled = circleSettings.hidden;
@@ -1182,7 +1184,7 @@ function renderAnalysis(calculation) {
   championsAdvice.disabled = !match;
   adviceContext = result ? {
     character: { ...combatCharacter, magic }, calculation, seconds, circling, result,
-    alternative: circling ? standing : circle, paths, champions: match,
+    alternative: circling ? standing : circle, paths, champions: match, story,
   } : undefined;
   adviceCache.clear();
   pills.replaceChildren();
@@ -1254,7 +1256,8 @@ scenarioForm.addEventListener("submit", event => {
     const { build, movement } = getCalculation();
     const { mob, boss } = battleFormulas.storyTargets(values.chapter, values.circle);
     storyResult = {
-      character: combatCharacter, time: values.time,
+      character: combatCharacter, time: values.time, mob, count: values.count, packs: values.packs,
+      champion: storyFields.champion.checked,
       standing: battleFormulas.storyApproach(build, mob, values.time, values.count, values.packs, undefined, storyFields.champion.checked),
       running: battleFormulas.storyApproach(build, mob, values.time, values.count, values.packs, movement, storyFields.champion.checked),
       boss: battleFormulas.stationaryRun(build, boss, 120),

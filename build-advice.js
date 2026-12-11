@@ -696,6 +696,37 @@ const buildAdvice = (() => {
     return advice;
   }
 
+  async function storyAdvice(context, isCurrent) {
+    const { character, calculation: { build, movement }, story, result } = context;
+    const mode = build.mode;
+    const score = run => [Number(run.fight.hp > 0),
+      run.fight.hp > 0 ? run.fight.storyCleared : run.duration, run.fight.hp, run.fight.nightKills, -waits(run)];
+    const describe = run => (run.fight.hp > 0 ? "выжил " : "гибель на ") + sec(run.duration) +
+      ", групп зачищено " + run.fight.storyCleared + ", урон после щитов " +
+      number.format(Math.round(run.fight.received)) + ", минимум маны " +
+      number.format(Math.round(run.minimum)) + ", задержек " + waits(run) + ".";
+    const notes = ["Текущая сборка · " + describe(result)];
+    if (result.firstDelay) notes.push("Первым ждало ману «" + name(result.firstDelay.skill) + "» на " + sec(result.firstDelay.time) + ".");
+    let best = result;
+    let action;
+    let checked = 0;
+    for (const change of slotChanges(character.magic, mode)) {
+      if (++checked % 8 === 0) await new Promise(resolve => setTimeout(resolve, 0));
+      if (!isCurrent()) return [];
+      const magic = character.magic.map(spell => change.changes.has(spell)
+        ? { ...spell, [mode]: change.changes.get(spell) } : spell);
+      const candidate = battleFormulas.loadout({ ...character, magic }, mode);
+      const run = battleFormulas.storyApproach(candidate, story.mob, story.time, story.count, story.packs, movement, story.champion);
+      if (run && compareScores(score(run), score(best)) > 0) {
+        best = run;
+        action = change.action;
+      }
+    }
+    if (action) notes.push(action, "С этой заменой в модели · " + describe(best));
+    else notes.push("Среди проверенных одиночных замен и перестановок выигрыш на подходе не найден.");
+    return notes;
+  }
+
   async function spellAdvice(context, simulate, isCurrent) {
     const nightDefeat = context.calculation.target.night && context.result.outcome === "defeat";
     const options = await modeSpellAdvice(context, simulate, isCurrent, nightDefeat);
@@ -707,6 +738,11 @@ const buildAdvice = (() => {
 
   function get(kind, context, isCurrent = () => true) {
     if (!context?.result) return ["В профиле не хватает данных для оценки маны. Обнови профиль и попробуй снова."];
+    if (context.calculation.build?.mode === "storySlot") {
+      if (!context.story?.running) return ["Сначала нажми «Рассчитать сюжет». Подсказка использует выбранную главу, круг и группы."];
+      if (kind === "shortage") return storyAdvice(context, isCurrent);
+      return surplus(context);
+    }
     if (context.calculation.target.champions) {
       const match = context.champions;
       if (!match) return ["Сначала нажми «Рассчитать 5 на 5»."];

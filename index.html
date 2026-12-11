@@ -11,9 +11,9 @@
   <script defer src="./compact-select.js?v=compact-menus"></script>
   <script defer src="./spell-calculator.js?v=compact-menus"></script>
   <script defer src="./champions.js?v=clan-champions"></script>
-  <script defer src="./build-advice.js?v=mana-surplus"></script>
+  <script defer src="./build-advice.js?v=story-advice"></script>
   <script defer src="./dungeon-simulator.js?v=dungeon-cards"></script>
-  <script defer src="./app.js?v=story-raids"></script>
+  <script defer src="./app.js?v=story-advice"></script>
 </head>
 <body data-screen="home">
   <div class="splash" id="splash" aria-hidden="true" hidden>
@@ -141,6 +141,7 @@
                 </div>
                 <label><input id="story-champion" type="checkbox"> Один усиленный моб в первой группе · как на «Поле зеркал»</label>
                 <p class="analysis-note">Первая группа подходит через 3 с. Следующая появляется через 2 с после полной зачистки.</p>
+                <button class="text-button" type="button" data-advice="shortage">Подобрать для сюжета</button>
               </div>
               <div id="champions-options" hidden>
                 <details class="fold">
