@@ -7,12 +7,12 @@
   <title>SlayCalc — калькулятор SlayLands</title>
   <link rel="stylesheet" href="./styles.css?v=dungeon-simulation">
   <script defer src="./spell-data.js?v=spell-catalog"></script>
-  <script defer src="./battle-formulas.js?v=dungeon-simulation"></script>
+  <script defer src="./battle-formulas.js?v=adventure-bosses"></script>
   <script defer src="./compact-select.js?v=compact-menus"></script>
   <script defer src="./spell-calculator.js?v=compact-menus"></script>
   <script defer src="./build-advice.js?v=spell-advice"></script>
   <script defer src="./dungeon-simulator.js?v=dungeon-cards"></script>
-  <script defer src="./app.js?v=dungeon-cards"></script>
+  <script defer src="./app.js?v=adventure-bosses"></script>
 </head>
 <body data-screen="home">
   <div class="splash" id="splash" aria-hidden="true" hidden>
@@ -128,7 +128,17 @@
                   <label>Урон по герою без щита <input id="enemy-hit" type="number" min="1" max="1000000000000000" inputmode="numeric"></label>
                   <label>Интервал ударов, с <input id="enemy-interval" type="number" min="0.05" max="60" step="any" inputmode="decimal"></label>
                 </div>
-                <p class="analysis-note">Оставь поля пустыми для автоматического расчёта. На волнах берутся данные типовой цели. В других режимах при отсутствии данных противника доступна проверка маны по сборке.</p>
+                <div class="catalog-fields" id="adventure-fields" hidden>
+                  <label>Сила атаки до коэффициента <input id="enemy-raw-power" type="number" min="1" max="1000000000000000" step="any" inputmode="decimal" disabled></label>
+                  <label>Базовая защита цели <input id="enemy-base-defense" type="number" min="0" max="1000000000000000" step="any" inputmode="decimal" disabled></label>
+                  <label>Базовое сопротивление магии <input id="enemy-base-mres" type="number" min="0" max="1000000000000000" step="any" inputmode="decimal" disabled></label>
+                </div>
+                <label class="matrix-view" id="pillar-option" hidden><input id="enemy-pillars" type="checkbox" checked disabled> Сначала разбивать столбы Голема</label>
+                <p class="analysis-note" id="enemy-input-hint">Оставь поля пустыми для автоматического расчёта. На волнах берутся данные типовой цели. В других режимах при отсутствии данных противника доступна проверка маны по сборке.</p>
+              </details>
+              <details class="fold" id="adventure-mechanics" hidden>
+                <summary>Атаки и защита босса из билда</summary>
+                <ul class="spell-notes" id="adventure-attacks"></ul>
               </details>
               <details class="fold" id="circle-settings" hidden>
                 <summary>Параметры бега по кругу</summary>

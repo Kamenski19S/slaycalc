@@ -44,6 +44,29 @@ const battleFormulas = (() => {
   const smallReserveDiscount = new Set(["aura-of-haste", "aura-of-weakness", "aura-of-slowness"]);
   const titanRules = Object.freeze({ duration: 180, baseCursePercent: 2, maxCursePercent: 4 });
   const circleDefaults = Object.freeze({ avoidedPercent: 85, inRangePercent: 80 });
+  const adventures = {
+    stoneGiantSlot: {
+      defense: 1.15, mres: 1.75, melee: 1,
+      attacks: [
+        { id: "boulder", title: "Валун", first: 1.1, period: 3.2, power: 12 / 8,
+          note: "Магический снаряд, перезарядка 3,2 с." },
+        { id: "orbit", title: "Круговой залп", first: 8, period: 12, power: 12 / 8, travel: 1.1,
+          note: "Три валуна в разные стороны, перезарядка 12 с. В прогоне учитывается один снаряд, который может попасть в героя." },
+        { id: "stomp", title: "Топот", first: 4, period: 8, power: 1.3, travel: .8, stun: 1.2, near: true,
+          note: "Удар по области через 0,8 с после предупреждения, оглушает на 1,2 с." },
+      ],
+    },
+    golemSlot: {
+      defense: 1.75, mres: 1.15, melee: .75,
+      pillars: { first: 5, period: 14, amount: 3, hpShare: .06, absorption: .4 },
+      attacks: [
+        { id: "missile", title: "Магический снаряд", first: 4, period: 4, power: 1.53, travel: .48, stun: .25,
+          note: "Перезарядка 4 с. При попадании оглушает на 0,25 с." },
+        { id: "blizzard", title: "Метель", first: 8, period: 11, power: .23, ticks: 6, slow: 1.15, near: true,
+          note: "Шесть магических тиков за 6 с с замедлением, перезарядка 11 с." },
+      ],
+    },
+  };
   const selfCasts = new Set(["magic-shield", "reflection", "minor-heal"]);
   const still = Object.freeze({ hitShare: 1, attackShare: 1 });
   const bossModes = new Set(["bossSlot", "stoneGiantSlot", "golemSlot", "clanBossSlot"]);
@@ -191,7 +214,20 @@ const battleFormulas = (() => {
       const wave = selectedWave ?? (Number.isFinite(currentWave) ? Math.max(5, Math.ceil(currentWave / 5) * 5) : undefined);
       return waveTarget(wave, true);
     }
+    const adventure = adventures[mode];
+    if (adventure) return { boss: true, adventure, attackInterval: .5, dodgeRating: 0, luck: 0 };
     return { boss: bossModes.has(mode) };
+  }
+
+  function adventureTarget(target) {
+    if (!target.adventure) return target;
+    const { adventure, rawAttackPower, baseDefense, baseMres } = target;
+    return {
+      ...target,
+      attackPower: Number.isFinite(rawAttackPower) ? rawAttackPower * 1.45 * adventure.melee : undefined,
+      defense: Number.isFinite(baseDefense) ? baseDefense * adventure.defense : undefined,
+      mres: Number.isFinite(baseMres ?? baseDefense) ? (baseMres ?? baseDefense) * adventure.mres : undefined,
+    };
   }
 
   function arenaTarget(rival, attacker) {
@@ -461,18 +497,19 @@ const battleFormulas = (() => {
     return result;
   }
 
-  function incomingHit(build, target) {
+  function incomingHit(build, target, magical = false) {
     if (target.titan) {
       const rate = clamp(target.cursePercent, titanRules.baseCursePercent, titanRules.maxCursePercent) / 100;
       return build.auras.reduce((hit, aura) => hit * (1 - (aura.reduction ?? 0)), build.combat.maxHp * rate);
     }
     if (Number.isFinite(target.receivedHit)) return target.receivedHit;
     const combat = build.combat;
-    if (!Number.isFinite(target.attackPower) || !Number.isFinite(combat.defense)) return undefined;
+    const defenseKey = magical ? "mres" : "defense";
+    if (!Number.isFinite(target.attackPower) || !Number.isFinite(combat[defenseKey])) return undefined;
     const factor = key => build.auras.reduce((value, aura) => value * (1 + (aura[key] ?? 0)), 1);
     const reduction = key => build.auras.reduce((value, aura) => value * (1 - (aura[key] ?? 0)), 1);
     const power = target.attackPower * reduction(target.boss ? "enemyReductionBoss" : "enemyReduction");
-    const defense = combat.defense * factor("defense");
+    const defense = combat[defenseKey] * factor(defenseKey);
     const crushing = nonnegative(target.criticalResistance);
     const resistance = nonnegative(combat.criticalResistance) +
       build.auras.reduce((sum, aura) => sum + (aura.critResistance ?? 0), 0);
@@ -480,6 +517,32 @@ const battleFormulas = (() => {
     const critDamage = 2 + (crushing - resistance) / (crushing + resistance + 75);
     return 2 * power * (1 - .95 * defense / Math.max(1, defense + power)) *
       (1 - nonnegative(combat.absorptionRatio)) * reduction("reduction") * (1 + critChance * (critDamage - 1));
+  }
+
+  function adventureDamage(build, target, baseHit) {
+    const { adventure } = target;
+    const attackScale = target.attackScale ?? 1;
+    const input = { ...target, receivedHit: undefined };
+    let raw = target.attackPower;
+    if (!Number.isFinite(raw)) {
+      // Recover an equivalent attack power from the observed hit using the same mitigation model.
+      let low = 0, high = baseHit / Math.max(attackScale, 1e-8);
+      for (let index = 0; index < 12 && incomingHit(build, { ...input, attackPower: high }) * attackScale < baseHit; index++) high *= 2;
+      for (let index = 0; index < 32; index++) {
+        const middle = (low + high) / 2;
+        if (incomingHit(build, { ...input, attackPower: middle }) * attackScale < baseHit) low = middle;
+        else high = middle;
+      }
+      raw = high;
+    }
+    const anchor = incomingHit(build, { ...input, attackPower: raw }) * attackScale;
+    const scaleFromInput = Number.isFinite(target.receivedHit) && anchor > 0 ? baseHit / anchor : 1;
+    return adventure.attacks.map(attack => {
+      const ratio = attack.power / adventure.melee;
+      const magical = incomingHit(build, { ...input, attackPower: raw * ratio }, true);
+      return { ...attack, next: attack.first, hit: !Number.isFinite(magical) || !(anchor > 0)
+        ? baseHit * ratio : magical * attackScale * scaleFromInput };
+    });
   }
 
   function makeFight(build, target) {
@@ -496,6 +559,10 @@ const battleFormulas = (() => {
       curseUntil: 0, curseMultiplier: 1, vulnerableUntil: 0, vulnerability: 1,
       time: 0, peakHit: 0, blocked: 0, received: 0, healed: 0, damageDealt: 0,
       strikeCredit: 0, avoidedStrikes: 0, enemyHits: 0, events: [],
+      adventureAttacks: target.adventure ? adventureDamage(build, target, hit) : [],
+      impacts: [], specialHits: 0, heroDisabledUntil: 0, heroSlowedUntil: 0,
+      pillars: target.adventure?.pillars, nextPillars: target.adventure?.pillars?.first,
+      pillarHealth: 0, pillarWaves: 0, attackPillars: target.attackPillars ?? true,
     };
   }
 
@@ -621,7 +688,14 @@ const battleFormulas = (() => {
       (1 + nonnegative(build.combat.doubleStrikeChance));
   }
 
-  function damageTarget(fight, damage) {
+  function damageTarget(fight, damage, directBoss = false) {
+    if (fight.pillarHealth > 0) {
+      if (fight.attackPillars && !directBoss) {
+        fight.pillarHealth = Math.max(0, fight.pillarHealth - damage);
+        return;
+      }
+      damage *= 1 - fight.pillars.absorption;
+    }
     const applied = Math.min(fight.bossHp, damage);
     fight.bossHp -= applied;
     fight.damageDealt += applied;
@@ -717,6 +791,49 @@ const battleFormulas = (() => {
     }
   }
 
+  function updatePillars(fight, now) {
+    if (!fight.pillars || fight.pillarHealth > 0 || now < fight.nextPillars) return;
+    const { period, amount, hpShare } = fight.pillars;
+    fight.nextPillars = now + period;
+    fight.pillarHealth = fight.enemyMaxHp * amount * hpShare;
+    fight.pillarWaves++;
+  }
+
+  function adventureStrike(fight, build, target, now, mana, movement, inRange) {
+    if (now >= fight.disabledUntil) {
+      for (const attack of fight.adventureAttacks) {
+        if (now < attack.next || attack.near && !inRange) continue;
+        attack.next = now + attack.period;
+        for (let tick = 0; tick < (attack.ticks ?? 1); tick++) {
+          fight.impacts.push({ time: now + (attack.travel ?? 0) + tick, attack });
+        }
+      }
+    }
+    const pending = [];
+    for (const impact of fight.impacts) {
+      if (impact.time > now + 1e-8) {
+        pending.push(impact);
+        continue;
+      }
+      const { attack } = impact;
+      if (fight.hp <= 0 || fight.bossHp <= 0 ||
+          attack.near && !inRange) continue;
+      const hitShare = now < fight.heroSlowedUntil ? 1 - (1 - movement.hitShare) * .5 : movement.hitShare;
+      attack.credit = (attack.credit ?? 0) + hitShare;
+      if (attack.credit < 1 - 1e-8) {
+        fight.avoidedStrikes++;
+        continue;
+      }
+      attack.credit -= 1;
+      fight.specialHits++;
+      mana = resolveEnemyHit(fight, build, target, now, mana, attack.hit, attack.title);
+      if (attack.stun) fight.heroDisabledUntil = now + attack.stun;
+      if (attack.slow) fight.heroSlowedUntil = now + attack.slow;
+    }
+    fight.impacts = pending;
+    return mana;
+  }
+
   function enemyStrike(fight, build, target, now, mana, movement = still) {
     // Titan curse follows a wall-clock tick, independent of control and evasion.
     if (now + 1e-8 < fight.nextEnemy || (!target.titan && now < fight.disabledUntil)) return mana;
@@ -731,8 +848,11 @@ const battleFormulas = (() => {
       }
       fight.strikeCredit = Math.max(0, fight.strikeCredit - 1);
     }
+    return resolveEnemyHit(fight, build, target, now, mana, fight.incoming);
+  }
+
+  function resolveEnemyHit(fight, build, target, now, mana, damage, source) {
     fight.enemyHits++;
-    let damage = fight.incoming;
     if (now < fight.reflectUntil) damage *= 1 - (fight.reflection.reduction ?? 0) / 100;
     if (now < fight.breakReductionUntil) damage *= 1 - fight.breakReduction;
     const hasShield = fight.shield > 0;
@@ -751,12 +871,12 @@ const battleFormulas = (() => {
       const reflection = fight.reflection;
       const returned = Math.min(reflection.budget, Math.min(damage * reflection.reflect / 100, reflection.cap) + (reflection.extraHit ?? 0));
       reflection.budget -= returned;
-      damageTarget(fight, returned);
+      damageTarget(fight, returned, true);
     }
     const hpBefore = fight.hp;
     fight.hp = Math.max(0, hpBefore - toHealth);
     if (!fight.hp) {
-      fight.fatal = { time: now, health: hpBefore, hit: toHealth };
+      fight.fatal = { time: now, health: hpBefore, hit: toHealth, source };
       return mana;
     }
     const barrierSkill = build.skills.find(skill => skill.id === "emergency-barrier");
@@ -814,13 +934,15 @@ const battleFormulas = (() => {
       if (step) mana = Math.min(build.usableMana, mana + manaRecovery());
       // Each second starts with an engagement window. Cooldowns keep ticking outside it.
       const inRange = (step % 60) / 60 < movement.attackShare;
-      const weaponReady = inRange && now + 1e-8 >= nextWeapon;
+      const canAct = now >= (fight?.heroDisabledUntil ?? 0);
+      const weaponReady = canAct && inRange && now + 1e-8 >= nextWeapon;
       if (weaponReady) {
         const speed = fight && now < fight.berserkUntil ? fight.berserkAttackSpeed : 0;
         nextWeapon = now + Math.max(.1, build.attackDelay / (1 + speed));
       }
       if (fight) {
         fight.time = now;
+        if (target.adventure) updatePillars(fight, now);
         if (now >= fight.shieldUntil) fight.shield = 0;
         const shieldRegen = fight.shield > 0 && defensePassive ? 1 + .25 * defensePassive.ranks[2] : 1;
         applyHealing(fight, nonnegative(build.combat.healthPerSecond) * shieldRegen * (now < fight.healUntil ? 1.2 : 1) * interval);
@@ -832,7 +954,7 @@ const battleFormulas = (() => {
       }
       for (const spell of spells) {
         const id = spell.skill.id;
-        if (fight?.bossHp === 0 || now + 1e-8 < spell.nextAt ||
+        if (!canAct || fight?.bossHp === 0 || now + 1e-8 < spell.nextAt ||
           (!inRange && !selfCasts.has(id)) ||
           (!practiceTargets && id === "minor-heal" && (!fight || fight.hp >= .86 * fight.maxHp)) ||
           (id === "cleave-splash" && !weaponReady) ||
@@ -864,7 +986,10 @@ const battleFormulas = (() => {
       }
       if (fight) {
         if (fight.bossHp > 0) applyTargetEvents(fight, step, now, target);
-        if (fight.bossHp > 0) mana = enemyStrike(fight, build, target, now, mana, movement);
+        if (fight.bossHp > 0 && target.adventure) mana = adventureStrike(fight, build, target, now, mana, movement, inRange);
+        if (fight.hp > 0 && fight.bossHp > 0 && (!target.adventure || inRange)) {
+          mana = enemyStrike(fight, build, target, now, mana, movement);
+        }
       }
       minimum = Math.min(minimum, mana);
       if (step % 60 === 0) trace.push({ time: now, mana });
@@ -952,5 +1077,5 @@ const battleFormulas = (() => {
     return result;
   }
 
-  return { normalize, loadout, targetForMode, arenaTarget, calculate, dungeonSpell, dungeonWeapon, incomingHit, healAmount, overflowMultiplier, singleTargetMode, practiceRun, manaRun, stationaryRun, circlingRun, winScenarios, titanRules, circleDefaults };
+  return { normalize, loadout, targetForMode, adventureTarget, arenaTarget, calculate, dungeonSpell, dungeonWeapon, incomingHit, healAmount, overflowMultiplier, singleTargetMode, practiceRun, manaRun, stationaryRun, circlingRun, winScenarios, titanRules, circleDefaults };
 })();

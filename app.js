@@ -626,9 +626,10 @@ function getCalculation() {
   const build = battleFormulas.loadout(combatCharacter, key);
   const baseTarget = battleFormulas.targetForMode(combatCharacter, key, selectedWaves.get(key));
   const custom = selectedEncounters.get(key) ?? {};
-  const target = { ...baseTarget, ...custom };
+  const target = battleFormulas.adventureTarget({ ...baseTarget, ...custom });
   const qualifier = target.titan ? " · общая цель" : target.wave
-    ? " · волна " + number.format(target.wave) : " · до сопротивления цели";
+    ? " · волна " + number.format(target.wave) : target.adventure
+      ? (Number.isFinite(target.health) ? " · заданный сценарий" : " · проверка маны") : " · до сопротивления цели";
   const label = modes[key] + qualifier;
   const movement = selectedMovement.get(key) ?? battleFormulas.circleDefaults;
   return { build, target, label, baseTarget, custom, movement };
@@ -646,6 +647,12 @@ const enemyInputs = {
   receivedHit: document.querySelector("#enemy-hit"),
   attackInterval: document.querySelector("#enemy-interval"),
 };
+const adventureInputs = {
+  rawAttackPower: document.querySelector("#enemy-raw-power"),
+  baseDefense: document.querySelector("#enemy-base-defense"),
+  baseMres: document.querySelector("#enemy-base-mres"),
+};
+const pillarOption = document.querySelector("#enemy-pillars");
 const scenarioStatus = document.querySelector("#analysis-status");
 
 function syncScenario(calculation) {
@@ -668,6 +675,26 @@ function syncScenario(calculation) {
     input.value = Number.isFinite(inputValue) ? String(inputValue) : "";
     const typical = calculation?.baseTarget[key];
     input.placeholder = Number.isFinite(typical) ? String(typical) : "Необязательно";
+  }
+  const adventure = calculation?.target.adventure;
+  document.querySelector("#adventure-fields").hidden = !adventure;
+  document.querySelector("#adventure-mechanics").hidden = !adventure;
+  pillarOption.disabled = !adventure?.pillars;
+  pillarOption.closest("label").hidden = pillarOption.disabled;
+  pillarOption.checked = calculation?.custom.attackPillars ?? true;
+  for (const [key, input] of Object.entries(adventureInputs)) {
+    input.disabled = !adventure;
+    input.value = calculation?.custom[key] ?? "";
+  }
+  document.querySelector("#enemy-input-hint").textContent = adventure
+    ? "Для боя достаточно здоровья босса и урона его обычного удара по герою без щита. Вместо урона можно указать базовую силу атаки. Защита и сопротивление нужны для расчёта твоего урона. Пустой интервал использует 0,5 с как допущение для обычных ударов."
+    : "Оставь поля пустыми для автоматического расчёта. На волнах берутся данные типовой цели. В других режимах при отсутствии данных противника доступна проверка маны по сборке.";
+  if (adventure) {
+    const notes = adventure.attacks.map(attack => attack.title + ". " + attack.note);
+    notes.push("Коэффициенты босса: здоровье ×58,8, сила атаки ×1,45, защита ×" +
+      number.format(adventure.defense) + ", сопротивление магии ×" + number.format(adventure.mres) + ".");
+    if (adventure.pillars) notes.push("Три столба по 6 % HP босса. Пока стоит хотя бы один, Голем поглощает 40 % урона. Первый призыв — с 5 с, перезарядка — 14 с.");
+    document.querySelector("#adventure-attacks").replaceChildren(...notes.map(note => makeElement("li", note)));
   }
   scenarioStatus.textContent = "";
   scenarioStatus.classList.remove("error");
@@ -761,7 +788,8 @@ function renderFight(result, calculation, seconds, circling) {
   if (result.outcome === "defeat") {
     const buffer = Math.max(1, Math.floor(fight.fatal.hit - fight.fatal.health) + 1);
     explanation.textContent = "Для последнего удара не хватило " + number.format(buffer) +
-      " HP или эквивалентного поглощения. У противника осталось " + remaining + " HP.";
+      " HP или эквивалентного поглощения. У противника осталось " + remaining + " HP." +
+      (fight.fatal.source ? " Последняя атака — «" + fight.fatal.source + "»." : "");
   } else if (result.outcome === "timeout") {
     const dps = fight.bossHp / Math.max(1, result.duration);
     explanation.textContent = "У цели осталось " + remaining + " HP. Для победы за это время нужно ещё около " +
@@ -790,6 +818,14 @@ function renderFight(result, calculation, seconds, circling) {
       }
       alternatives.append(list);
     }
+  }
+  if (calculation.target.adventure) {
+    limit.textContent = "Модель получила попаданий спецатак: " + number.format(fight.specialHits) + "." +
+      (fight.pillars ? " Призывов столбов: " + number.format(fight.pillarWaves) + "." : "") +
+      " Ответные атаки считаются по готовности. Движение, траектории и телепорты упрощены." +
+      (Number.isFinite(calculation.target.mres) && Number.isFinite(calculation.target.defense)
+        ? "" : " Урон героя оценён без недостающих параметров защиты.");
+    return paths;
   }
   if (circling) {
     limit.textContent = "Герой ушёл от " + number.format(fight.avoidedStrikes) +
@@ -917,10 +953,11 @@ scenarioForm.addEventListener("submit", event => {
   const wave = waveInput.valueAsNumber;
   const custom = key === "titanSlot" ? {
     cursePercent: Number.isFinite(titanCurseInput.valueAsNumber) ? titanCurseInput.valueAsNumber : battleFormulas.titanRules.baseCursePercent,
-  } : Object.fromEntries(Object.entries(enemyInputs)
-    .filter(([, input]) => Number.isFinite(input.valueAsNumber))
+  } : Object.fromEntries(Object.entries({ ...enemyInputs, ...adventureInputs })
+    .filter(([, input]) => !input.disabled && Number.isFinite(input.valueAsNumber))
     .map(([field, input]) => [field, input.valueAsNumber]));
   if (!waveInput.closest("label").hidden && Number.isInteger(wave)) selectedWaves.set(key, wave);
+  if (!pillarOption.disabled) custom.attackPillars = pillarOption.checked;
   selectedEncounters.set(key, custom);
   if (!circleAvoidInput.disabled) {
     const defaults = battleFormulas.circleDefaults;
