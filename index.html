@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#171015">
   <title>SlayCalc — калькулятор SlayLands</title>
-  <link rel="stylesheet" href="./styles.css?v=dungeon-simulation">
+  <link rel="stylesheet" href="./styles.css?v=night-arena">
   <script defer src="./spell-data.js?v=spell-catalog"></script>
-  <script defer src="./battle-formulas.js?v=adventure-bosses"></script>
+  <script defer src="./battle-formulas.js?v=night-arena"></script>
   <script defer src="./compact-select.js?v=compact-menus"></script>
   <script defer src="./spell-calculator.js?v=compact-menus"></script>
-  <script defer src="./build-advice.js?v=spell-advice"></script>
+  <script defer src="./build-advice.js?v=night-arena"></script>
   <script defer src="./dungeon-simulator.js?v=dungeon-cards"></script>
-  <script defer src="./app.js?v=adventure-bosses"></script>
+  <script defer src="./app.js?v=night-arena"></script>
 </head>
 <body data-screen="home">
   <div class="splash" id="splash" aria-hidden="true" hidden>
@@ -139,6 +139,19 @@
               <details class="fold" id="adventure-mechanics" hidden>
                 <summary>Атаки и защита босса из билда</summary>
                 <ul class="spell-notes" id="adventure-attacks"></ul>
+              </details>
+              <details class="fold" id="night-settings" hidden>
+                <summary>Параметры Бесконечной ночи</summary>
+                <div class="catalog-fields">
+                  <label>Начало молний, с <input id="night-lightning-start" type="number" min="10" max="30" step="any" inputmode="decimal" disabled></label>
+                  <label>Длительность молний, с <input id="night-lightning-duration" type="number" min="7" max="30" step="any" inputmode="decimal" disabled></label>
+                  <label>Пауза между фазами, с <input id="night-lightning-pause" type="number" min="1" max="120" step="any" inputmode="decimal" disabled></label>
+                  <label>Рост HP и урона мобов, % за секунду <input id="night-growth" type="number" min="0" max="100" step="any" inputmode="decimal" disabled></label>
+                  <label>Мобов в группе <input id="night-pack-size" type="number" min="1" max="12" inputmode="numeric" disabled></label>
+                  <label>Новая группа каждые, с <input id="night-pack-interval" type="number" min="1" max="60" step="any" inputmode="decimal" disabled></label>
+                  <label>Сила мобов на старте, × <input id="night-start-scale" type="number" min="0.1" max="1000" step="any" inputmode="decimal" disabled></label>
+                </div>
+                <p class="analysis-note">Молния бьёт раз в секунду. Для старта с сохранённой отметки можно задать силу первой группы. Состав и темп групп оценочные.</p>
               </details>
               <details class="fold" id="circle-settings" hidden>
                 <summary>Параметры бега по кругу</summary>
@@ -344,7 +357,7 @@
       <section class="screen" id="simulation" aria-labelledby="arena-title" hidden>
         <header class="screen-heading">
           <h1 id="arena-title">Арена</h1>
-          <p>Загрузи профили двух игроков, чтобы сравнить их сборки PvP.</p>
+          <p>Загрузи два профиля по ID, чтобы рассчитать дуэль с их сборками PvP.</p>
         </header>
         <div class="arena">
           <form class="panel lookup fighter" data-fighter>
@@ -367,9 +380,13 @@
           </form>
         </div>
         <section class="panel spell-panel" id="arena-analysis" aria-labelledby="arena-analysis-title" hidden>
-          <h2 id="arena-analysis-title">Урон по сопернику</h2>
-          <p class="analysis-note">Одно попавшее заклинание в начале дуэли. Движение, ответные удары и динамические эффекты боя не учитываются.</p>
-          <div class="arena" id="arena-matches"></div>
+          <h2 id="arena-analysis-title">Результат дуэли</h2>
+          <div id="arena-duel" aria-live="polite"></div>
+          <p class="analysis-note">Бой идёт в радиусе удара. Модель использует средний урон и характеристики из доступных профилей. Каждые 10 с урон растёт, лечение слабеет. При лимите 120 с решает доля оставшегося HP.</p>
+          <details class="fold">
+            <summary>Урон отдельных заклинаний на старте</summary>
+            <div class="arena" id="arena-matches"></div>
+          </details>
         </section>
       </section>
     </main>

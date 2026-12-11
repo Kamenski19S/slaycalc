@@ -627,7 +627,7 @@ function getCalculation() {
   const baseTarget = battleFormulas.targetForMode(combatCharacter, key, selectedWaves.get(key));
   const custom = selectedEncounters.get(key) ?? {};
   const target = battleFormulas.adventureTarget({ ...baseTarget, ...custom });
-  const qualifier = target.titan ? " · общая цель" : target.wave
+  const qualifier = target.titan ? " · общая цель" : target.night ? " · оценка выживания" : target.wave
     ? " · волна " + number.format(target.wave) : target.adventure
       ? (Number.isFinite(target.health) ? " · заданный сценарий" : " · проверка маны") : " · до сопротивления цели";
   const label = modes[key] + qualifier;
@@ -652,16 +652,31 @@ const adventureInputs = {
   baseDefense: document.querySelector("#enemy-base-defense"),
   baseMres: document.querySelector("#enemy-base-mres"),
 };
+const nightInputs = {
+  lightningStart: document.querySelector("#night-lightning-start"),
+  lightningDuration: document.querySelector("#night-lightning-duration"),
+  lightningPause: document.querySelector("#night-lightning-pause"),
+  growthPerSecond: document.querySelector("#night-growth"),
+  nightPackSize: document.querySelector("#night-pack-size"),
+  nightPackInterval: document.querySelector("#night-pack-interval"),
+  nightStartScale: document.querySelector("#night-start-scale"),
+};
 const pillarOption = document.querySelector("#enemy-pillars");
 const scenarioStatus = document.querySelector("#analysis-status");
 
 function syncScenario(calculation) {
   const titan = !!calculation?.target.titan;
+  const night = !!calculation?.target.night;
   const hasWave = Number.isFinite(calculation?.target.wave);
   document.querySelector("#analysis-duration-field").hidden = titan;
   document.querySelector("#titan-duration").hidden = !titan;
   document.querySelector("#titan-curse-field").hidden = !titan;
-  document.querySelector("#analysis-overrides").hidden = titan;
+  document.querySelector("#analysis-overrides").hidden = titan || night;
+  document.querySelector("#night-settings").hidden = !night;
+  for (const [field, input] of Object.entries(nightInputs)) {
+    input.disabled = !night;
+    input.value = night ? calculation.target[field] : "";
+  }
   circleAvoidInput.value = String(calculation?.movement.avoidedPercent ?? battleFormulas.circleDefaults.avoidedPercent);
   circleRangeInput.value = String(calculation?.movement.inRangePercent ?? battleFormulas.circleDefaults.inRangePercent);
   titanCurseInput.disabled = !titan;
@@ -671,7 +686,7 @@ function syncScenario(calculation) {
   waveInput.value = hasWave ? String(calculation.target.wave) : "";
   for (const [key, input] of Object.entries(enemyInputs)) {
     const inputValue = calculation?.custom[key];
-    input.disabled = titan;
+    input.disabled = titan || night;
     input.value = Number.isFinite(inputValue) ? String(inputValue) : "";
     const typical = calculation?.baseTarget[key];
     input.placeholder = Number.isFinite(typical) ? String(typical) : "Необязательно";
@@ -723,7 +738,7 @@ function renderTitan(result, heading, sheet, explanation, limit) {
   }
 }
 
-const fightOutcomes = { defeat: "Поражение", victory: "Победа", timeout: "Вышло время" };
+const fightOutcomes = { survived: "Выжил", defeat: "Поражение", victory: "Победа", timeout: "Вышло время" };
 
 function renderCircleComparison(standing, circle, movement) {
   const panel = document.querySelector("#circle-comparison");
@@ -735,7 +750,9 @@ function renderCircleComparison(standing, circle, movement) {
     ["Исход", result => fightOutcomes[result.outcome]],
     ["Время", result => number.format(result.duration) + " с"],
     ["HP героя", result => compactNumber.format(Math.round(result.fight.hp))],
-    ["HP цели", result => compactNumber.format(Math.round(result.fight.bossHp))],
+    standing.fight.nextLightning === undefined
+      ? ["HP цели", result => compactNumber.format(Math.round(result.fight.bossHp))]
+      : ["Мобов побеждено", result => result.fight.nightKills],
     ["Получено ударов", result => result.fight.enemyHits],
   ];
   rows.forEach(([label, format], index) => {
@@ -745,13 +762,14 @@ function renderCircleComparison(standing, circle, movement) {
     row.append(header);
     for (const result of [standing, circle]) {
       const cell = makeElement("td", format(result));
-      if (index === 0) cell.dataset.outcome = result.outcome;
+      if (index === 0) cell.dataset.outcome = result.outcome === "survived" ? "victory" : result.outcome;
       row.append(cell);
     }
   });
   document.querySelector("#circle-assumptions").textContent =
     "В модели бега мимо проходит " + movement.avoidedPercent +
-    "% ударов, цель в радиусе " + movement.inRangePercent + "% времени. Эти оценки можно менять.";
+    "% ударов, цель в радиусе " + movement.inRangePercent + "% времени. Эти оценки можно менять." +
+    (standing.fight.nextLightning === undefined ? "" : " Молнии в обоих прогонах попадают по одному расписанию.");
 }
 
 function renderFight(result, calculation, seconds, circling) {
@@ -775,6 +793,24 @@ function renderFight(result, calculation, seconds, circling) {
     heading.textContent = "Проверка маны по сборке";
     explanation.textContent = "Заклинания применяются по готовности и порядку слотов. Ниже видно, хватает ли маны и какое заклинание первым ждёт.";
     limit.textContent = "Для оценки победы и выживаемости нужны данные противника. В загруженном профиле их нет.";
+    return;
+  }
+  if (calculation.target.night) {
+    const { fight } = result;
+    heading.textContent = (circling ? "По кругу" : "Стоя") + " · " +
+      (result.outcome === "survived" ? "выжил в модели" : "погиб в модели") + " · " + number.format(result.duration) + " с";
+    sheet.append(...metricCards({ player: "HP героя", kills: "Мобов побеждено", crowd: "Макс. мобов рядом",
+      shield: "Поглощено щитами", lightning: "Ударов молнии" }, {
+      player: Math.round(fight.hp), kills: fight.nightKills, crowd: fight.peakNightMobs,
+      shield: Math.round(fight.blocked), lightning: fight.lightningHits,
+    }));
+    const gap = fight.fatal ? Math.max(1, Math.floor(fight.fatal.hit - fight.fatal.health) + 1) : 0;
+    explanation.textContent = fight.fatal
+      ? "Последний удар — «" + fight.fatal.source + "». Не хватило " + number.format(gap) + " HP или поглощения."
+      : "Щиты поглотили " + number.format(Math.round(fight.blocked)) + " урона. Восстановлено " +
+        number.format(Math.round(fight.healed)) + " HP.";
+    limit.textContent = "В модели первая группа подходит через 3 с. Базовые HP, сила и темп атак мобов оценены по профилю героя. " +
+      "Молния бьёт раз в секунду и снимает 10 % максимального HP до защиты.";
     return;
   }
   const fight = result.fight;
@@ -892,8 +928,8 @@ function renderAnalysis(calculation) {
   circleAvoidInput.disabled = circleSettings.hidden;
   circleRangeInput.disabled = circleSettings.hidden;
   document.querySelector("#analysis-submit").textContent = calculation?.target.titan
-    ? "Оценить попытку" : calculation?.target.wave ? "Рассчитать волну" : "Пересчитать";
-  const singleFight = encounter?.fight && !calculation.target.titan;
+    ? "Оценить попытку" : calculation?.target.night ? "Рассчитать выживание" : calculation?.target.wave ? "Рассчитать волну" : "Пересчитать";
+  const singleFight = encounter?.fight && !calculation.target.titan && !calculation.target.night;
   targetLabel.textContent = (calculation?.label ?? "") + (singleFight ? " · 1 противник" : "");
   const paths = renderFight(encounter, calculation, seconds, circling) ?? [];
   adviceContext = result ? {
@@ -914,6 +950,9 @@ function renderAnalysis(calculation) {
   const { build } = calculation;
   pills.append(...metricCards({ pool: "Доступно маны", regen: "Базовая мана/с", min: "Минимум маны" },
     { pool: build.usableMana, regen: build.regen, min: result.minimum }));
+  if (calculation.target.night) {
+    pills.append(...metricCards({ spent: "Потрачено маны" }, { spent: result.spent }));
+  }
   const delay = result.firstDelay;
   shortage.textContent = delay
     ? spellTitle({ id: delay.skill }) + " ждёт ману с " + number.format(delay.time) + " с. Не хватило " +
@@ -953,7 +992,7 @@ scenarioForm.addEventListener("submit", event => {
   const wave = waveInput.valueAsNumber;
   const custom = key === "titanSlot" ? {
     cursePercent: Number.isFinite(titanCurseInput.valueAsNumber) ? titanCurseInput.valueAsNumber : battleFormulas.titanRules.baseCursePercent,
-  } : Object.fromEntries(Object.entries({ ...enemyInputs, ...adventureInputs })
+  } : Object.fromEntries(Object.entries({ ...enemyInputs, ...adventureInputs, ...nightInputs })
     .filter(([, input]) => !input.disabled && Number.isFinite(input.valueAsNumber))
     .map(([field, input]) => [field, input.valueAsNumber]));
   if (!waveInput.closest("label").hidden && Number.isInteger(wave)) selectedWaves.set(key, wave);
@@ -1135,16 +1174,87 @@ lookup.addEventListener("submit", async event => {
 
 const arenaEntries = new Map();
 
+function renderArenaDuel(panel, duel, entries) {
+  if (!duel) {
+    panel.replaceChildren(makeElement("p", "В профилях не хватает боевых характеристик для расчёта."));
+    return;
+  }
+  const time = number.format(duel.duration) + " с";
+  const winner = duel.winner === null ? "Ничья" : "Победа · " + entries[duel.winner].name;
+  const heading = makeElement("h3", winner + " · " + time);
+  const table = document.createElement("table");
+  table.className = "arena-score";
+  const header = table.createTHead().insertRow();
+  for (const label of ["Параметр", ...entries.map(entry => entry.name)]) {
+    const cell = makeElement("th", label);
+    cell.scope = "col";
+    header.append(cell);
+  }
+  const body = table.createTBody();
+  for (const [label, value] of [
+    ["HP в конце", side => compactNumber.format(side.hp) + " (" + percent.format(side.hp / side.maxHp) + ")"],
+    ["Урон по HP", side => compactNumber.format(side.damage)],
+    ["Поглощено щитом", side => compactNumber.format(side.shield)],
+    ["Восстановлено HP", side => compactNumber.format(side.healed)],
+    ["Потрачено маны", side => compactNumber.format(side.spent)],
+    ["Минимум маны", side => compactNumber.format(side.minMana)],
+    ["Первым ждало ману", side => side.firstDelay ? spellTitle({ id: side.firstDelay.skill }) + " · " +
+      number.format(side.firstDelay.time) + " с" : "Задержек не было"],
+  ]) {
+    const row = body.insertRow();
+    const labelCell = makeElement("th", label);
+    labelCell.scope = "row";
+    row.append(labelCell, ...duel.sides.map(side => makeElement("td", value(side))));
+  }
+
+  const scrubber = document.createElement("input");
+  scrubber.type = "range";
+  scrubber.min = "0";
+  scrubber.max = String(duel.sides[0].timeline.length - 1);
+  scrubber.value = scrubber.max;
+  scrubber.setAttribute("aria-label", "Время дуэли");
+  const stamp = makeElement("output", "", "duel-time");
+  const replay = makeElement("div", "", "duel-replay");
+  const bars = entries.map(({ name }) => {
+    const wrapper = makeElement("div", "", "duel-health");
+    const text = makeElement("span", "");
+    const bar = document.createElement("progress");
+    bar.max = 1;
+    bar.setAttribute("aria-label", "Доля здоровья · " + name);
+    wrapper.append(text, bar);
+    replay.append(wrapper);
+    return { text, bar };
+  });
+  const update = () => {
+    const index = Number(scrubber.value);
+    const at = number.format(duel.sides[0].timeline[index].time) + " с";
+    stamp.textContent = at;
+    scrubber.setAttribute("aria-valuetext", at);
+    for (const [side, { text, bar }] of bars.entries()) {
+      const hp = duel.sides[side].timeline[index].hp;
+      text.textContent = entries[side].name + " · " + percent.format(hp);
+      bar.value = hp;
+    }
+  };
+  scrubber.addEventListener("input", update);
+  update();
+  replay.append(scrubber, stamp);
+  panel.replaceChildren(heading, replay, table);
+}
+
 function renderArenaComparison() {
   const panel = document.querySelector("#arena-analysis");
   const results = document.querySelector("#arena-matches");
+  const duel = document.querySelector("#arena-duel");
   const entries = ["fighter-one", "fighter-two"].map(id => arenaEntries.get(id));
   panel.hidden = !entries.every(Boolean);
   if (panel.hidden) {
     results.replaceChildren();
+    duel.replaceChildren();
     return;
   }
   const builds = entries.map(({ character }) => battleFormulas.loadout(character, "pvpSlot"));
+  renderArenaDuel(duel, battleFormulas.arenaFight(builds), entries);
   results.replaceChildren(...builds.map((build, index) => {
     const side = document.createElement("div");
     side.className = "spell-results";

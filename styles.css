@@ -329,3 +329,43 @@ body:has(#profile:not([hidden])) #home .screen-heading p { display: none; }
   .dungeon-run-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .dungeon-start-field { grid-column: 1 / -1; }
 }
+
+.duel-replay {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: .25rem .55rem;
+  margin: .4rem 0;
+}
+
+.duel-health {
+  display: grid;
+  gap: .2rem;
+  overflow-wrap: anywhere;
+}
+
+.duel-health progress {
+  width: 100%;
+  height: .55rem;
+  accent-color: #9fca9b;
+}
+
+.duel-health:nth-child(2) progress {
+  accent-color: #d78a99;
+}
+
+.duel-replay input {
+  width: 100%;
+  min-width: 0;
+  accent-color: #dbb383;
+}
+
+.duel-time {
+  justify-self: end;
+}
+
+.arena-score {
+  width: 100%;
+  table-layout: fixed;
+  overflow-wrap: anywhere;
+}

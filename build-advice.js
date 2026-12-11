@@ -47,7 +47,7 @@ const buildAdvice = (() => {
         const amount = number.format(value) + (stat === "maxMp" ? "" : " в секунду");
         const action = "Подними " + unit + " в профиле до " + amount + ".";
         if (!estimate.firstDelay && won(estimate)) return action + " В повторном расчёте маны хватило на " +
-          (estimate.outcome === "survived" ? "все 3 минуты." : "победу.");
+          (estimate.outcome === "survived" ? "весь прогон." : "победу.");
         if (!estimate.firstDelay && !result.fight) return action + " В расчёте расхода заклинания перестали ждать ману.";
         if (!estimate.firstDelay && !won(result) && !removesDelay &&
             (estimate.outcome === "timeout" || estimate.duration >= result.duration)) {
@@ -109,7 +109,7 @@ const buildAdvice = (() => {
 
   function outcomeText(estimate) {
     return estimate.outcome === "survived"
-      ? "С этим изменением в модели герой выдержал 3 минуты."
+      ? "С этим изменением в модели герой продержался " + number.format(estimate.duration) + " с."
       : "Этого изменения в модели хватило для победы за " + number.format(estimate.duration) + " с.";
   }
 
@@ -145,7 +145,7 @@ const buildAdvice = (() => {
     const change = (spell, level) => "«" + name(spell.id) + "» до " + level + "-го уровня";
     if (best) return "Прокачай " + change(best.spell, best.level) + ". " + outcomeText(best.run);
     // Limit combination checks to equipped spells whose individually tested level 20 gives the best result.
-    const score = ({ estimate }) => context.calculation.target.titan
+    const score = ({ estimate }) => (context.calculation.target.titan || context.calculation.target.night)
       ? estimate.duration : (estimate.outcome === "timeout" ? 1 : 0) - estimate.fight.bossHp / estimate.fight.enemyMaxHp;
     const candidates = atMax.sort((a, b) => score(b) - score(a)).slice(0, 4);
     for (const [index, { spell }] of candidates.entries()) {
@@ -180,12 +180,15 @@ const buildAdvice = (() => {
     }
     if (won(result) && !result.firstDelay) {
       return [result.outcome === "survived"
-        ? "Герой выдержал все 3 минуты, и заклинания не ждали ману. Для этой попытки сборку можно оставить как есть."
+        ? "Герой выдержал весь прогон, и заклинания не ждали ману. Для этого сценария сборку можно оставить как есть."
         : "В этом бою хватило маны, урона и защиты. Для выбранной цели сборку можно оставить как есть."];
     }
-    if (result.outcome === "survived") advice.push("Герой выдержал все 3 минуты.");
+    if (result.outcome === "survived") advice.push("Герой выдержал весь прогон.");
     else if (result.outcome === "victory") advice.push("Ты выиграл этот бой.");
     else if (target.titan) advice.push("Проклятие остановило попытку раньше 3 минут.");
+    else if (target.night) advice.push(result.fight.fatal.source === "Молния"
+      ? "Герой погиб от молнии. Для этого сценария сравни защиту от входящего урона, щиты и лечение."
+      : "Герой погиб от удара моба. Проверь, продержится ли он дольше со щитом или контролем.");
     else if (result.outcome === "defeat") advice.push("Герой погиб от удара врага прежде, чем успел добить его.");
     else advice.push("Урон не успел добить цель за выбранное время.");
     if (!result.firstDelay) advice.push("Маны до конца прогона хватило.");
@@ -201,7 +204,7 @@ const buildAdvice = (() => {
     }
     if (won(alternative)) {
       advice.push((circling ? "Попробуй бой стоя." : "Попробуй бег по кругу.") +
-        " В модели эта тактика дала победу за " + number.format(alternative.duration) + " с.");
+        " " + outcomeText(alternative));
     }
     if (swap) advice.push(swap);
     const level = levelOption(context, simulate);
@@ -246,7 +249,8 @@ const buildAdvice = (() => {
       const estimate = simulate(magic, { ...combat, maxMp });
       if (won(estimate) && !estimate.firstDelay && estimate.duration <= result.duration &&
           estimate.fight.hp >= result.fight.hp - .01 &&
-          (!context.calculation.target.titan || estimate.fight.damageDealt >= result.fight.damageDealt - .01)) {
+          (!context.calculation.target.titan || estimate.fight.damageDealt >= result.fight.damageDealt - .01) &&
+          (!context.calculation.target.night || estimate.fight.nightKills >= result.fight.nightKills)) {
         advice.push("В модели хватило бы и " + number.format(maxMp) +
           " максимальной маны в профиле при том же восстановлении. Это запас для этой цели и выбранной тактики.");
         return advice;
