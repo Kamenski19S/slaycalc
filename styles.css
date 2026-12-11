@@ -318,3 +318,14 @@ body:has(#profile:not([hidden])) #home .screen-heading p { display: none; }
   width: 100%; padding: 0; border: 0; background: transparent; color: inherit; overflow-wrap: anywhere;
 }
 .matrix-mode:is(:hover, [aria-pressed="true"]) { color: var(--accent); }
+
+.dungeon-run-fields { grid-template-columns: minmax(0, .9fr) minmax(0, .55fr) minmax(0, 1.5fr); }
+.dungeon-run-button { margin-top: .42rem; }
+.dungeon-run-button:disabled { opacity: .58; cursor: default; }
+.dungeon-run-context { color: var(--accent); margin-top: .45rem; }
+.dungeon-result-title { margin-top: .45rem; }
+#dungeon-rank [data-selected="true"] { background: var(--surface); }
+@media (max-width: 360px) {
+  .dungeon-run-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dungeon-start-field { grid-column: 1 / -1; }
+}

@@ -1,0 +1,374 @@
+"use strict";
+
+const dungeonSimulator = (() => {
+  const quantize = value => Math.round(value * 4096) / 4096;
+  const bound = (value, min, max) => Math.min(max, Math.max(min, Number.isFinite(value) ? value : min));
+  const balance = ((200 + 50) / 51) ** 2;
+  const base = Math.floor(Math.sqrt(Math.round(balance * 4096 ** 2))) / 4096;
+  const duration = 600;
+  const bosses = [
+    { time: 360, name: "Некромант", hp: 29.4, power: 1.275, defense: 1.4 },
+    { time: 420, name: "Каменный гигант", hp: 58.8, power: 1.45, defense: 1.15, mres: 1.75 },
+    { time: 480, name: "Кристальный голем", hp: 58.8, power: 1.45, defense: 1.75, mres: 1.15 },
+  ];
+  const demon = { name: "Демон", hp: 67.6, power: .972, defense: 1.3 };
+  const recover = new Set(["minor-heal", "magic-shield", "reflection"]);
+  const levelOnly = new Set(["mana-overflow", "arcane-echo", "emergency-barrier"]);
+  const support = new Set(["freeze", "time-warp", "curse", "berserk"]);
+  const tactics = {
+    mobile: { miss: .53, contact: .72 },
+    direct: { miss: .12, contact: .96 },
+  };
+  const cardStats = [
+    ["damage", 1.35], ["magicPower", 1.35], ["maxHp", 1.35], ["maxMp", 1.25],
+    ["defense", 1.3], ["mres", 1.3], ["healthPerSecond", 1.35], ["manaPerSecond", 1.3],
+    ["attackDelayMs", 1 / 1.15, 250], ["hitRating", 1.3], ["dodgeRating", 1.3],
+    ["luck", 1.3], ["crushing", 1.3], ["criticalResistance", 1.3], ["speed", 1.08, 7],
+    ["pickupMultiplier", 1.2, 4], ["doubleStrikeChance", 1, .5, .08], ["stunChance", 1, .25, .03],
+    ["lifeStealRatio", 1, .15, .03], ["armorPenetration", 1, 50, 5],
+    ["bossDamageMultiplier", 1.2, 3], ["cooldownReduction", 1, .6, .05],
+    ["absorptionRatio", 1, .6, .03], ["rageMultiplier", 1, 2, .1],
+  ];
+
+  function multiplier(wave) {
+    return quantize(Math.max(1, (Math.max(1, Math.trunc(wave)) + 50) / 250));
+  }
+
+  function startingCombat(combat, wave, mode) {
+    const factor = multiplier(wave);
+    const physical = combat.physicalPower ?? combat.damage / (combat.rageMultiplier ?? 1);
+    const speed = combat.speed ?? 4.4 * (combat.moveSpeedMultiplier ?? 1);
+    const attackSplit = bound(physical / Math.max(1, physical + combat.magicPower), .25, .75);
+    const defenseSplit = bound(combat.defense / Math.max(1, combat.defense + combat.mres), .25, .75);
+    const maxHp = 550 * base * factor;
+    const maxMp = 180 * base * (1.75 - attackSplit);
+    const healthBonus = (combat.healthPerSecond - .001 * combat.maxHp) * .25;
+    return {
+      cp: Math.round(base * factor ** 2), maxHp, maxMp,
+      damage: 85 * base * factor * (.5 + attackSplit),
+      physicalPower: 24 * base * factor * (.5 + attackSplit),
+      magicPower: 65 * base * factor * (1.5 - attackSplit),
+      manaPriceMagicPower: maxMp * 1.1 / 6,
+      defense: 12 * base * (.5 + defenseSplit), mres: 12 * base * (1.5 - defenseSplit),
+      attackDelayMs: bound(combat.attackDelayMs, 650, 1200),
+      speed: mode === "mine" ? bound(speed, 4.4, 5.2) + Math.max(0, speed - 5.2) * .75
+        : bound(speed, 4.4, 5.2),
+      healthPerSecond: bound(.001 * maxHp + healthBonus, .004 * maxHp, .01 * maxHp),
+      manaPerSecond: maxMp * bound(.5 * combat.manaPerSecond / Math.max(1, combat.maxMp), .025, .06),
+      hitRating: 15 * base * bound(combat.hitRating / Math.max(1, combat.dodgeRating), .75, 1.25),
+      dodgeRating: 7 * base * bound(combat.dodgeRating / Math.max(1, combat.hitRating), .75, 1.25),
+      luck: 4 * base, crushing: 2 * base, criticalResistance: 2 * base,
+      armorPenetration: bound(combat.armorPenetration, 5, 15),
+      absorptionRatio: bound(combat.absorptionRatio, 0, .1),
+      lifeStealRatio: bound(combat.lifeStealRatio, .005, .025),
+      doubleStrikeChance: bound(combat.doubleStrikeChance, .02, .1),
+      stunChance: bound(combat.stunChance, .01, .05),
+      pickupMultiplier: bound(combat.pickupMultiplier, 1, 1.3),
+      cooldownReduction: bound(combat.cooldownReduction, 0, .1),
+      bossDamageMultiplier: bound(combat.bossDamageMultiplier, 1, 1.2),
+      rageMultiplier: 1,
+    };
+  }
+
+  function enemyStats(mode, depth, time, boss) {
+    const strength = mode === "tomb" ? base * (7 ** (time / duration)) : balance;
+    const ordinary = mode === "mine" && !boss ? .7 : 1;
+    const demonFactor = mode === "mine" && boss ? .7 : 1;
+    const defense = mode === "tomb" ? 4 * strength ** .7 : 4 * balance ** .9 * (boss ? 1.4 : 1);
+    const health = 200 * strength * 1.15 ** (depth - 1) * ordinary * demonFactor * (boss?.hp ?? 1);
+    return {
+      health, boss: Boolean(boss),
+      attackPower: 4.2 * strength * 1.08 ** (depth - 1) * ordinary * demonFactor * (boss?.power ?? 1) *
+        (mode === "mine" && boss ? 1.5 : 1),
+      defense: defense * (boss?.defense ?? 1), mres: defense * (boss?.mres ?? boss?.defense ?? 1),
+      hitRating: mode === "tomb" ? 8 * strength ** .4 : 8,
+      dodgeRating: mode === "tomb" ? 4 * strength ** .4 : boss ? 0 : 4,
+      luck: mode === "tomb" ? 2 * strength ** .4 : boss ? 0 : 2,
+    };
+  }
+
+  function randomFrom(seed) {
+    let state = seed >>> 0;
+    return () => {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      return state / 4294967296;
+    };
+  }
+
+  function compareCards(card, state) {
+    if (card.skill) {
+      const current = state.skills.find(skill => skill.id === card.skill);
+      const role = recover.has(card.skill) ? "defense" : support.has(card.skill) || levelOnly.has(card.skill) ||
+        card.skill.startsWith("aura-of-") ? "support" : "attack";
+      const hasDefense = state.skills.some(skill => recover.has(skill.id) || skill.id === "emergency-barrier");
+      const manaLow = state.mana < state.build.usableMana * .32;
+      if (role === "defense") return !hasDefense ? 63 : current ? 34 : 24;
+      if (card.skill === "emergency-barrier" && !hasDefense) return 58;
+      if (card.skill === "mana-overflow") return manaLow ? 34 : 46;
+      if (role === "support") return current ? 31 : 29;
+      const estimate = battleFormulas.dungeonSpell(battleFormulas.normalize({ id: card.skill, level: card.level }),
+        state.build, state.enemies.find(enemy => enemy.boss)?.target ?? state.reference, state.enemies.some(enemy => enemy.boss) ? 1 : 3);
+      if (!(estimate.cd > 0)) return 0;
+      const output = estimate.plan.reduce((sum, event) => sum + event.damage, 0) / estimate.cd;
+      const cost = estimate.mana / estimate.cd;
+      const share = output / Math.max(1, state.combat.damage);
+      return 31 + Math.min(42, 27 * share) - (manaLow ? Math.min(24, cost / state.build.regen * 18) : 0) +
+        (current ? 10 : 0);
+    }
+    const hpLow = state.hp < state.combat.maxHp * .55;
+    const manaLow = state.mana < state.build.usableMana * .32;
+    if (card.stat === "manaPerSecond") return manaLow ? 80 : 49;
+    if (card.stat === "maxMp") return manaLow ? 57 : 38;
+    if (card.stat === "maxHp" || card.stat === "healthPerSecond") return hpLow ? 82 : 50;
+    if (card.stat === "magicPower" || card.stat === "damage" || card.stat === "attackDelayMs") return 51;
+    if (card.stat === "absorptionRatio" || card.stat === "defense" || card.stat === "mres") return hpLow ? 52 : 32;
+    return 17;
+  }
+
+  function rebuild(state) {
+    const oldPool = state.build?.usableMana;
+    state.build = battleFormulas.loadout({ combat: state.combat, magic: state.skills }, "slot");
+    if (oldPool !== undefined) state.mana = bound(state.mana + state.build.usableMana - oldPool, 0, state.build.usableMana);
+    state.spellCache = new WeakMap();
+  }
+
+  function offerCard(state, config, random) {
+    const deck = cardStats.filter(([stat,, limit]) => (config.mode !== "mine" || stat !== "pickupMultiplier") &&
+      (limit === undefined || (stat === "attackDelayMs" ? state.combat[stat] > limit : state.combat[stat] < limit)))
+      .map(([stat, factor, limit, add = 0]) => ({ stat, factor, limit, add }));
+    for (const id of config.owned) {
+      const current = state.skills.find(skill => skill.id === id);
+      if (current ? current.level >= 12 : state.skills.length >= 6) continue;
+      deck.push({ skill: id, level: current ? Math.min(12, current.level + 2) : 1 });
+    }
+    const choices = [];
+    while (choices.length < 3 && deck.length) choices.push(deck.splice(Math.floor(random() * deck.length), 1)[0]);
+    const card = choices.sort((a, b) => compareCards(b, state) - compareCards(a, state))[0];
+    if (!card) return;
+    if (card.skill) {
+      const current = state.skills.find(skill => skill.id === card.skill);
+      if (current) current.level = card.level;
+      else {
+        state.skills.push({ id: card.skill, level: 1, slot: state.skills.length + 1 });
+        state.picked.add(card.skill);
+      }
+    } else {
+      const old = state.combat[card.stat];
+      const next = old * card.factor + card.add;
+      state.combat[card.stat] = card.limit === undefined ? next :
+        card.stat === "attackDelayMs" ? Math.max(card.limit, next) : Math.min(card.limit, next);
+      if (card.stat === "maxHp") state.hp += state.combat.maxHp - old;
+      if (card.stat === "damage") state.combat.physicalPower *= card.factor;
+      if (card.stat === "rageMultiplier") state.combat.damage *= state.combat.rageMultiplier / old;
+    }
+    rebuild(state);
+  }
+
+  function trial(config, start, seed) {
+    const random = randomFrom(seed);
+    const tactic = tactics[config.tactic];
+    const combat = startingCombat(config.combat, config.wave, config.mode);
+    const state = {
+      combat, hp: combat.maxHp, skills: [{ id: start, level: 1, slot: 1 }], enemies: [],
+      reference: enemyStats(config.mode, config.depth, 0), picked: new Set(),
+    };
+    rebuild(state);
+    state.mana = state.build.usableMana;
+    const initialMana = state.mana;
+    let minMana = initialMana, spent = 0, firstDelay, shield = 0, shieldUntil = 0, barrierAt = 0;
+    let reflect, reflectUntil = 0, berserkUntil = 0, echoAt = 0;
+    let nextWeapon = 0, nextPack = 0, experience = 0, upgrades = 0, revives = 2, resumeAt = 0;
+    let bossIndex = 0, bossKills = 0, progress = 0, time = 0;
+    const ready = new Map(), events = new Map(), delays = new Set(), spellSpend = new Map();
+    const timings = config.mode === "tomb" ? bosses : [{ ...demon, time: config.bossTime }];
+    const stepSeconds = .25;
+    const spawn = (stats, boss) => {
+      const hp = stats.health * (boss ? 1 : .85 + random() * .3);
+      state.enemies.push({ target: stats, hp, maxHp: hp, boss, attackAt: time + 1 + random(), blockedUntil: 0 });
+    };
+    const inflict = (enemy, damage) => {
+      if (!(enemy.hp > 0) || !(damage > 0)) return;
+      const vulnerability = time < (enemy.vulnerableUntil ?? 0) ? enemy.vulnerability : 1;
+      const actual = Math.min(enemy.hp, damage * vulnerability);
+      enemy.hp -= actual;
+      if (!enemy.hp) {
+        if (enemy.boss) bossKills++;
+        experience += .2 + (enemy.boss && config.mode === "tomb" ? 24 : random() < Math.min(.95, .72 * combat.pickupMultiplier) ? 1 : 0);
+      }
+    };
+
+    for (let step = 0; step < duration / stepSeconds; step++) {
+      time = step * stepSeconds;
+      const boss = timings[bossIndex];
+      if (boss && time >= boss.time) {
+        spawn(enemyStats(config.mode, config.depth, time, boss), boss);
+        bossIndex++;
+      }
+      if (time >= nextPack) {
+        const openSlots = Math.max(0, 12 - state.enemies.length);
+        const stats = enemyStats(config.mode, config.depth, time);
+        for (let index = 0; index < Math.min(openSlots, config.pack); index++) spawn(stats);
+        nextPack = time + config.interval * (.8 + .4 * random());
+      }
+      if (time < resumeAt) continue;
+
+      const xpCost = (config.mode === "mine" ? 18 + .3 * upgrades : 24 + .4 * upgrades);
+      if (experience >= xpCost) {
+        experience -= xpCost;
+        upgrades++;
+        offerCard(state, config, random);
+      }
+      const build = state.build;
+      state.mana = Math.min(build.usableMana, state.mana + (step ? build.regen * stepSeconds : 0));
+      state.hp = Math.min(combat.maxHp, state.hp + combat.healthPerSecond * stepSeconds);
+      if (time >= shieldUntil) shield = 0;
+      for (const event of events.get(step) ?? []) inflict(event.enemy, event.damage);
+      events.delete(step);
+      state.enemies = state.enemies.filter(enemy => enemy.hp > 0);
+      if (bossKills === timings.length) return finish(true);
+      const target = state.enemies.find(enemy => enemy.boss) ?? state.enemies[0];
+      if (!target) continue;
+      const inRange = random() < tactic.contact;
+      if (inRange && time >= nextWeapon) {
+        const amount = battleFormulas.dungeonWeapon(build, target.target) * (.8 + .4 * random());
+        inflict(target, amount);
+        state.hp = Math.min(combat.maxHp, state.hp + amount * combat.lifeStealRatio);
+        nextWeapon = time + build.attackDelay / (time < berserkUntil ? 1.1 : 1);
+      }
+      const neighbors = state.enemies.filter(enemy => enemy !== target && enemy.hp > 0).slice(0, config.pack - 1);
+      const count = neighbors.length + 1;
+      let cache = state.spellCache.get(target.target);
+      if (!cache) state.spellCache.set(target.target, cache = new Map());
+      for (const skill of build.skills) {
+        const { id } = skill;
+        if (!(target.hp > 0) || time < (ready.get(id) ?? 0) || (!recover.has(id) && !inRange)) continue;
+        if (id === "minor-heal" && state.hp >= .86 * combat.maxHp) continue;
+        if (id === "magic-shield" && shield > 0 && shieldUntil - time >= 1) continue;
+        const key = id + "/" + count;
+        let spells = cache.get(key);
+        if (!spells) {
+          spells = [battleFormulas.dungeonSpell(skill, build, target.target, 1),
+            count > 1 ? battleFormulas.dungeonSpell(skill, build, target.target, count) : null];
+          cache.set(key, spells);
+        }
+        const [spell, area] = spells;
+        if (!Number.isFinite(spell.mana) || !(spell.cd > 0)) continue;
+        if (state.mana < spell.mana) {
+          firstDelay ??= { id, time };
+          delays.add(id);
+          continue;
+        }
+        state.mana -= spell.mana;
+        spent += spell.mana;
+        spellSpend.set(id, (spellSpend.get(id) ?? 0) + spell.mana);
+        minMana = Math.min(minMana, state.mana);
+        ready.set(id, time + Math.max(spell.cd, id === "reflection" ? spell.duration : 0));
+        if (id === "minor-heal") state.hp = Math.min(combat.maxHp, state.hp + battleFormulas.healAmount(skill, state.hp, combat.maxHp));
+        if (id === "magic-shield") { shield = Math.max(shield, spell.shield); shieldUntil = time + spell.duration; }
+        if (id === "reflection") { reflect = { ...spell }; reflectUntil = time + spell.duration; }
+        if (id === "berserk") berserkUntil = time + 9;
+        if (id === "freeze") target.blockedUntil = time + (target.boss ? spell.freezeBoss : spell.freeze);
+        if (id === "curse" || id === "freeze" || id === "time-warp") {
+          target.vulnerability = 1 + (target.boss ? spell.vulnBoss : spell.vuln) / 100;
+          target.vulnerableUntil = time + (spell.vulnDuration ?? spell.duration);
+        }
+        if (id === "time-warp") target.weakenedUntil = time + spell.duration;
+        let boost = battleFormulas.overflowMultiplier(build.overflow, state.mana / build.usableMana) * (.8 + .4 * random());
+        const echo = build.skills.find(entry => entry.id === "arcane-echo");
+        if (echo && spell.plan.length && time >= echoAt && random() < (.08 + .004 * (echo.level - 1))) {
+          boost *= 1.5;
+          echoAt = time + 2;
+        }
+        const send = (enemy, hit, delay) => {
+          if (!delay) inflict(enemy, hit * boost);
+          else {
+            const tick = step + Math.max(1, Math.round(delay / stepSeconds));
+            if (!events.has(tick)) events.set(tick, []);
+            events.get(tick).push({ enemy, damage: hit * boost });
+          }
+        };
+        for (const event of spell.plan) send(target, event.damage, event.delay);
+        if (area) {
+          const splash = new Map();
+          for (const event of area.plan) splash.set(event.delay, (splash.get(event.delay) ?? 0) + event.damage);
+          for (const event of spell.plan) splash.set(event.delay, (splash.get(event.delay) ?? 0) - event.damage);
+          for (const [delay, amount] of splash) {
+            if (amount > 0) for (const enemy of neighbors) send(enemy, amount / neighbors.length, delay);
+          }
+        }
+      }
+      for (const enemy of state.enemies) {
+        if (!(enemy.hp > 0) || time < enemy.attackAt || time < enemy.blockedUntil) continue;
+        enemy.attackAt = time + (enemy.boss ? 2.8 : 2.1) * (.85 + .3 * random());
+        const avoid = tactic.miss + (config.tactic === "mobile" ? Math.min(.12, (combat.speed - 4.4) * .06) : 0);
+        if (random() < avoid) continue;
+        let hit = battleFormulas.incomingHit(build, enemy.target) * (.8 + .4 * random());
+        if (time < (enemy.weakenedUntil ?? 0)) hit *= enemy.boss ? .85 : .55;
+        if (time < berserkUntil && enemy.boss) hit *= .85;
+        if (time < reflectUntil) {
+          hit *= 1 - reflect.reduction / 100;
+          if (reflect.pool > 0) {
+            const bounced = Math.min(reflect.pool, reflect.cap, hit * reflect.reflect / 100 + (reflect.extraHit ?? 0));
+            reflect.pool -= bounced;
+            inflict(enemy, bounced);
+          }
+        }
+        const block = Math.min(shield, hit);
+        shield -= block;
+        state.hp -= hit - block;
+        const barrier = build.skills.find(entry => entry.id === "emergency-barrier");
+        if (barrier && state.hp > 0 && time >= barrierAt) {
+          const shieldSpell = battleFormulas.calculate(barrier, build, enemy.target);
+          if (state.hp < combat.maxHp * shieldSpell.threshold / 100) {
+            shield = Math.max(shield, shieldSpell.shield);
+            shieldUntil = time + 6;
+            barrierAt = time + shieldSpell.icd;
+          }
+        }
+        if (state.hp <= 0) break;
+      }
+      const livingBosses = state.enemies.filter(enemy => enemy.boss && enemy.hp > 0);
+      progress = Math.max(progress, bossKills + livingBosses.reduce((sum, enemy) => sum + 1 - enemy.hp / enemy.maxHp, 0));
+      if (bossKills === timings.length) return finish(true);
+      if (state.hp <= 0) {
+        if (revives-- <= 0) return finish(false);
+        state.hp = combat.maxHp;
+        state.mana = build.usableMana;
+        shield = 0;
+        resumeAt = time + 10;
+      }
+    }
+    return finish(false);
+
+    function finish(win) {
+      return { win, time, spent, initialMana, minMana, endingMana: state.mana, firstDelay,
+        delays, picked: state.picked, spellSpend, bossKills, progress };
+    }
+  }
+
+  function evaluate(config, start, samples) {
+    const runs = Array.from({ length: samples }, (_, index) => trial(config, start, 826003 + 179424673 * index));
+    const mean = values => values.reduce((sum, entry) => sum + entry, 0) / samples;
+    const frequency = key => {
+      const counts = new Map();
+      for (const run of runs) for (const id of run[key]) counts.set(id, (counts.get(id) ?? 0) + 1);
+      return [...counts].sort((a, b) => b[1] - a[1]);
+    };
+    const victorious = runs.filter(run => run.win);
+    const wins = victorious.length;
+    const progress = mean(runs.map(run => run.win ? (config.mode === "tomb" ? 3 : 1) : run.progress));
+    const first = runs.filter(run => run.firstDelay).sort((a, b) => a.firstDelay.time - b.firstDelay.time)[0]?.firstDelay;
+    const spending = new Map();
+    for (const run of runs) for (const [id, cost] of run.spellSpend) {
+      spending.set(id, (spending.get(id) ?? 0) + cost / samples);
+    }
+    return { start, samples, wins, progress, time: mean(runs.map(run => run.time)),
+      winTime: wins ? victorious.reduce((total, run) => total + run.time, 0) / wins : Infinity,
+      initialMana: runs[0].initialMana, spent: mean(runs.map(run => run.spent)),
+      minMana: mean(runs.map(run => run.minMana)), endingMana: mean(runs.map(run => run.endingMana)),
+      waits: runs.filter(run => run.firstDelay).length, first, delays: frequency("delays"),
+      picks: frequency("picked"), spending: [...spending].sort((a, b) => b[1] - a[1]), bosses: mean(runs.map(run => run.bossKills)) };
+  }
+
+  return { multiplier, startingCombat, enemyStats, evaluate };
+})();

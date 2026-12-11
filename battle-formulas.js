@@ -608,6 +608,19 @@ const battleFormulas = (() => {
     return plan.map(event => ({ ...event, damage: event.damage * hitShare * boss }));
   }
 
+  function dungeonSpell(skill, build, target, targets) {
+    const spell = { skill, ...calculate(skill, build, target) };
+    return { ...spell, plan: practicePlan(spell, targets, target) };
+  }
+
+  function dungeonWeapon(build, target) {
+    const skill = normalize({ id: "cleave-splash", level: 1 });
+    const dodge = nonnegative(target.dodgeRating);
+    const accuracy = 1 - .5 * dodge / Math.max(1, dodge + 1.5 * nonnegative(build.combat.hitRating));
+    return (hitValue(skill, build, target, 1) ?? 0) * accuracy *
+      (1 + nonnegative(build.combat.doubleStrikeChance));
+  }
+
   function damageTarget(fight, damage) {
     const applied = Math.min(fight.bossHp, damage);
     fight.bossHp -= applied;
@@ -939,5 +952,5 @@ const battleFormulas = (() => {
     return result;
   }
 
-  return { normalize, loadout, targetForMode, arenaTarget, calculate, singleTargetMode, practiceRun, manaRun, stationaryRun, circlingRun, winScenarios, titanRules, circleDefaults };
+  return { normalize, loadout, targetForMode, arenaTarget, calculate, dungeonSpell, dungeonWeapon, incomingHit, healAmount, overflowMultiplier, singleTargetMode, practiceRun, manaRun, stationaryRun, circlingRun, winScenarios, titanRules, circleDefaults };
 })();

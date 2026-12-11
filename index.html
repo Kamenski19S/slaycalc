@@ -5,13 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#171015">
   <title>SlayCalc — калькулятор SlayLands</title>
-  <link rel="stylesheet" href="./styles.css?v=dungeons-tab">
+  <link rel="stylesheet" href="./styles.css?v=dungeon-simulation">
   <script defer src="./spell-data.js?v=spell-catalog"></script>
-  <script defer src="./battle-formulas.js?v=single-boss"></script>
+  <script defer src="./battle-formulas.js?v=dungeon-simulation"></script>
   <script defer src="./compact-select.js?v=compact-menus"></script>
   <script defer src="./spell-calculator.js?v=compact-menus"></script>
   <script defer src="./build-advice.js?v=spell-advice"></script>
-  <script defer src="./app.js?v=dungeons-tab"></script>
+  <script defer src="./dungeon-simulator.js?v=dungeon-simulation"></script>
+  <script defer src="./app.js?v=dungeon-simulation"></script>
 </head>
 <body data-screen="home">
   <div class="splash" id="splash" aria-hidden="true" hidden>
@@ -228,7 +229,7 @@
       <section class="screen" id="dungeons" aria-labelledby="dungeons-title" hidden>
         <header class="screen-heading">
           <h1 id="dungeons-title">Шахта и гробница</h1>
-          <p>Посмотри, как рекорд максимальной волны влияет на силу персонажа в обоих подземельях.</p>
+          <p>Сравни стартовые заклинания и расход маны в одиночном забеге.</p>
         </header>
 
         <section class="panel dungeon-panel" aria-labelledby="dungeon-calculator-title">
@@ -254,6 +255,52 @@
             </div>
           </div>
           <p id="dungeon-summary" class="dungeon-summary" role="status">Введи максимальную волну, чтобы увидеть расчёт.</p>
+        </section>
+
+        <section class="panel dungeon-panel" aria-labelledby="dungeon-sim-title">
+          <h2 id="dungeon-sim-title">Симуляция забега</h2>
+          <form id="dungeon-run">
+            <div class="catalog-fields dungeon-run-fields">
+              <label>Подземелье <select id="dungeon-mode"><option value="mine">Шахта</option><option value="tomb">Гробница</option></select></label>
+              <label>Глубина <input id="dungeon-depth" type="number" min="1" max="1000" step="1" value="1" inputmode="numeric" required></label>
+              <label class="dungeon-start-field">Первое заклинание <select id="dungeon-start" disabled></select></label>
+            </div>
+            <details class="fold">
+              <summary>Условия забега</summary>
+              <div class="catalog-fields">
+                <label>Тактика <select id="dungeon-tactic"><option value="mobile">В движении</option><option value="direct">Стоя в бою</option></select></label>
+                <label>Врагов в группе <input id="dungeon-pack" type="number" min="1" max="10" step="1" value="3" inputmode="numeric" required></label>
+                <label>Группа каждые, с <input id="dungeon-interval" type="number" min="3" max="60" step="1" value="10" inputmode="numeric" required></label>
+                <label id="dungeon-boss-field">Вход к Демону, мин <input id="dungeon-boss-time" type="number" min="1" max="9" step="1" value="4" inputmode="numeric" required></label>
+              </div>
+              <p class="analysis-note">Темп встреч, попадания и вход к Демону задают сценарий. В Гробнице боссы появляются на 6-й, 7-й и 8-й минутах.</p>
+            </details>
+            <button type="submit" class="primary dungeon-run-button" id="dungeon-submit" disabled>Сравнить заклинания</button>
+            <p class="status" id="dungeon-run-status" role="status">Загрузи профиль на главной, чтобы взять список изученных заклинаний и характеристики.</p>
+          </form>
+          <div id="dungeon-run-result" hidden>
+            <p class="dungeon-run-context" id="dungeon-run-context"></p>
+            <dl class="metrics headline" id="dungeon-odds"></dl>
+            <p class="analysis-note" id="dungeon-recommendation"></p>
+            <div class="spell-results">
+              <table class="dungeon-rank">
+                <thead><tr><th scope="col">Первое заклинание</th><th scope="col">Победы</th><th scope="col">Ждали ману</th></tr></thead>
+                <tbody id="dungeon-rank"></tbody>
+              </table>
+            </div>
+            <h3 class="dungeon-result-title">Мана выбранного старта</h3>
+            <dl class="metrics headline" id="dungeon-mana"></dl>
+            <p class="analysis-note" id="dungeon-delays"></p>
+            <details class="fold">
+              <summary>Расход по заклинаниям</summary>
+              <div class="spell-results">
+                <table><thead><tr><th scope="col">Заклинание</th><th scope="col">В среднем за забег</th></tr></thead><tbody id="dungeon-spending"></tbody></table>
+              </div>
+            </details>
+            <h3 class="dungeon-result-title">Какие карты брать дальше</h3>
+            <p id="dungeon-picks" class="analysis-note"></p>
+            <p class="analysis-note">Сравнение основано на случайных прогонах при этих условиях. Оно учитывает уровни карт забега, ману, глубину и появление боссов. Модель приближённо оценивает встречи и набор опыта. Маршрут, печати, отдельные спецатаки и игра в команде в расчёт не входят.</p>
+          </div>
         </section>
 
         <section class="panel dungeon-info" aria-labelledby="dungeon-info-title">

@@ -125,6 +125,162 @@ const dungeonFactorOutput = document.querySelector("#dungeon-factor");
 const dungeonCpFactorOutput = document.querySelector("#dungeon-cp-factor");
 const dungeonSummary = document.querySelector("#dungeon-summary");
 
+const dungeonForm = document.querySelector("#dungeon-run");
+const dungeonMode = document.querySelector("#dungeon-mode");
+const dungeonStarter = document.querySelector("#dungeon-start");
+const dungeonRunStatus = document.querySelector("#dungeon-run-status");
+const dungeonRunResult = document.querySelector("#dungeon-run-result");
+const dungeonSubmit = document.querySelector("#dungeon-submit");
+const dungeonName = id => spellTitle({ id });
+let dungeonRequest = 0;
+let dungeonBusy = false;
+
+function invalidateDungeonRun() {
+  dungeonRequest++;
+  dungeonBusy = false;
+  dungeonRunResult.hidden = true;
+  dungeonSubmit.disabled = !dungeonStarter.options.length;
+  dungeonRunStatus.textContent = dungeonSubmit.disabled
+    ? "Загрузи профиль с изученными заклинаниями на главной." : "";
+}
+
+function syncDungeonStarter() {
+  const previous = dungeonStarter.value;
+  const owned = [...new Set(magic.filter(entry => entry.level > 0 && spellCalculator.find(entry.id))
+    .map(entry => spellCalculator.find(entry.id).id))];
+  owned.sort((a, b) => dungeonName(a).localeCompare(dungeonName(b), "ru"));
+  dungeonStarter.replaceChildren(...owned.map(id => new Option(dungeonName(id), id)));
+  if (owned.includes(previous)) dungeonStarter.value = previous;
+  dungeonStarter.disabled = owned.length === 0;
+  compactSelects.refresh(dungeonStarter);
+  invalidateDungeonRun();
+}
+
+function syncDungeonMode() {
+  const tomb = dungeonMode.value === "tomb";
+  document.querySelector("#dungeon-boss-field").hidden = tomb;
+  document.querySelector("#dungeon-boss-time").disabled = tomb;
+}
+
+function renderDungeonRun(config, selected, ranked) {
+  const rows = document.querySelector("#dungeon-rank");
+  const rankedList = ranked.slice(0, 5);
+  if (!rankedList.includes(selected)) rankedList.push(selected);
+  const winRate = entry => percent.format(entry.wins / entry.samples);
+  const draws = entry => entry.wins + " / " + entry.samples;
+  const winner = ranked[0];
+  const modeName = config.mode === "mine" ? "Шахта" : "Гробница";
+  document.querySelector("#dungeon-run-context").textContent =
+    modeName + " · глубина " + config.depth + " · старт «" + dungeonName(selected.start) + "»";
+  document.querySelector("#dungeon-odds").replaceChildren(...[
+    ["Побед в модели", winRate(selected), draws(selected) + " прогонов"],
+    ["Боссов побеждено", number.format(selected.bosses), "в среднем за забег"],
+    ["Время забега", number.format(Math.round(selected.time)) + " с", "в среднем"],
+  ].map(([label, value, note]) => {
+    const card = makeElement("div", "");
+    card.className = "metric";
+    card.append(makeElement("dt", label), makeElement("dd", value), makeElement("p", note));
+    return card;
+  }));
+  const sameWins = ranked.filter(entry => entry.wins === winner.wins).length > 1;
+  document.querySelector("#dungeon-recommendation").textContent = winner.wins
+    ? (sameWins ? "По числу побед есть равные варианты. Из лидеров быстрее оказался старт «" + dungeonName(winner.start) + "»."
+      : "Лучший старт среди проверенных — «" + dungeonName(winner.start) + "» (" + draws(winner) + " побед).")
+    : "Побед на этой глубине в заданном сценарии не было. Ближе всех к цели оказался старт «" +
+      dungeonName(winner.start) + "».";
+  rows.replaceChildren(...rankedList.map(entry => {
+    const row = document.createElement("tr");
+    row.dataset.selected = String(entry === selected);
+    const title = makeElement("th", dungeonName(entry.start));
+    title.scope = "row";
+    row.append(title, makeElement("td", draws(entry)), makeElement("td", entry.waits + " / " + entry.samples));
+    return row;
+  }));
+  document.querySelector("#dungeon-mana").replaceChildren(...metricCards({
+    start: "Мана на старте", spent: "Расход за забег", lowest: "Мин. остаток",
+  }, { start: selected.initialMana, spent: selected.spent, lowest: selected.minMana }));
+  const delayNote = selected.first
+    ? "Маны не хватало в " + selected.waits + " из " + selected.samples +
+      " прогонов. Чаще ждали: " + selected.delays.slice(0, 3).map(([id]) => "«" + dungeonName(id) + "»").join(", ") + "."
+    : "В проверенных прогонах заклинания не ждали ману.";
+  document.querySelector("#dungeon-delays").textContent = delayNote;
+  document.querySelector("#dungeon-spending").replaceChildren(...selected.spending.map(([id, amount]) => {
+    const row = document.createElement("tr");
+    const title = makeElement("th", dungeonName(id));
+    title.scope = "row";
+    row.append(title, makeElement("td", number.format(amount)));
+    return row;
+  }));
+  document.querySelector("#dungeon-picks").textContent = selected.picks.length
+    ? "Из выпавших карт модель чаще выбирала " +
+      selected.picks.slice(0, 4).map(([id, count]) => "«" + dungeonName(id) + "» (" + count + " из " + selected.samples + ")").join(", ") +
+      ". Новое заклинание занимает следующий свободный слот. При низкой мане модель чаще берёт восстановление, при низком здоровье — лечение и защиту."
+    : "В этих прогонах дополнительные заклинания не были выбраны. Модель берёт доступные карты усиления по ходу забега.";
+  dungeonRunResult.hidden = false;
+}
+
+dungeonMode.addEventListener("change", syncDungeonMode);
+dungeonForm.addEventListener("input", invalidateDungeonRun);
+dungeonWaveInput.addEventListener("input", invalidateDungeonRun);
+syncDungeonMode();
+
+dungeonForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  if (dungeonBusy || dungeonSubmit.disabled || !combatCharacter) return;
+  if (!dungeonWaveInput.validity.valid || !(dungeonWaveInput.valueAsNumber > 0)) {
+    dungeonRunStatus.textContent = "Укажи максимальную волну в блоке выше.";
+    return;
+  }
+  const config = {
+    mode: dungeonMode.value,
+    depth: document.querySelector("#dungeon-depth").valueAsNumber,
+    wave: dungeonWaveInput.valueAsNumber,
+    bossTime: document.querySelector("#dungeon-boss-time").valueAsNumber * 60,
+    pack: document.querySelector("#dungeon-pack").valueAsNumber,
+    interval: document.querySelector("#dungeon-interval").valueAsNumber,
+    tactic: document.querySelector("#dungeon-tactic").value,
+    combat: combatCharacter.combat,
+    owned: [...dungeonStarter.options].map(option => option.value),
+  };
+  if (!["maxHp", "maxMp", "healthPerSecond", "manaPerSecond", "magicPower", "defense", "mres"]
+    .every(key => Number.isFinite(config.combat[key])) ||
+      ![config.combat.physicalPower, config.combat.damage].some(Number.isFinite)) {
+    dungeonRunStatus.textContent = "В профиле не хватает стартовых характеристик для симуляции.";
+    return;
+  }
+  const request = ++dungeonRequest;
+  const start = dungeonStarter.value;
+  dungeonBusy = true;
+  dungeonSubmit.disabled = true;
+  dungeonRunResult.hidden = true;
+  const comparisons = [];
+  const starters = [start, ...config.owned.filter(id => id !== start)];
+  const samples = 32;
+  try {
+    for (const id of starters) {
+      dungeonRunStatus.textContent = "Сравниваю старты · " + comparisons.length + " / " + starters.length;
+      await new Promise(resolve => setTimeout(resolve, 0));
+      if (request !== dungeonRequest) return;
+      comparisons.push(dungeonSimulator.evaluate(config, id, samples));
+    }
+    const selected = comparisons[0];
+    comparisons.sort((a, b) => b.wins - a.wins || b.progress - a.progress ||
+      (a.wins ? a.winTime - b.winTime : b.time - a.time) || a.waits - b.waits);
+    renderDungeonRun(config, selected, comparisons);
+    dungeonRunStatus.textContent = "Проверено стартовых заклинаний: " + comparisons.length + ".";
+  } catch (error) {
+    if (request === dungeonRequest) {
+      console.error(error);
+      dungeonRunStatus.textContent = "Не удалось рассчитать забег. Проверь параметры и попробуй снова.";
+    }
+  } finally {
+    if (request === dungeonRequest) {
+      dungeonBusy = false;
+      dungeonSubmit.disabled = false;
+    }
+  }
+});
+
 function renderDungeonEstimate() {
   const enteredWave = dungeonWaveInput.valueAsNumber;
   if (!Number.isFinite(enteredWave) || enteredWave < 1) {
@@ -135,7 +291,7 @@ function renderDungeonEstimate() {
   }
 
   const maxWave = Math.trunc(enteredWave);
-  const factor = Math.max(1, (maxWave + 50) / 250);
+  const factor = dungeonSimulator.multiplier(maxWave);
   const cpFactor = factor ** 2;
   dungeonFactorOutput.textContent = "×" + number.format(factor);
   dungeonCpFactorOutput.textContent = "×" + number.format(cpFactor);
@@ -154,6 +310,7 @@ function syncDungeonWave(maxWave) {
     dungeonProfileStatus.textContent = "В профиле нет рекорда волн. Введи его вручную.";
   }
   renderDungeonEstimate();
+  syncDungeonStarter();
 }
 
 dungeonWaveInput.addEventListener("input", () => {
