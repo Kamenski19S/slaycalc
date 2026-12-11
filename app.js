@@ -922,9 +922,11 @@ for (const help of document.querySelectorAll("[data-advice]")) {
     render(adviceCache.get(kind) ?? ["Проверяю варианты для этой сборки…"]);
     adviceDialog.showModal();
     if (adviceCache.has(kind)) return;
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      if (!adviceDialog.open || request !== adviceRequest || context !== adviceContext) return;
-      const items = buildAdvice.get(kind, context);
+    const isCurrent = () => adviceDialog.open && request === adviceRequest && context === adviceContext;
+    requestAnimationFrame(() => requestAnimationFrame(async () => {
+      if (!isCurrent()) return;
+      const items = await buildAdvice.get(kind, context, isCurrent);
+      if (!isCurrent()) return;
       adviceCache.set(kind, items);
       render(items);
     }));

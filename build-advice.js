@@ -160,6 +160,117 @@ const buildAdvice = (() => {
     return undefined;
   }
 
+  function* nightSlotChanges(magic, mode) {
+    const slots = Array.from({ length: 10 }, (_, index) => magic.find(spell => spell[mode] === index + 1));
+    const available = magic.filter(spell => isLearned(spell) && !(spell[mode] > 0) && spell.id !== "arcane-echo");
+    for (const [index, equipped] of slots.entries()) {
+      const slot = index + 1;
+      for (const spell of available) {
+        const action = equipped
+          ? "Поставь «" + name(spell.id) + "» вместо «" + name(equipped.id) + "» в слот " + slot + "."
+          : "Поставь «" + name(spell.id) + "» в свободный слот " + slot + ".";
+        yield { action, changes: new Map([[spell, slot], ...(equipped ? [[equipped, 0]] : [])]),
+          key: spell.id, slot };
+      }
+      if (!equipped) continue;
+      for (let otherIndex = index + 1; otherIndex < slots.length; otherIndex++) {
+        const other = slots[otherIndex];
+        if (!other) continue;
+        const otherSlot = otherIndex + 1;
+        yield { action: "Поменяй местами «" + name(equipped.id) + "» (слот " + slot + ") и «" +
+          name(other.id) + "» (слот " + otherSlot + ").",
+        changes: new Map([[equipped, otherSlot], [other, slot]]), key: "порядок" };
+      }
+    }
+  }
+
+  async function nightSurvivalAdvice(context, simulate, isCurrent) {
+    const { character: { magic }, calculation: { build: { mode } }, result, alternative, circling } = context;
+    const time = run => number.format(run.duration) + " с";
+    const advice = [`Текущая сборка продержалась ${time(result)}. Последний удар в модели — «${result.fight.fatal.source}».`];
+    if (result.firstDelay) advice.push(...manaDelayNotes(result));
+    const candidates = [];
+    let checked = 0;
+    async function evaluate(spells) {
+      if (++checked % 16 === 0) await new Promise(resolve => setTimeout(resolve, 0));
+      return isCurrent() ? simulate(spells) : null;
+    }
+    const runChanges = changes => evaluate(magic.map(spell =>
+      changes.has(spell) ? { ...spell, [mode]: changes.get(spell) } : spell));
+    const compare = (a, b) => b.estimate.duration - a.estimate.duration ||
+      b.estimate.fight.hp - a.estimate.fight.hp || b.estimate.minimum - a.estimate.minimum;
+
+    for (const change of nightSlotChanges(magic, mode)) {
+      const estimate = await runChanges(change.changes);
+      if (!isCurrent()) return [];
+      if (estimate?.fight) candidates.push({ ...change, estimate });
+    }
+    candidates.sort(compare);
+    const improves = ({ estimate }) => estimate.duration > result.duration + .01;
+    const best = [];
+    const shown = new Set();
+    for (const candidate of candidates) {
+      if (!improves(candidate)) break;
+      if (shown.has(candidate.key)) continue;
+      best.push(candidate);
+      shown.add(candidate.key);
+      if (best.length === 3) break;
+    }
+
+    if (!best.length) {
+      // Check pairs of distinct, compatible replacements drawn from the strongest single trials.
+      const replacements = candidates.filter(candidate => candidate.slot);
+      const shortList = [...new Set(replacements.map(candidate => candidate.key))].slice(0, 8);
+      for (const [index, firstKey] of shortList.entries()) {
+        const first = replacements.find(candidate => candidate.key === firstKey);
+        for (const secondKey of shortList.slice(index + 1)) {
+          const second = replacements.find(candidate => candidate.key === secondKey && candidate.slot !== first.slot);
+          if (!second) continue;
+          const estimate = await runChanges(new Map([...first.changes, ...second.changes]));
+          if (!isCurrent()) return [];
+          if (!estimate?.fight) continue;
+          const pair = { estimate, action: first.action + " " + second.action };
+          if (improves(pair) && (!best.length || compare(pair, best[0]) < 0)) best[0] = pair;
+        }
+      }
+    }
+
+    if (!best.length) {
+      const upgrades = [];
+      for (const skill of magic.filter(spell => spell[mode] > 0 && isLearned(spell))) {
+        for (let level = skill.level + 1; level <= 20; level++) {
+          const estimate = await evaluate(magic.map(spell => spell === skill ? { ...spell, level } : spell));
+          if (!isCurrent()) return [];
+          if (estimate?.fight && improves({ estimate })) {
+            upgrades.push({ estimate, skill, level,
+              action: "Оставь «" + name(skill.id) + "» в слоте " + skill[mode] + " и подними до " + level + "-го уровня." });
+          }
+        }
+      }
+      upgrades.sort((a, b) => compare(a, b) || a.level - b.level);
+      if (upgrades.length) {
+        advice.push("Из проверенных изменений время выживания увеличила прокачка.");
+        const strongest = upgrades[0];
+        const earlier = upgrades.filter(option => option.skill === strongest.skill && option.level < strongest.level &&
+          option.estimate.duration >= result.duration + .5).sort((a, b) => a.level - b.level)[0];
+        if (earlier) best.push(earlier);
+        best.push(strongest);
+      }
+    }
+
+    for (const { action, estimate } of best) {
+      const duration = estimate.outcome === "survived" ? "выдержал все " : "продержался ";
+      const mana = estimate.firstDelay ? " Ману первым ждало «" + name(estimate.firstDelay.skill) + "»." : "";
+      advice.push(action + " В модели герой " + duration + time(estimate) +
+        " (+" + number.format(estimate.duration - result.duration) + " с)." + mana);
+    }
+    if (!best.length) advice.push("Проверенные замены, перестановки и уровни изученных заклинаний не продлили бой при этих настройках.");
+    if (alternative?.duration > result.duration + .01) {
+      advice.push((circling ? "Бой стоя" : "Бег по кругу") + " с текущей сборкой · " + time(alternative) + " в модели.");
+    }
+    return advice;
+  }
+
   function lack(context, simulate) {
     const { result, alternative, paths, calculation: { target }, circling } = context;
     const advice = [];
@@ -260,9 +371,12 @@ const buildAdvice = (() => {
     return advice;
   }
 
-  function get(kind, context) {
+  function get(kind, context, isCurrent = () => true) {
     if (!context?.result) return ["В профиле не хватает данных для оценки маны. Обнови профиль и попробуй снова."];
     const simulate = simulator(context);
+    if (kind === "shortage" && context.calculation.target.night && context.result.outcome === "defeat") {
+      return nightSurvivalAdvice(context, simulate, isCurrent);
+    }
     return kind === "shortage" ? lack(context, simulate) : surplus(context, simulate);
   }
 
