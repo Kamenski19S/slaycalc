@@ -596,6 +596,9 @@ function renderRotation(calculation) {
       " · Восстановилось " + compactNumber.format(restored) + " · Осталось " + compactNumber.format(estimate.mana);
   }
   rotationGroupNote.hidden = count === 1;
+  rotationGroupNote.textContent = target.night
+    ? "Здесь число целей задаёт проверку урона за минуту. Число мобов в бою задаётся в параметрах Ночи."
+    : "Группа учитывается в этой таблице. В разборе боя ниже — один противник.";
   rotationRows.replaceChildren(...build.skills.map(skill => {
     const row = document.createElement("tr");
     const title = document.createElement("th");
@@ -626,8 +629,9 @@ function getCalculation() {
   const build = battleFormulas.loadout(combatCharacter, key);
   const baseTarget = battleFormulas.targetForMode(combatCharacter, key, selectedWaves.get(key));
   const custom = selectedEncounters.get(key) ?? {};
-  const target = battleFormulas.adventureTarget({ ...baseTarget, ...custom });
-  const qualifier = target.titan ? " · общая цель" : target.night ? " · оценка выживания" : target.wave
+  const settings = { ...baseTarget, ...custom };
+  const target = baseTarget.night ? battleFormulas.nightTarget(settings) : battleFormulas.adventureTarget(settings);
+  const qualifier = target.titan ? " · общая цель" : target.night ? " · старт " + nightClock(target.nightStart) + " · волна " + number.format(target.nightWave) : target.wave
     ? " · волна " + number.format(target.wave) : target.adventure
       ? (Number.isFinite(target.health) ? " · заданный сценарий" : " · проверка маны") : " · до сопротивления цели";
   const label = modes[key] + qualifier;
@@ -652,15 +656,32 @@ const adventureInputs = {
   baseDefense: document.querySelector("#enemy-base-defense"),
   baseMres: document.querySelector("#enemy-base-mres"),
 };
+const nightStartInput = document.querySelector("#night-start");
 const nightInputs = {
-  lightningStart: document.querySelector("#night-lightning-start"),
-  lightningDuration: document.querySelector("#night-lightning-duration"),
-  lightningPause: document.querySelector("#night-lightning-pause"),
-  growthPerSecond: document.querySelector("#night-growth"),
   nightPackSize: document.querySelector("#night-pack-size"),
   nightPackInterval: document.querySelector("#night-pack-interval"),
-  nightStartScale: document.querySelector("#night-start-scale"),
 };
+
+function nightClock(seconds) {
+  const ms = Math.round(seconds * 1000);
+  const minutes = Math.floor(ms / 60_000);
+  const whole = String(Math.floor(ms / 1000) % 60).padStart(2, "0");
+  const fraction = ms % 1000;
+  return minutes + ":" + whole + (fraction ? "," + String(fraction).padStart(3, "0") : "");
+}
+
+function parseNightStart(value) {
+  const trimmed = value.trim();
+  if (!trimmed) return 0;
+  const match = /^(?:(\d{1,2}):([0-5]?\d)([.,]\d{1,3})?|(\d{1,4}(?:[.,]\d{1,3})?))$/.exec(trimmed);
+  if (!match) return NaN;
+  const seconds = match[4] ? Number(match[4].replace(",", ".")) :
+    Number(match[1]) * 60 + Number((match[2] + (match[3] ?? "")).replace(",", "."));
+  return seconds <= 2700 ? seconds : NaN;
+}
+
+nightStartInput.addEventListener("input", () => nightStartInput.setCustomValidity(""));
+
 const pillarOption = document.querySelector("#enemy-pillars");
 const scenarioStatus = document.querySelector("#analysis-status");
 
@@ -673,6 +694,10 @@ function syncScenario(calculation) {
   document.querySelector("#titan-curse-field").hidden = !titan;
   document.querySelector("#analysis-overrides").hidden = titan || night;
   document.querySelector("#night-settings").hidden = !night;
+  nightStartInput.disabled = !night;
+  nightStartInput.setCustomValidity("");
+  nightStartInput.closest("label").hidden = !night;
+  nightStartInput.value = night ? nightClock(calculation.target.nightStart) : "";
   for (const [field, input] of Object.entries(nightInputs)) {
     input.disabled = !night;
     input.value = night ? calculation.target[field] : "";
@@ -746,11 +771,13 @@ function renderCircleComparison(standing, circle, movement) {
   panel.hidden = !standing?.fight || !circle?.fight;
   results.replaceChildren();
   if (panel.hidden) return;
+  const night = !!standing.fight.nightMobs;
+  document.querySelector("#circle-title").textContent = night ? "Тактики против групп мобов" : "Тактики против одной цели";
   const rows = [
     ["Исход", result => fightOutcomes[result.outcome]],
     ["Время", result => number.format(result.duration) + " с"],
     ["HP героя", result => compactNumber.format(Math.round(result.fight.hp))],
-    standing.fight.nextLightning === undefined
+    !night
       ? ["HP цели", result => compactNumber.format(Math.round(result.fight.bossHp))]
       : ["Мобов побеждено", result => result.fight.nightKills],
     ["Получено ударов", result => result.fight.enemyHits],
@@ -769,7 +796,7 @@ function renderCircleComparison(standing, circle, movement) {
   document.querySelector("#circle-assumptions").textContent =
     "В модели бега мимо проходит " + movement.avoidedPercent +
     "% ударов, цель в радиусе " + movement.inRangePercent + "% времени. Эти оценки можно менять." +
-    (standing.fight.nextLightning === undefined ? "" : " Молнии в обоих прогонах попадают по одному расписанию.");
+    (!night ? "" : " Тьма усиливается, если долго никого не убивать.");
 }
 
 function renderFight(result, calculation, seconds, circling) {
@@ -800,17 +827,18 @@ function renderFight(result, calculation, seconds, circling) {
     heading.textContent = (circling ? "По кругу" : "Стоя") + " · " +
       (result.outcome === "survived" ? "выжил в модели" : "погиб в модели") + " · " + number.format(result.duration) + " с";
     sheet.append(...metricCards({ player: "HP героя", kills: "Мобов побеждено", crowd: "Макс. мобов рядом",
-      shield: "Поглощено щитами", lightning: "Ударов молнии" }, {
+      shield: "Поглощено щитами", darkness: "Ударов тьмы" }, {
       player: Math.round(fight.hp), kills: fight.nightKills, crowd: fight.peakNightMobs,
-      shield: Math.round(fight.blocked), lightning: fight.lightningHits,
+      shield: Math.round(fight.blocked), darkness: fight.totalDarknessHits,
     }));
     const gap = fight.fatal ? Math.max(1, Math.floor(fight.fatal.hit - fight.fatal.health) + 1) : 0;
     explanation.textContent = fight.fatal
       ? "Последний удар — «" + fight.fatal.source + "». Не хватило " + number.format(gap) + " HP или поглощения."
       : "Щиты поглотили " + number.format(Math.round(fight.blocked)) + " урона. Восстановлено " +
         number.format(Math.round(fight.healed)) + " HP.";
-    limit.textContent = "В модели первая группа подходит через 3 с. Базовые HP, сила и темп атак мобов оценены по профилю героя. " +
-      "Молния бьёт раз в секунду и снимает 10 % максимального HP до защиты.";
+    limit.textContent = "Мобы усиливаются по игровому времени. После 8 с без убийств с момента встречи " +
+      "тьма бьёт раз в секунду, начиная с 2 % максимального HP до щита. " +
+      "Расстановка, движение и атаки конкретных мобов остаются приближёнными.";
     return;
   }
   const fight = result.fight;
@@ -995,6 +1023,15 @@ scenarioForm.addEventListener("submit", event => {
   } : Object.fromEntries(Object.entries({ ...enemyInputs, ...adventureInputs, ...nightInputs })
     .filter(([, input]) => !input.disabled && Number.isFinite(input.valueAsNumber))
     .map(([field, input]) => [field, input.valueAsNumber]));
+  if (key === "nightSlot") {
+    const start = parseNightStart(nightStartInput.value);
+    if (!Number.isFinite(start)) {
+      nightStartInput.setCustomValidity("Введи время до 45:00 в формате минуты:секунды, например 23:23,920.");
+      nightStartInput.reportValidity();
+      return;
+    }
+    custom.nightStart = start;
+  }
   if (!waveInput.closest("label").hidden && Number.isInteger(wave)) selectedWaves.set(key, wave);
   if (!pillarOption.disabled) custom.attackPillars = pillarOption.checked;
   selectedEncounters.set(key, custom);

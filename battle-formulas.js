@@ -43,7 +43,10 @@ const battleFormulas = (() => {
   };
   const smallReserveDiscount = new Set(["aura-of-haste", "aura-of-weakness", "aura-of-slowness"]);
   const arenaRules = Object.freeze({ duration: 120, step: 10, damage: 1.35, healing: .7 });
-  const nightRules = Object.freeze({ lightningShare: .1, lightningStart: 20, lightningDuration: 20, lightningPause: 30, growthPerSecond: 1, nightPackSize: 4, nightPackInterval: 6, nightStartScale: 1 });
+  const nightRules = Object.freeze({
+    nightStart: 0, nightPackSize: 4, nightPackInterval: 6, firstContact: 3,
+    waveGrowth: 1.75, waveGrowthSeconds: 120, darknessGrace: 8, darknessStep: .02,
+  });
   const titanRules = Object.freeze({ duration: 180, baseCursePercent: 2, maxCursePercent: 4 });
   const circleDefaults = Object.freeze({ avoidedPercent: 85, inRangePercent: 80 });
   const adventures = {
@@ -203,17 +206,25 @@ const battleFormulas = (() => {
     };
   }
 
+  function nightWave(seconds) {
+    return clamp(Math.floor(51 * nightRules.waveGrowth ** (seconds / nightRules.waveGrowthSeconds) - 50), 1, 1_000_000);
+  }
+
+  function nightTarget(settings) {
+    const wave = nightWave(settings.nightStart);
+    // The game normalizes the pack against the weighted opening roster.
+    const reference = waveTarget(wave);
+    const openingHp = .8 * (1 + 1.65 + 1.12 + .92) / 4 + .2 * (.62 + .72) / 2;
+    const openingAttack = .8 * (1 + .65 + 1 + 1.45) / 4 + .2 * (.72 + 1.05) / 2;
+    const { wave: _, ...stats } = reference;
+    return {
+      ...settings, ...stats, night: true, nightWave: wave, attackInterval: 1,
+      health: Math.round(reference.health * openingHp), attackPower: reference.attackPower * openingAttack,
+    };
+  }
+
   function targetForMode(character, mode, selectedWave) {
-    if (mode === "nightSlot") {
-      const combat = character?.combat ?? {};
-      return {
-        night: true, health: combat.maxHp, attackPower: combat.damage / 2,
-        attackInterval: Math.max(.1, combat.attackDelayMs / 1000),
-        defense: combat.defense, mres: combat.mres, luck: nonnegative(combat.luck),
-        dodgeRating: combat.dodgeRating, criticalResistance: combat.criticalResistance,
-        ...nightRules,
-      };
-    }
+    if (mode === "nightSlot") return nightTarget(nightRules);
     if (mode === "titanSlot") {
       return {
         titan: true, boss: true, health: Infinity, attackInterval: 1, cursePercent: titanRules.baseCursePercent,
@@ -571,8 +582,8 @@ const battleFormulas = (() => {
       curseUntil: 0, curseMultiplier: 1, vulnerableUntil: 0, vulnerability: 1,
       time: 0, peakHit: 0, blocked: 0, received: 0, healed: 0, damageDealt: 0,
       strikeCredit: 0, avoidedStrikes: 0, enemyHits: 0, events: [],
-      nightKills: 0, nextLightning: target.lightningStart, lightningHits: 0,
-      nightMobs: target.night ? [] : undefined, nextNightPack: 3, peakNightMobs: 0,
+      nightKills: 0, darknessHits: 0, totalDarknessHits: 0, nextDarkness: Infinity,
+      nightMobs: target.night ? [] : undefined, nextNightPack: target.firstContact, peakNightMobs: 0,
       lightningEnds: target.lightningStart + target.lightningDuration,
       adventureAttacks: target.adventure ? adventureDamage(build, target, hit) : [],
       impacts: [], specialHits: 0, heroDisabledUntil: 0, heroSlowedUntil: 0,
@@ -790,8 +801,9 @@ const battleFormulas = (() => {
     const boost = overflowMultiplier(build.overflow, manaRatio);
     if (target.night) {
       for (const { delay, damage, targetIndex } of spell.nightPlan) {
-        if (targetIndex >= fight.nightMobs.length) continue;
-        enqueue(delay, { damage: damage * boost, spell, targetIndex });
+        const mob = fight.nightMobs[targetIndex];
+        if (!mob?.hp) continue;
+        enqueue(delay, { damage: damage * boost, spell, mob });
       }
       return;
     }
@@ -813,7 +825,7 @@ const battleFormulas = (() => {
         const baseAura = spell.auraVulnerability;
         multiplier *= Math.max(fight.curseMultiplier, baseAura) / baseAura;
       }
-      const mob = fight.nightMobs?.[event.targetIndex];
+      const mob = event.mob;
       if (fight.nightMobs && !mob?.hp) continue;
       const ratio = mob ? mob.hp / mob.maxHp : fight.bossHp / fight.enemyMaxHp;
       if (spell.skill.id === "doom") {
@@ -824,7 +836,7 @@ const battleFormulas = (() => {
       if (spell.skill.id === "magic-missile" && now < fight.disabledUntil && spell.stunnedBonus) {
         multiplier *= 1 + spell.stunnedBonus / 100;
       }
-      damageTarget(fight, event.damage * multiplier, false, event.targetIndex);
+      damageTarget(fight, event.damage * multiplier, false, mob ? fight.nightMobs.indexOf(mob) : 0);
       if (!fight.nightMobs && fight.bossHp <= 0) return;
       const stun = target.boss ? spell.stunBoss : spell.stun;
       if (stun) fight.disabledUntil = Math.max(fight.disabledUntil, now + stun);
@@ -894,16 +906,18 @@ const battleFormulas = (() => {
     return hits;
   }
 
-  function prepareNightPack(fight, target, now) {
+  function prepareNightPack(fight, build, target, now) {
     fight.nightMobs = fight.nightMobs.filter(mob => mob.hp > 0);
     if (now + 1e-8 >= fight.nextNightPack) {
-      const scale = target.nightStartScale * (1 + (now - 3) * target.growthPerSecond / 100);
-      const maxHp = target.health * scale;
+      const mob = nightTarget({ ...target, nightStart: target.nightStart + now });
+      const maxHp = mob.health;
+      const hit = incomingHit(build, mob);
       const count = Math.min(maxNightMobs - fight.nightMobs.length, target.nightPackSize);
       for (let index = 0; index < count; index++) {
-        fight.nightMobs.push({ hp: maxHp, maxHp, scale, nextHit: now + index * .15 });
+        fight.nightMobs.push({ hp: maxHp, maxHp, hit, nextHit: now + index * .15 });
       }
       fight.nextNightPack += target.nightPackInterval;
+      if (count && !Number.isFinite(fight.nextDarkness)) fight.nextDarkness = now + target.darknessGrace + 1;
       fight.peakNightMobs = Math.max(fight.peakNightMobs, fight.nightMobs.length);
     }
     const focus = fight.nightMobs[0];
@@ -918,22 +932,22 @@ const battleFormulas = (() => {
       if (!mob.hp || !fight.hp || now + 1e-8 < mob.nextHit) continue;
       mob.nextHit = now + target.attackInterval / speed;
       if (!enemyHitLands(fight, movement)) continue;
-      mana = resolveEnemyHit(fight, build, target, now, mana, fight.incoming * mob.scale, "Удар моба");
+      mana = resolveEnemyHit(fight, build, target, now, mana, mob.hit, "Удар моба");
     }
     return mana;
   }
 
-  function nightLightning(fight, build, target, now, mana) {
-    if (now + 1e-8 < fight.nextLightning) return mana;
-    fight.nextLightning++;
-    if (fight.nextLightning >= fight.lightningEnds - 1e-8) {
-      fight.nextLightning = fight.lightningEnds + target.lightningPause;
-      fight.lightningEnds = fight.nextLightning + target.lightningDuration;
+  function nightDarkness(fight, build, target, now, mana, oldKills) {
+    if (fight.nightKills > oldKills) {
+      fight.darknessHits = 0;
+      fight.nextDarkness = now + target.darknessGrace + 1;
     }
-    fight.lightningHits++;
-    const hit = build.auras.reduce((damage, aura) => damage * (1 - (aura.reduction ?? 0)),
-      fight.maxHp * target.lightningShare);
-    return resolveEnemyHit(fight, build, target, now, mana, hit, "Молния", false);
+    if (!fight.hp || now + 1e-8 < fight.nextDarkness) return mana;
+    fight.nextDarkness += 1;
+    fight.darknessHits++;
+    fight.totalDarknessHits++;
+    return resolveEnemyHit(fight, build, target, now, mana,
+      fight.maxHp * (target.darknessStep * fight.darknessHits), "Тьма", false, true);
   }
 
   function enemyHitLands(fight, movement) {
@@ -955,17 +969,15 @@ const battleFormulas = (() => {
     return resolveEnemyHit(fight, build, target, now, mana, fight.incoming);
   }
 
-  function resolveEnemyHit(fight, build, target, now, mana, damage, source, canReflect = !target.titan) {
+  function resolveEnemyHit(fight, build, target, now, mana, damage, source, canReflect = !target.titan, pure = false) {
     fight.enemyHits++;
-    if (now < fight.reflectUntil) damage *= 1 - (fight.reflection.reduction ?? 0) / 100;
-    if (now < fight.breakReductionUntil) damage *= 1 - fight.breakReduction;
+    if (!pure && now < fight.reflectUntil) damage *= 1 - (fight.reflection.reduction ?? 0) / 100;
+    if (!pure && now < fight.breakReductionUntil) damage *= 1 - fight.breakReduction;
     const hasShield = fight.shield > 0;
     const absorbed = Math.min(damage, fight.shield);
     fight.shield -= absorbed;
     fight.blocked += absorbed;
-    const toHealth = damage - absorbed;
-    fight.peakHit = Math.max(fight.peakHit, toHealth);
-    fight.received += toHealth;
+    let toHealth = damage - absorbed;
     if (hasShield && fight.shield <= 0) {
       fight.breakReductionUntil = now + .4;
       if (fight.breakHealing) applyHealing(fight, fight.breakHealing);
@@ -977,32 +989,45 @@ const battleFormulas = (() => {
       reflection.budget -= returned;
       damageTarget(fight, returned, true);
     }
+    if (target.night && toHealth >= fight.hp) {
+      const previousShield = fight.shield;
+      mana = raiseBarrier(fight, build, now, mana, true);
+      const rescued = Math.min(toHealth, Math.max(0, fight.shield - previousShield));
+      fight.shield -= rescued;
+      fight.blocked += rescued;
+      toHealth -= rescued;
+    }
+    fight.peakHit = Math.max(fight.peakHit, toHealth);
+    fight.received += toHealth;
     const hpBefore = fight.hp;
     fight.hp = Math.max(0, hpBefore - toHealth);
     if (!fight.hp) {
       fight.fatal = { time: now, health: hpBefore, hit: toHealth, source };
       return mana;
     }
-    const barrierSkill = build.skills.find(skill => skill.id === "emergency-barrier");
-    if (barrierSkill && now >= fight.barrierUntil) {
-      const barrier = utility(barrierSkill, build.combat);
-      if (fight.hp / fight.maxHp <= barrier.threshold / 100) {
-        const ranks = barrierSkill.ranks;
-        const manaCost = build.usableMana * .15;
-        let strength = barrier.shield;
-        if (ranks[1] && fight.hp / fight.maxHp < .2) strength *= 1.25;
-        if (barrierSkill.evolution === 2 && mana >= manaCost) {
-          mana -= manaCost;
-          strength *= 1.4;
-        }
-        fight.shield = Math.max(fight.shield, strength);
-        fight.shieldUntil = now + 6;
-        fight.barrierUntil = now + barrier.icd;
-        fight.breakHealing = ranks[3] ? fight.maxHp * .03 : 0;
-        fight.breakReduction = 0;
-        fight.breakBlast = 0;
-      }
+    return raiseBarrier(fight, build, now, mana);
+  }
+
+  function raiseBarrier(fight, build, now, mana, lethal = false) {
+    const skill = build.skills.find(entry => entry.id === "emergency-barrier");
+    if (!skill || now < fight.barrierUntil) return mana;
+
+    const barrier = utility(skill, build.combat);
+    if (!lethal && fight.hp / fight.maxHp > barrier.threshold / 100) return mana;
+    const ranks = skill.ranks;
+    const manaCost = build.usableMana * .15;
+    let strength = barrier.shield;
+    if (ranks[1] && fight.hp / fight.maxHp < .2) strength *= 1.25;
+    if (skill.evolution === 2 && mana >= manaCost) {
+      mana -= manaCost;
+      strength *= 1.4;
     }
+    fight.shield = Math.max(fight.shield, strength);
+    fight.shieldUntil = now + 6;
+    fight.barrierUntil = now + barrier.icd;
+    fight.breakHealing = ranks[3] ? fight.maxHp * .03 : 0;
+    fight.breakReduction = 0;
+    fight.breakBlast = 0;
     return mana;
   }
 
@@ -1046,7 +1071,8 @@ const battleFormulas = (() => {
       // Each second starts with an engagement window. Cooldowns keep ticking outside it.
       const inRange = (step % 60) / 60 < movement.attackShare;
       const canAct = now >= (fight?.heroDisabledUntil ?? 0);
-      if (target.night && fight) prepareNightPack(fight, target, now);
+      if (target.night && fight) prepareNightPack(fight, build, target, now);
+      const oldKills = fight?.nightKills;
       const hasTarget = !target.night || !fight || fight.nightMobs.some(mob => mob.hp > 0);
       const weaponReady = canAct && hasTarget && inRange && now + 1e-8 >= nextWeapon;
       if (weaponReady) {
@@ -1116,7 +1142,7 @@ const battleFormulas = (() => {
         }
         if (target.night) {
           if (fight.hp > 0) mana = nightMobStrikes(fight, build, target, now, mana, movement);
-          if (fight.hp > 0) mana = nightLightning(fight, build, target, now, mana);
+          mana = nightDarkness(fight, build, target, now, mana, oldKills);
           spent += beforeHits - mana;
         }
       }
@@ -1277,5 +1303,5 @@ const battleFormulas = (() => {
     return result;
   }
 
-  return { normalize, loadout, targetForMode, adventureTarget, arenaTarget, arenaFight, calculate, dungeonSpell, dungeonWeapon, incomingHit, healAmount, overflowMultiplier, singleTargetMode, practiceRun, manaRun, stationaryRun, circlingRun, winScenarios, titanRules, nightRules, circleDefaults };
+  return { normalize, loadout, targetForMode, adventureTarget, arenaTarget, arenaFight, calculate, dungeonSpell, dungeonWeapon, incomingHit, healAmount, overflowMultiplier, singleTargetMode, practiceRun, manaRun, stationaryRun, circlingRun, winScenarios, titanRules, nightRules, nightTarget, circleDefaults };
 })();

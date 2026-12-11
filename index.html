@@ -7,12 +7,12 @@
   <title>SlayCalc — калькулятор SlayLands</title>
   <link rel="stylesheet" href="./styles.css?v=night-arena">
   <script defer src="./spell-data.js?v=spell-catalog"></script>
-  <script defer src="./battle-formulas.js?v=night-arena"></script>
+  <script defer src="./battle-formulas.js?v=night-checkpoint"></script>
   <script defer src="./compact-select.js?v=compact-menus"></script>
   <script defer src="./spell-calculator.js?v=compact-menus"></script>
   <script defer src="./build-advice.js?v=night-arena"></script>
   <script defer src="./dungeon-simulator.js?v=dungeon-cards"></script>
-  <script defer src="./app.js?v=night-arena"></script>
+  <script defer src="./app.js?v=night-checkpoint"></script>
 </head>
 <body data-screen="home">
   <div class="splash" id="splash" aria-hidden="true" hidden>
@@ -118,6 +118,7 @@
               <div class="analysis-target-row">
                 <p id="analysis-target"></p>
                 <label class="mode-label" id="analysis-wave-field">Волна <input id="analysis-wave" type="number" min="1" max="1000000" inputmode="numeric"></label>
+                <label class="mode-label" id="night-start-field" hidden>Старт с отметки <input id="night-start" type="text" placeholder="0:00" maxlength="10" autocomplete="off" disabled></label>
                 <label class="mode-label" id="titan-curse-field" hidden>Проклятие, % HP/с <input id="titan-curse" type="number" min="2" max="4" step="any" inputmode="decimal" disabled></label>
                 <button class="primary analysis-submit" id="analysis-submit" type="submit">Рассчитать волну</button>
               </div>
@@ -143,15 +144,10 @@
               <details class="fold" id="night-settings" hidden>
                 <summary>Параметры Бесконечной ночи</summary>
                 <div class="catalog-fields">
-                  <label>Начало молний, с <input id="night-lightning-start" type="number" min="10" max="30" step="any" inputmode="decimal" disabled></label>
-                  <label>Длительность молний, с <input id="night-lightning-duration" type="number" min="7" max="30" step="any" inputmode="decimal" disabled></label>
-                  <label>Пауза между фазами, с <input id="night-lightning-pause" type="number" min="1" max="120" step="any" inputmode="decimal" disabled></label>
-                  <label>Рост HP и урона мобов, % за секунду <input id="night-growth" type="number" min="0" max="100" step="any" inputmode="decimal" disabled></label>
                   <label>Мобов в группе <input id="night-pack-size" type="number" min="1" max="12" inputmode="numeric" disabled></label>
                   <label>Новая группа каждые, с <input id="night-pack-interval" type="number" min="1" max="60" step="any" inputmode="decimal" disabled></label>
-                  <label>Сила мобов на старте, × <input id="night-start-scale" type="number" min="0.1" max="1000" step="any" inputmode="decimal" disabled></label>
                 </div>
-                <p class="analysis-note">Молния бьёт раз в секунду. Для старта с сохранённой отметки можно задать силу первой группы. Состав и темп групп оценочные.</p>
+                <p class="analysis-note">Укажи игровое время с кнопки «Начать с», например 23:23,920. Пустое поле запускает расчёт с начала. Состав и темп групп оценочные.</p>
               </details>
               <details class="fold" id="circle-settings" hidden>
                 <summary>Параметры бега по кругу</summary>
@@ -164,7 +160,7 @@
               <p class="status" id="analysis-status" role="status"></p>
             </form>
             <div class="fight-summary" id="circle-comparison" hidden>
-              <h3>Тактики против одной цели</h3>
+              <h3 id="circle-title">Сравнение тактик</h3>
               <div class="spell-results">
                 <table id="circle-table">
                   <thead><tr><th scope="col">Параметр</th><th scope="col">Стоя</th><th scope="col">По кругу</th></tr></thead>
