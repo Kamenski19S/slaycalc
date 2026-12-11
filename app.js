@@ -119,6 +119,52 @@ function makeElement(tag, text) {
   return element;
 }
 
+const dungeonWaveInput = document.querySelector("#dungeon-wave");
+const dungeonProfileStatus = document.querySelector("#dungeon-profile-status");
+const dungeonFactorOutput = document.querySelector("#dungeon-factor");
+const dungeonCpFactorOutput = document.querySelector("#dungeon-cp-factor");
+const dungeonSummary = document.querySelector("#dungeon-summary");
+
+function renderDungeonEstimate() {
+  const enteredWave = dungeonWaveInput.valueAsNumber;
+  if (!Number.isFinite(enteredWave) || enteredWave < 1) {
+    dungeonFactorOutput.textContent = "—";
+    dungeonCpFactorOutput.textContent = "—";
+    dungeonSummary.textContent = "Введи максимальную волну, чтобы увидеть расчёт.";
+    return;
+  }
+
+  const maxWave = Math.trunc(enteredWave);
+  const factor = Math.max(1, (maxWave + 50) / 250);
+  const cpFactor = factor ** 2;
+  dungeonFactorOutput.textContent = "×" + number.format(factor);
+  dungeonCpFactorOutput.textContent = "×" + number.format(cpFactor);
+  dungeonSummary.textContent = maxWave < 200
+    ? "До 200-й волны действует базовый множитель ×1."
+    : "При рекорде " + number.format(maxWave) + " волн множитель характеристик — ×" +
+      number.format(factor) + ", а боевой мощи — ×" + number.format(cpFactor) + ".";
+}
+
+function syncDungeonWave(maxWave) {
+  if (Number.isFinite(maxWave) && maxWave >= 1) {
+    dungeonWaveInput.value = String(Math.trunc(maxWave));
+    dungeonProfileStatus.textContent = "Рекорд взят из загруженного профиля. Его можно изменить вручную.";
+  } else {
+    dungeonWaveInput.value = "";
+    dungeonProfileStatus.textContent = "В профиле нет рекорда волн. Введи его вручную.";
+  }
+  renderDungeonEstimate();
+}
+
+dungeonWaveInput.addEventListener("input", () => {
+  dungeonProfileStatus.textContent = combatCharacter
+    ? "Ручной расчёт. Чтобы вернуть рекорд профиля, загрузи профиль ещё раз."
+    : "Ручной расчёт без загруженного профиля.";
+  renderDungeonEstimate();
+});
+renderDungeonEstimate();
+
+
 const screenButtons = [...document.querySelectorAll(".bottom-nav [data-go]")];
 
 function openScreen(name) {
@@ -783,6 +829,7 @@ function renderProfile(exported, playerId) {
   matrixScroll.scrollLeft = 0;
   renderSpells();
   profile.hidden = false;
+  syncDungeonWave(character.maxWave);
 }
 
 function showStatus(message, isError = false) {
@@ -997,6 +1044,7 @@ document.querySelector("#clear-profile").addEventListener("click", () => {
   magic = [];
   combat = {};
   combatCharacter = undefined;
+  syncDungeonWave(undefined);
   selectedWaves.clear();
   selectedEncounters.clear();
   selectedMovement.clear();
