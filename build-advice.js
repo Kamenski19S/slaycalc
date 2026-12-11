@@ -160,7 +160,7 @@ const buildAdvice = (() => {
     return undefined;
   }
 
-  function* nightSlotChanges(magic, mode) {
+  function* slotChanges(magic, mode) {
     const slots = Array.from({ length: 10 }, (_, index) => magic.find(spell => spell[mode] === index + 1));
     const available = magic.filter(spell => isLearned(spell) && !(spell[mode] > 0) && spell.id !== "arcane-echo");
     for (const [index, equipped] of slots.entries()) {
@@ -184,6 +184,146 @@ const buildAdvice = (() => {
     }
   }
 
+  function* catalogueChanges(magic, mode, refine) {
+    const known = new Set(magic.filter(isLearned).map(spell => spellCalculator.find(spell.id).id));
+    const slots = Array.from({ length: 10 }, (_, index) => magic.find(spell => spell[mode] === index + 1));
+    for (const { id } of spellCatalog) {
+      if (known.has(id) || id === "arcane-echo" || (refine && id !== refine.id)) continue;
+      const levels = refine ? Array.from({ length: refine.level - 1 }, (_, index) => index + 1) : [1, 10, 20];
+      for (const level of levels) {
+        for (const [index, equipped] of slots.entries()) {
+          const slot = index + 1;
+          if (refine && slot !== refine.slot) continue;
+          const action = "Если изучишь «" + name(id) + "», на " + level + "-м уровне проверь это заклинание в слоте " +
+            slot + (equipped ? " вместо «" + name(equipped.id) + "»." : ".");
+          const spells = magic.filter(spell => spellCalculator.find(spell.id)?.id !== id)
+            .map(spell => spell === equipped ? { ...spell, [mode]: 0 } : spell);
+          spells.push({ id, level, [mode]: slot });
+          yield { action, spells, level, id, slot };
+        }
+      }
+    }
+  }
+
+  function* currentChanges(magic, mode) {
+    for (const change of slotChanges(magic, mode)) {
+      yield { ...change, spells: magic.map(spell =>
+        change.changes.has(spell) ? { ...spell, [mode]: change.changes.get(spell) } : spell) };
+    }
+    for (const spell of magic.filter(entry => entry[mode] > 0 && isLearned(entry) && entry.level < 20 && entry.id !== "arcane-echo")) {
+      for (const level of new Set([Math.min(spell.level + 2, 20), 20])) {
+        yield { level, action: "Оставь «" + name(spell.id) + "» в слоте " + spell[mode] +
+          " и подними до " + level + "-го уровня.",
+        spells: magic.map(entry => entry === spell ? { ...spell, level } : entry) };
+      }
+    }
+  }
+
+  const compareScores = (a, b) => {
+    for (const [index, value] of a.entries()) {
+      if (Math.abs(value - b[index]) > .00001) return value - b[index];
+    }
+    return 0;
+  };
+
+  async function findImprovement(changes, simulate, baseline, score, isCurrent) {
+    let best;
+    let checked = 0;
+    for (const change of changes) {
+      if (++checked % 8 === 0) await new Promise(resolve => setTimeout(resolve, 0));
+      if (!isCurrent()) return null;
+      const run = simulate(change.spells);
+      if (!run) continue;
+      const value = score(run);
+      if (compareScores(value, baseline) <= 0) continue;
+      const comparison = best ? compareScores(value, best.score) : 1;
+      if (comparison > 0 || (comparison === 0 && (change.level ?? 0) < (best.level ?? 0))) {
+        best = { action: change.action, level: change.level, id: change.id, slot: change.slot, run, score: value };
+      }
+    }
+    return best;
+  }
+
+  const waits = run => run.spells.reduce((sum, spell) => sum + spell.delays, 0);
+  const practiceDamage = run => run.spells.reduce((sum, spell) => sum + (spell.practiceDamage ?? 0), 0);
+  const sec = value => number.format(value) + " с";
+  const signed = value => (value > 0 ? "+" : value < 0 ? "−" : "") + number.format(Math.abs(value));
+
+  function fieldScore(run, target) {
+    if (!run.fight) return [-waits(run), practiceDamage(run)];
+    if (target.night) return [run.duration];
+    if (target.titan) return [run.duration, run.fight.damageDealt];
+    const hpRemoved = 1 - run.fight.bossHp / run.fight.enemyMaxHp;
+    if (run.outcome === "victory") return [2, -run.duration];
+    if (run.outcome === "timeout") return [1, hpRemoved];
+    return [0, run.duration, hpRemoved];
+  }
+
+  function fieldOutcome(run, original, target) {
+    if (!run.fight) {
+      const damage = practiceDamage(run) - practiceDamage(original);
+      return "В проверке сборки число задержек " + waits(original) + " → " + waits(run) +
+        ". Урон магии " + signed(damage) + ".";
+    }
+    if (target.titan || target.night) {
+      const time = run.duration - original.duration;
+      return "В модели " + sec(run.duration) + " выживания (" + signed(time) + " с)." +
+        (target.titan ? " Урон Титану " + signed(run.fight.damageDealt - original.fight.damageDealt) + "." : "");
+    }
+    if (run.outcome === "victory") return "Победа в модели за " + sec(run.duration) +
+      (original.outcome === "victory" ? " (" + signed(run.duration - original.duration) + " с)." : ".");
+    const health = new Intl.NumberFormat("ru", { style: "percent", maximumFractionDigits: 2 });
+    return "В модели герой продержался " + sec(run.duration) + " (" + signed(run.duration - original.duration) +
+      " с). У цели осталось " + health.format(run.fight.bossHp / run.fight.enemyMaxHp) + " HP.";
+  }
+
+  async function catalogueImprovement(magic, mode, simulate, baseline, score, isCurrent) {
+    const preview = await findImprovement(catalogueChanges(magic, mode), simulate, baseline, score, isCurrent);
+    if (!preview || preview.level === 1 || !isCurrent()) return preview;
+    const lower = await findImprovement(catalogueChanges(magic, mode, preview), simulate, baseline, score, isCurrent);
+    return lower && compareScores(lower.score, preview.score) >= 0 ? lower : preview;
+  }
+
+  async function modeSpellAdvice(context, simulate, isCurrent, catalogueOnly = false) {
+    const { character: { magic }, calculation: { build: { mode }, target }, result } = context;
+    const baseline = fieldScore(result, target);
+    const score = run => !result.fight && practiceDamage(run) < baseline[1] - .01
+      ? baseline : fieldScore(run, target);
+    const current = catalogueOnly ? null : await findImprovement(currentChanges(magic, mode), simulate, baseline, score, isCurrent);
+    const preview = await catalogueImprovement(magic, mode, simulate, baseline, score, isCurrent);
+    return [current, preview].filter(Boolean).map(option => option.action + " " + fieldOutcome(option.run, result, target));
+  }
+
+  async function arenaAdvice(entries, original, index, isCurrent) {
+    const { character } = entries[index];
+    const mode = "pvpSlot";
+    const builds = entries.map(({ character }) => battleFormulas.loadout(character, mode));
+    const simulate = magic => battleFormulas.arenaFight(builds.map((build, position) =>
+      position === index ? battleFormulas.loadout({ ...character, magic }, mode) : build));
+    function score(run) {
+      const player = run.sides[index], rival = run.sides[1 - index];
+      const outcome = run.winner === index ? 2 : run.winner === null ? 1 : 0;
+      const hpLead = player.hp / player.maxHp - rival.hp / rival.maxHp;
+      return outcome === 2 ? [outcome, hpLead, -run.duration] :
+        [outcome, run.duration, hpLead];
+    }
+    const base = score(original);
+    if (base[0] === 2 && base[1] >= 1 && original.duration === 0) {
+      return ["С текущей сборкой герой в модели выиграл сразу и сохранил всё здоровье."];
+    }
+    const current = await findImprovement(currentChanges(character.magic, mode), simulate, base, score, isCurrent);
+    const preview = await catalogueImprovement(character.magic, mode, simulate, base, score, isCurrent);
+    const describe = ({ action, run }) => {
+      const side = run.sides[index], opponent = run.sides[1 - index];
+      const result = run.winner === index ? "Победа" : run.winner === null ? "Ничья" : "Поражение";
+      return action + " " + result + " в модели за " + sec(run.duration) +
+        " (было " + sec(original.duration) + "). У героя осталось " + number.format(Math.round(side.hp)) +
+        " HP, у соперника — " + number.format(Math.round(opponent.hp)) + " HP.";
+    };
+    return current || preview ? [current, preview].filter(Boolean).map(describe) :
+      ["Проверенные варианты не улучшили исход дуэли при этих условиях."];
+  }
+
   async function nightSurvivalAdvice(context, simulate, isCurrent) {
     const { character: { magic }, calculation: { build: { mode } }, result, alternative, circling } = context;
     const time = run => number.format(run.duration) + " с";
@@ -200,7 +340,7 @@ const buildAdvice = (() => {
     const compare = (a, b) => b.estimate.duration - a.estimate.duration ||
       b.estimate.fight.hp - a.estimate.fight.hp || b.estimate.minimum - a.estimate.minimum;
 
-    for (const change of nightSlotChanges(magic, mode)) {
+    for (const change of slotChanges(magic, mode)) {
       const estimate = await runChanges(change.changes);
       if (!isCurrent()) return [];
       if (estimate?.fight) candidates.push({ ...change, estimate });
@@ -271,7 +411,7 @@ const buildAdvice = (() => {
     return advice;
   }
 
-  function lack(context, simulate) {
+  function lack(context, simulate, testedSpells = false) {
     const { result, alternative, paths, calculation: { target }, circling } = context;
     const advice = [];
     if (!result.fight) {
@@ -279,10 +419,10 @@ const buildAdvice = (() => {
       if (result.firstDelay) {
         advice.push(...manaDelayNotes(result));
         const mana = manaOption(context, simulate);
-        const swap = swapOption(context, simulate);
+        const swap = testedSpells ? undefined : swapOption(context, simulate);
         if (mana) advice.push(mana);
         if (swap) advice.push(swap);
-        if (!mana && !swap) advice.push("Среди проверенных прибавок маны и замен заклинаний подходящего улучшения не нашлось.");
+        if (!mana && !swap && !testedSpells) advice.push("Среди проверенных прибавок маны и замен заклинаний подходящего улучшения не нашлось.");
       } else {
         advice.push("Для расхода заклинаний маны хватило за весь прогон.");
       }
@@ -291,8 +431,8 @@ const buildAdvice = (() => {
     }
     if (won(result) && !result.firstDelay) {
       return [result.outcome === "survived"
-        ? "Герой выдержал весь прогон, и заклинания не ждали ману. Для этого сценария сборку можно оставить как есть."
-        : "В этом бою хватило маны, урона и защиты. Для выбранной цели сборку можно оставить как есть."];
+        ? "Герой выдержал весь прогон, и заклинания не ждали ману."
+        : "В этом бою хватило маны, урона и защиты."];
     }
     if (result.outcome === "survived") advice.push("Герой выдержал весь прогон.");
     else if (result.outcome === "victory") advice.push("Ты выиграл этот бой.");
@@ -308,7 +448,7 @@ const buildAdvice = (() => {
       const tip = manaOption(context, simulate);
       if (tip) advice.push(tip);
     }
-    const swap = swapOption(context, simulate);
+    const swap = testedSpells ? undefined : swapOption(context, simulate);
     if (won(result)) {
       if (swap) advice.push(swap);
       return advice;
@@ -318,11 +458,11 @@ const buildAdvice = (() => {
         " " + outcomeText(alternative));
     }
     if (swap) advice.push(swap);
-    const level = levelOption(context, simulate);
+    const level = testedSpells ? undefined : levelOption(context, simulate);
     if (level) advice.push(level);
     if (won(alternative) || swap || level) return advice;
 
-    const path = paths[0];
+    const path = paths?.[0];
     const factor = amount => number.format(Math.round(amount * 100)) + " %";
     const upgrade = path && {
       health: () => "Подними максимум здоровья до " + number.format(Math.ceil(context.character.combat.maxHp * path.factor)) + " HP.",
@@ -332,7 +472,7 @@ const buildAdvice = (() => {
         " и уменьши получаемый урон на " + factor(1 - path.incomingFactor) + ".",
     }[path.skill]();
     if (upgrade) advice.push(upgrade + " С таким изменением модель показала победу.");
-    else advice.push("Среди проверенных замен и уровней заклинаний подходящего варианта пока не нашлось.");
+    else if (!testedSpells) advice.push("Среди проверенных замен и уровней заклинаний подходящего варианта пока не нашлось.");
     return advice;
   }
 
@@ -371,14 +511,20 @@ const buildAdvice = (() => {
     return advice;
   }
 
+  async function spellAdvice(context, simulate, isCurrent) {
+    const nightDefeat = context.calculation.target.night && context.result.outcome === "defeat";
+    const options = await modeSpellAdvice(context, simulate, isCurrent, nightDefeat);
+    if (!isCurrent()) return [];
+    if (nightDefeat) return [...await nightSurvivalAdvice(context, simulate, isCurrent), ...options];
+    if (!options.length) return lack(context, simulate);
+    return [...options, ...lack(context, simulate, true)];
+  }
+
   function get(kind, context, isCurrent = () => true) {
     if (!context?.result) return ["В профиле не хватает данных для оценки маны. Обнови профиль и попробуй снова."];
     const simulate = simulator(context);
-    if (kind === "shortage" && context.calculation.target.night && context.result.outcome === "defeat") {
-      return nightSurvivalAdvice(context, simulate, isCurrent);
-    }
-    return kind === "shortage" ? lack(context, simulate) : surplus(context, simulate);
+    return kind === "shortage" ? spellAdvice(context, simulate, isCurrent) : surplus(context, simulate);
   }
 
-  return { get };
+  return { get, arenaAdvice };
 })();

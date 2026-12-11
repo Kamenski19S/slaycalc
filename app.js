@@ -202,12 +202,26 @@ function renderDungeonRun(config, selected, ranked) {
     card.append(makeElement("dt", label), makeElement("dd", value), makeElement("p", note));
     return card;
   }));
-  const sameWins = ranked.filter(entry => entry.wins === winner.wins).length > 1;
-  document.querySelector("#dungeon-recommendation").textContent = winner.wins
-    ? (sameWins ? "По числу побед есть равные варианты. Из лидеров быстрее оказался старт «" + dungeonName(winner.start) + "»."
-      : "Лучший старт среди проверенных — «" + dungeonName(winner.start) + "» (" + draws(winner) + " побед).")
-    : "Побед на этой глубине в заданном сценарии не было. Ближе всех к цели оказался старт «" +
-      dungeonName(winner.start) + "».";
+  const sameWins = winner.wins === selected.wins;
+  let improvement = "";
+  if (winner.start === selected.start) {
+    improvement = "Текущее первое заклинание показало лучший результат среди проверенных.";
+  } else if (!sameWins && winner.wins) {
+    improvement = "На старте поставь «" + dungeonName(winner.start) + "». Побед в модели " +
+      draws(selected) + " → " + draws(winner) + ".";
+  } else if (winner.progress > selected.progress + .005) {
+    improvement = "На старте проверь «" + dungeonName(winner.start) + "». Эта сборка дальше прошла подземелье при том же числе побед.";
+  } else {
+    const difference = winner.wins ? selected.winTime - winner.winTime : winner.time - selected.time;
+    improvement = Math.abs(difference) >= .5 ? "На старте проверь «" + dungeonName(winner.start) + "». " +
+      (winner.wins ? "Победный забег быстрее примерно на " : "Забег длился примерно на ") +
+      number.format(Math.abs(difference)) + (winner.wins ? " с." : " с дольше.") :
+      "У выбранного старта и «" + dungeonName(winner.start) + "» близкие результаты.";
+  }
+  if (winner.start !== selected.start && winner.waits !== selected.waits) {
+    improvement += " Ману ждали в " + selected.waits + " → " + winner.waits + " из " + selected.samples + " прогонов.";
+  }
+  document.querySelector("#dungeon-recommendation").textContent = improvement;
   rows.replaceChildren(...rankedList.map(entry => {
     const row = document.createElement("tr");
     row.dataset.selected = String(entry === selected);
@@ -1278,7 +1292,30 @@ function renderArenaDuel(panel, duel, entries) {
   scrubber.addEventListener("input", update);
   update();
   replay.append(scrubber, stamp);
-  panel.replaceChildren(heading, replay, table);
+  const tips = entries.map(({ name }, index) => {
+    const block = makeElement("div", "", "panel");
+    const button = makeElement("button", "Что улучшить · " + name, "secondary");
+    button.type = "button";
+    const output = makeElement("div", "");
+    output.setAttribute("role", "status");
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      output.textContent = "Проверяю замены и уровни…";
+      try {
+        const notes = await buildAdvice.arenaAdvice(entries, duel, index, () => block.isConnected);
+        if (block.isConnected) output.replaceChildren(...notes.map(note => makeElement("p", note)));
+      } catch (error) {
+        console.error(error);
+        output.textContent = "Не удалось закончить сравнение. Попробуй снова.";
+        button.disabled = false;
+      }
+    });
+    block.append(button, output);
+    return block;
+  });
+  const advice = makeElement("div", "", "arena");
+  advice.append(...tips);
+  panel.replaceChildren(heading, replay, table, advice);
 }
 
 function renderArenaComparison() {
