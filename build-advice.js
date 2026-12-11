@@ -17,9 +17,24 @@ const buildAdvice = (() => {
     };
   }
 
+  function manaDelayNotes(result) {
+    const { skill, time, needed } = result.firstDelay;
+    const pending = result.spells.filter(spell => spell.delays > 0);
+    const first = "Первым ждало заклинание «" + name(skill) + "». " +
+      (time === 0 ? "На старте" : "На " + number.format(time) + " с") +
+      " ему не хватило " + number.format(Math.ceil(needed)) + " маны.";
+    if (pending.length <= 1) return [first];
+    const names = pending.map(spell => "«" + name(spell.skill.id) + "»").join(", ");
+    return [first, "За весь прогон ману ждали: " + names + "."];
+  }
+
   function manaOption(context, simulate) {
     const { character: { combat, magic }, result } = context;
+    const focus = result.spells.find(spell => spell.skill.id === result.firstDelay.skill);
+    const damage = run => run.fight?.damageDealt ?? run.spells.reduce((sum, spell) => sum + spell.practiceDamage, 0);
+    const baselineDamage = damage(result);
     let removesDelay;
+    let partial;
     for (const [stat, scale, unit] of [
       ["maxMp", [1.05, 1.1, 1.2, 1.35, 1.5, 1.75, 2, 3], "запас маны"],
       ["manaPerSecond", [1.1, 1.25, 1.5, 2, 3], "восстановление маны"],
@@ -28,18 +43,39 @@ const buildAdvice = (() => {
       for (const factor of scale) {
         const value = Math.ceil(combat[stat] * factor);
         const estimate = simulate(magic, { ...combat, [stat]: value });
-        if (!estimate || estimate.firstDelay) continue;
+        if (!estimate) continue;
         const amount = number.format(value) + (stat === "maxMp" ? "" : " в секунду");
         const action = "Подними " + unit + " в профиле до " + amount + ".";
-        if (won(estimate)) return action + " В повторном расчёте маны хватило на " +
+        if (!estimate.firstDelay && won(estimate)) return action + " В повторном расчёте маны хватило на " +
           (estimate.outcome === "survived" ? "все 3 минуты." : "победу.");
-        if (!result.fight) return action + " В расчёте расхода заклинания перестали ждать ману.";
-        if (!won(result) && !removesDelay && (estimate.outcome === "timeout" || estimate.duration >= result.duration)) {
-          removesDelay = action + " Это убрало ожидание маны в модели. Для победы понадобится ещё изменение сборки.";
+        if (!estimate.firstDelay && !result.fight) return action + " В расчёте расхода заклинания перестали ждать ману.";
+        if (!estimate.firstDelay && !won(result) && !removesDelay &&
+            (estimate.outcome === "timeout" || estimate.duration >= result.duration)) {
+          removesDelay = action + " В модели ожидание маны исчезло. Для победы понадобится ещё изменение сборки.";
+        }
+        const updated = estimate.spells.find(spell => spell.skill.slot === focus?.skill.slot);
+        const output = damage(estimate);
+        const comparable = !result.fight || (won(result)
+          ? won(estimate) && estimate.duration <= result.duration && output >= baselineDamage
+          : won(estimate) || estimate.outcome === result.outcome &&
+            estimate.duration >= result.duration && output >= baselineDamage);
+        const gainedCasts = focus && updated && updated.casts > focus.casts;
+        const gainedDamage = baselineDamage > 0 && output >= 1.1 * baselineDamage;
+        if (comparable && (gainedCasts || gainedDamage) &&
+            (!partial || factor < partial.factor || factor === partial.factor && output > partial.output)) {
+          partial = { action, factor, estimate, gainedCasts, casts: updated?.casts, output };
         }
       }
     }
-    return removesDelay;
+    if (removesDelay) return removesDelay;
+    if (!partial) return undefined;
+    const improvement = partial.gainedCasts
+      ? " Число срабатываний «" + name(focus.skill.id) + "» выросло с " +
+        number.format(focus.casts) + " до " + number.format(partial.casts) + "."
+      : " Урон за прогон вырос примерно на " + number.format(Math.round(100 * (partial.output / baselineDamage - 1))) + " %.";
+    const limit = partial.estimate.firstDelay ? " Часть задержек сохраняется." : "";
+    const outcome = result.fight && !won(partial.estimate) ? " Этого изменения до победы не хватило." : "";
+    return "Проверенный вариант. " + partial.action + improvement + limit + outcome;
   }
 
   function swapOption(context, simulate) {
@@ -129,12 +165,15 @@ const buildAdvice = (() => {
     const advice = [];
     if (!result.fight) {
       if (!result.spells.length) return ["Для расчёта расхода маны поставь активное заклинание в сборку этого режима."];
-      advice.push(result.firstDelay ? "Часть заклинаний ждёт ману." : "Для расхода заклинаний маны хватило.");
       if (result.firstDelay) {
+        advice.push(...manaDelayNotes(result));
         const mana = manaOption(context, simulate);
         const swap = swapOption(context, simulate);
         if (mana) advice.push(mana);
         if (swap) advice.push(swap);
+        if (!mana && !swap) advice.push("Среди проверенных прибавок маны и замен заклинаний подходящего улучшения не нашлось.");
+      } else {
+        advice.push("Для расхода заклинаний маны хватило за весь прогон.");
       }
       advice.push("Эта проверка оценивает только ману. Исход боя и выживаемость зависят от параметров противника, которых нет в загруженном профиле.");
       return advice;
@@ -144,15 +183,16 @@ const buildAdvice = (() => {
         ? "Герой выдержал все 3 минуты, и заклинания не ждали ману. Для этой попытки сборку можно оставить как есть."
         : "В этом бою хватило маны, урона и защиты. Для выбранной цели сборку можно оставить как есть."];
     }
-    if (result.outcome === "survived") advice.push("Герой выдержал все 3 минуты, но некоторые заклинания ждали ману.");
-    else if (result.outcome === "victory") advice.push("Ты выиграл этот бой, но некоторые заклинания ждали ману.");
+    if (result.outcome === "survived") advice.push("Герой выдержал все 3 минуты.");
+    else if (result.outcome === "victory") advice.push("Ты выиграл этот бой.");
     else if (target.titan) advice.push("Проклятие остановило попытку раньше 3 минут.");
     else if (result.outcome === "defeat") advice.push("Герой погиб от удара врага прежде, чем успел добить его.");
     else advice.push("Урон не успел добить цель за выбранное время.");
     if (!result.firstDelay) advice.push("Маны до конца прогона хватило.");
     else {
+      advice.push(...manaDelayNotes(result));
       const tip = manaOption(context, simulate);
-      advice.push(tip ?? "Некоторые заклинания ждали ману. Проверенное увеличение запаса и восстановления не убрало все задержки при сопоставимом исходе.");
+      if (tip) advice.push(tip);
     }
     const swap = swapOption(context, simulate);
     if (won(result)) {

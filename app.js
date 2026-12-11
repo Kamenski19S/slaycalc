@@ -579,7 +579,8 @@ for (const help of document.querySelectorAll("[data-advice]")) {
     document.querySelector("#advice-title").textContent = kind === "shortage" ? "Что улучшить" : "Что можно сэкономить";
     document.querySelector("#advice-scenario").textContent = context
       ? context.calculation.label + (context.result.fight && !context.calculation.target.titan
-        ? (context.circling ? " · по кругу" : " · стоя") : "") : "";
+        ? (context.circling ? " · по кругу" : " · стоя") : "") +
+        " · " + number.format(context.result.duration) + " с" : "";
     const render = items => adviceContent.replaceChildren(...items.map(text => makeElement("p", text)));
     render(adviceCache.get(kind) ?? ["Проверяю варианты для этой сборки…"]);
     adviceDialog.showModal();
