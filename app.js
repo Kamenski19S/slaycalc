@@ -537,6 +537,7 @@ function renderSpells(reveal = false) {
   renderMatrixView(reveal);
   const calculation = getCalculation();
   spellCalculator.setCalculation(calculation);
+  spellCalculator.setHomeLoadout(assigned, key);
   syncScenario(calculation);
   renderRotation(calculation);
   renderAnalysis(calculation);
@@ -1328,6 +1329,7 @@ scenarioForm.addEventListener("submit", event => {
   }
   const calculation = getCalculation();
   spellCalculator.setCalculation(calculation);
+  spellCalculator.setHomeLoadout(assignedTo(magic, key), key);
   syncScenario(calculation);
   renderRotation(calculation);
   renderAnalysis(calculation);

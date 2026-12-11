@@ -271,8 +271,80 @@ const spellCalculator = (() => {
   });
   activate("magic-missile");
 
+  const homeSelect = document.querySelector("#home-mastery-spell");
+  const homeContext = document.querySelector("#home-mastery-context");
+  const homeEffects = document.querySelector("#home-mastery-effects");
+  let homeMode;
+
+  function renderHomeMastery() {
+    const entry = find(homeSelect.value);
+    homeEffects.replaceChildren();
+    if (!entry || !calculation) return;
+    const known = profileSpells.find(skill => find(skill.id) === entry && skill.level > 0);
+    const level = known?.level ?? 1;
+    const ranks = battleFormulas.normalize(known ?? { id: entry.id, level }).ranks;
+    const evolution = level === 20 && known ? battleFormulas.normalize(known).evolution : -1;
+    homeContext.textContent = (known ? "Уровень в профиле " + level : "Предпросмотр на уровне 1") +
+      " · " + calculation.label + ". Эволюции сравниваются на уровне 20.";
+    const formatter = (key, value) => value == null ? "—" :
+      typeof value === "number" ? number.format(value) + (labels.get(key)?.unit ?? "") : value;
+    function appendChange(parent, title, description, before, after) {
+      const row = element("li");
+      row.append(element("strong", title), element("div", description));
+      const changes = Object.entries(after).filter(([key, value]) => labels.has(key) &&
+        formatter(key, value) !== formatter(key, before[key]));
+      if (changes.length) row.append(element("div", changes.map(([key, value]) =>
+        labels.get(key).title + " " + formatter(key, before[key]) + " → " + formatter(key, value)).join(" · ")));
+      parent.append(row);
+    }
+    function group(title) {
+      const details = element("details");
+      details.className = "fold";
+      const items = element("ul");
+      items.className = "analysis-note";
+      details.append(element("summary", title), items);
+      homeEffects.append(details);
+      return items;
+    }
+    for (const [index, branch] of entry.mastery.entries()) {
+      const items = group("Ветка " + branchNames[index]);
+      branch.forEach((node, slot) => {
+        const offset = index * 2 + slot;
+        const baseline = [...ranks];
+        baseline[offset] = 0;
+        if (slot) baseline[offset - 1] = 2;
+        else baseline[offset + 1] = 0;
+        const variants = slot ? [1] : [1, 2];
+        for (const rank of variants) {
+          const preview = [...baseline];
+          preview[offset] = rank;
+          appendChange(items, node.name + " · ранг " + rank + (ranks[offset] >= rank ? " ✓" : ""), node.description,
+            evaluate(entry, level, baseline, evolution), evaluate(entry, level, preview, evolution));
+        }
+      });
+    }
+    const evolutions = group("Эволюции · уровень 20");
+    const baseline = evaluate(entry, 20, ranks, -1);
+    entry.evolutions.forEach((node, index) =>
+      appendChange(evolutions, node.name + (evolution === index ? " ✓" : ""), node.description,
+        baseline, evaluate(entry, 20, ranks, index)));
+  }
+
+  homeSelect.addEventListener("change", renderHomeMastery);
+  function setHomeLoadout(assigned, mode) {
+    const current = homeMode === mode ? homeSelect.value : "";
+    const equipped = new Set(assigned.map(skill => find(skill.id)?.id));
+    homeSelect.replaceChildren(...[...spellCatalog].sort((a, b) =>
+      Number(equipped.has(b.id)) - Number(equipped.has(a.id)) || a.name.localeCompare(b.name, "ru"))
+      .map(entry => new Option(entry.name + (equipped.has(entry.id) ? " · в сборке" : ""), entry.id)));
+    if (current) homeSelect.value = current;
+    homeMode = mode;
+    compactSelects.refresh(homeSelect);
+    renderHomeMastery();
+  }
+
   return {
-    find,
+    find, setHomeLoadout,
     open(entry) {
       if (!find(entry.id)) return;
       activate(entry.id);

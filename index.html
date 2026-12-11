@@ -9,11 +9,11 @@
   <script defer src="./spell-data.js?v=spell-catalog"></script>
   <script defer src="./battle-formulas.js?v=story-raids"></script>
   <script defer src="./compact-select.js?v=compact-menus"></script>
-  <script defer src="./spell-calculator.js?v=compact-menus"></script>
+  <script defer src="./spell-calculator.js?v=home-mastery"></script>
   <script defer src="./champions.js?v=clan-champions"></script>
   <script defer src="./build-advice.js?v=story-advice"></script>
   <script defer src="./dungeon-simulator.js?v=dungeon-cards"></script>
-  <script defer src="./app.js?v=story-advice"></script>
+  <script defer src="./app.js?v=home-mastery"></script>
 </head>
 <body data-screen="home">
   <div class="splash" id="splash" aria-hidden="true" hidden>
@@ -108,6 +108,13 @@
               </div>
             </div>
           </section>
+
+          <details class="panel fold" id="home-mastery">
+            <summary>Ветки и эволюции заклинаний</summary>
+            <label>Заклинание <select id="home-mastery-spell"></select></label>
+            <p class="analysis-note" id="home-mastery-context"></p>
+            <div id="home-mastery-effects"></div>
+          </details>
 
           <section class="panel spell-panel" aria-labelledby="analysis-title">
             <div class="section-head">
