@@ -874,9 +874,13 @@ const battleFormulas = (() => {
     return { spells, mana, minimum, spent, firstDelay, trace, duration: elapsed, outcome, fight };
   }
 
+  function singleTargetMode(mode) {
+    return bossModes.has(mode) || mode === "pvpSlot" || mode === "titanSlot";
+  }
+
   function practiceRun(build, target, targets, duration = 60) {
     const enemy = build.mode === "pvpSlot" ? { ...target, pvp: true } : target;
-    const count = enemy.titan || enemy.pvp ? 1 : targets;
+    const count = singleTargetMode(build.mode) ? 1 : targets;
     return run(build, enemy, duration, undefined, still, count);
   }
 
@@ -935,5 +939,5 @@ const battleFormulas = (() => {
     return result;
   }
 
-  return { normalize, loadout, targetForMode, arenaTarget, calculate, practiceRun, manaRun, stationaryRun, circlingRun, winScenarios, titanRules, circleDefaults };
+  return { normalize, loadout, targetForMode, arenaTarget, calculate, singleTargetMode, practiceRun, manaRun, stationaryRun, circlingRun, winScenarios, titanRules, circleDefaults };
 })();

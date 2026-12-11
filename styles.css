@@ -283,7 +283,9 @@ body:has(#profile:not([hidden])) #home .screen-heading p { display: none; }
 #rotation-targets button { min-width: 1.8rem; }
 #rotation-targets button:disabled { display: none; }
 .rotation-summary { margin-top: .32rem; padding: .3rem .4rem; border-left: 2px solid var(--heal); background: var(--bg); }
-.rotation-summary[data-shortage="true"] { border-color: var(--damage); color: var(--damage); }
+#rotation-outcome { color: var(--text); }
+.rotation-summary[data-shortage="true"] { border-color: var(--damage); }
+.rotation-summary[data-shortage="true"] #rotation-outcome { color: var(--damage); }
 .rotation-results { overflow: auto; max-height: 19rem; }
 .rotation-results thead { position: sticky; top: 0; background: var(--surface); }
 .rotation-results thead th:first-child { width: 37%; }

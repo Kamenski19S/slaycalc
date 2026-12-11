@@ -298,6 +298,9 @@ const slotPanel = document.querySelector("#build-slots");
 const rotationTargets = [...document.querySelectorAll("[data-targets]")];
 const buildViews = [...document.querySelectorAll("[data-build-view]")];
 const rotationSummary = document.querySelector("#rotation-summary");
+const rotationOutcome = document.querySelector("#rotation-outcome");
+const rotationMana = document.querySelector("#rotation-mana");
+const rotationGroupNote = document.querySelector("#rotation-group-note");
 const rotationRows = document.querySelector("#rotation-rows");
 let groupSize = 1;
 
@@ -333,7 +336,7 @@ const spellRoles = {
 function renderRotation(calculation) {
   if (!calculation || rotationPanel.hidden) return;
   const { build, target } = calculation;
-  const solo = target.titan || build.mode === "pvpSlot";
+  const solo = battleFormulas.singleTargetMode(build.mode);
   const count = solo ? 1 : groupSize;
   for (const choice of rotationTargets) {
     choice.disabled = solo && Number(choice.dataset.targets) > 1;
@@ -343,12 +346,19 @@ function renderRotation(calculation) {
   const casts = new Map(estimate?.spells.map(spell => [spell.skill.slot, spell]));
   const total = estimate?.spells.reduce((sum, spell) => sum + spell.practiceDamage, 0);
   const delay = estimate?.firstDelay;
-  const manaNote = delay ? "Маны не хватает с " + number.format(delay.time) + " с" : "Маны хватает";
+  const manaNote = delay ? "Маны не хватает с " + number.format(delay.time) + " с" : "Маны хватило на прогон";
   const summary = estimate?.spells.length
     ? manaNote + " · Расход " + compactNumber.format(estimate.spent) + " · Урон магии " + compactNumber.format(total)
     : estimate ? "В этом режиме нет активных заклинаний." : "Для расчёта минуты не хватает данных профиля.";
-  rotationSummary.textContent = summary;
+  rotationOutcome.textContent = summary;
   rotationSummary.dataset.shortage = String(Boolean(delay));
+  rotationMana.hidden = !estimate?.spells.length;
+  if (!rotationMana.hidden) {
+    const restored = Math.max(0, estimate.spent + estimate.mana - build.usableMana);
+    rotationMana.textContent = "Старт " + compactNumber.format(build.usableMana) +
+      " · Восстановилось " + compactNumber.format(restored) + " · Осталось " + compactNumber.format(estimate.mana);
+  }
+  rotationGroupNote.hidden = count === 1;
   rotationRows.replaceChildren(...build.skills.map(skill => {
     const row = document.createElement("tr");
     const title = document.createElement("th");
@@ -609,7 +619,8 @@ function renderAnalysis(calculation) {
   circleRangeInput.disabled = circleSettings.hidden;
   document.querySelector("#analysis-submit").textContent = calculation?.target.titan
     ? "Оценить попытку" : calculation?.target.wave ? "Рассчитать волну" : "Пересчитать";
-  targetLabel.textContent = calculation?.label ?? "";
+  const singleFight = encounter?.fight && !calculation.target.titan;
+  targetLabel.textContent = (calculation?.label ?? "") + (singleFight ? " · 1 противник" : "");
   const paths = renderFight(encounter, calculation, seconds, circling) ?? [];
   adviceContext = result ? {
     character: { ...combatCharacter, magic }, calculation, seconds, circling, result,
@@ -979,7 +990,8 @@ document.querySelector("#clear-profile").addEventListener("click", () => {
   extraMetrics.replaceChildren();
   spells.replaceChildren();
   rotationRows.replaceChildren();
-  rotationSummary.textContent = "";
+  rotationOutcome.textContent = "";
+  rotationMana.textContent = "";
   summary.textContent = "";
   magic = [];
   combat = {};

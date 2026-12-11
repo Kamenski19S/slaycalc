@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#171015">
   <title>SlayCalc — калькулятор SlayLands</title>
-  <link rel="stylesheet" href="./styles.css?v=rotation-table">
+  <link rel="stylesheet" href="./styles.css?v=single-boss">
   <script defer src="./spell-data.js?v=spell-catalog"></script>
-  <script defer src="./battle-formulas.js?v=mana-preview"></script>
+  <script defer src="./battle-formulas.js?v=single-boss"></script>
   <script defer src="./compact-select.js?v=compact-menus"></script>
   <script defer src="./spell-calculator.js?v=compact-menus"></script>
   <script defer src="./build-advice.js?v=mana-preview"></script>
-  <script defer src="./app.js?v=mana-preview"></script>
+  <script defer src="./app.js?v=single-boss"></script>
 </head>
 <body data-screen="home">
   <div class="splash" id="splash" aria-hidden="true" hidden>
@@ -76,9 +76,13 @@
                   <button class="text-button" type="button" aria-pressed="false" data-targets="5" aria-label="5 целей">5</button>
                   <button class="text-button" type="button" aria-pressed="false" data-targets="10" aria-label="10 целей">10</button>
                 </div>
-                <span>Прогон 60 с</span>
+                <span>60 с без ответных ударов</span>
               </div>
-              <p class="rotation-summary" id="rotation-summary" role="status"></p>
+              <div class="rotation-summary" id="rotation-summary" role="status">
+                <p id="rotation-outcome"></p>
+                <p id="rotation-mana" class="analysis-note" hidden></p>
+              </div>
+              <p class="analysis-note" id="rotation-group-note" hidden>Группа учитывается в этой таблице. В разборе боя ниже — один противник.</p>
               <div class="spell-results rotation-results">
                 <table aria-label="Вклад заклинаний за минуту">
                   <thead><tr><th scope="col">Заклинание</th><th scope="col">Урон за раз</th><th scope="col">Раз в мин.</th><th scope="col">Урон в мин.</th></tr></thead>
@@ -136,7 +140,7 @@
               <p class="status" id="analysis-status" role="status"></p>
             </form>
             <div class="fight-summary" id="circle-comparison" hidden>
-              <h3>Сравнение тактик</h3>
+              <h3>Тактики против одной цели</h3>
               <div class="spell-results">
                 <table id="circle-table">
                   <thead><tr><th scope="col">Параметр</th><th scope="col">Стоя</th><th scope="col">По кругу</th></tr></thead>
