@@ -128,6 +128,8 @@ const dungeonSummary = document.querySelector("#dungeon-summary");
 const dungeonForm = document.querySelector("#dungeon-run");
 const dungeonMode = document.querySelector("#dungeon-mode");
 const dungeonStarter = document.querySelector("#dungeon-start");
+const dungeonPack = document.querySelector("#dungeon-pack");
+const dungeonPackByMode = new Map();
 const dungeonRunStatus = document.querySelector("#dungeon-run-status");
 const dungeonRunResult = document.querySelector("#dungeon-run-result");
 const dungeonSubmit = document.querySelector("#dungeon-submit");
@@ -157,7 +159,15 @@ function syncDungeonStarter() {
 }
 
 function syncDungeonMode() {
-  const tomb = dungeonMode.value === "tomb";
+  const mode = dungeonMode.value;
+  const tomb = mode === "tomb";
+  const { min, max, defaultSize } = dungeonSimulator.crowdRules[mode];
+  dungeonPack.min = String(min);
+  dungeonPack.max = String(max);
+  dungeonPack.value = String(dungeonPackByMode.get(mode) ?? defaultSize);
+  document.querySelector("#dungeon-pack-hint").textContent = tomb
+    ? "Гробница · 15–30 врагов в группе."
+    : "Шахта · обычно до 10 врагов, если собрать толпу — до 20.";
   document.querySelector("#dungeon-boss-field").hidden = tomb;
   document.querySelector("#dungeon-boss-time").disabled = tomb;
 }
@@ -171,7 +181,8 @@ function renderDungeonRun(config, selected, ranked) {
   const winner = ranked[0];
   const modeName = config.mode === "mine" ? "Шахта" : "Гробница";
   document.querySelector("#dungeon-run-context").textContent =
-    modeName + " · глубина " + config.depth + " · старт «" + dungeonName(selected.start) + "»";
+    modeName + " · глубина " + config.depth + " · врагов в группе " + config.pack +
+    " · старт «" + dungeonName(selected.start) + "»";
   document.querySelector("#dungeon-odds").replaceChildren(...[
     ["Побед в модели", winRate(selected), draws(selected) + " прогонов"],
     ["Боссов побеждено", number.format(selected.bosses), "в среднем за забег"],
@@ -220,6 +231,9 @@ function renderDungeonRun(config, selected, ranked) {
 }
 
 dungeonMode.addEventListener("change", syncDungeonMode);
+dungeonPack.addEventListener("input", () => {
+  if (dungeonPack.validity.valid) dungeonPackByMode.set(dungeonMode.value, dungeonPack.valueAsNumber);
+});
 dungeonForm.addEventListener("input", invalidateDungeonRun);
 dungeonWaveInput.addEventListener("input", invalidateDungeonRun);
 syncDungeonMode();
@@ -236,7 +250,7 @@ dungeonForm.addEventListener("submit", async event => {
     depth: document.querySelector("#dungeon-depth").valueAsNumber,
     wave: dungeonWaveInput.valueAsNumber,
     bossTime: document.querySelector("#dungeon-boss-time").valueAsNumber * 60,
-    pack: document.querySelector("#dungeon-pack").valueAsNumber,
+    pack: dungeonPack.valueAsNumber,
     interval: document.querySelector("#dungeon-interval").valueAsNumber,
     tactic: document.querySelector("#dungeon-tactic").value,
     combat: combatCharacter.combat,

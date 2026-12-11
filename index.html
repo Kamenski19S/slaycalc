@@ -11,8 +11,8 @@
   <script defer src="./compact-select.js?v=compact-menus"></script>
   <script defer src="./spell-calculator.js?v=compact-menus"></script>
   <script defer src="./build-advice.js?v=spell-advice"></script>
-  <script defer src="./dungeon-simulator.js?v=dungeon-simulation"></script>
-  <script defer src="./app.js?v=dungeon-simulation"></script>
+  <script defer src="./dungeon-simulator.js?v=dungeon-crowds"></script>
+  <script defer src="./app.js?v=dungeon-crowds"></script>
 </head>
 <body data-screen="home">
   <div class="splash" id="splash" aria-hidden="true" hidden>
@@ -269,10 +269,11 @@
               <summary>Условия забега</summary>
               <div class="catalog-fields">
                 <label>Тактика <select id="dungeon-tactic"><option value="mobile">В движении</option><option value="direct">Стоя в бою</option></select></label>
-                <label>Врагов в группе <input id="dungeon-pack" type="number" min="1" max="10" step="1" value="3" inputmode="numeric" required></label>
+                <label>Врагов в группе <input id="dungeon-pack" type="number" min="1" max="20" step="1" value="10" inputmode="numeric" aria-describedby="dungeon-pack-hint" required></label>
                 <label>Группа каждые, с <input id="dungeon-interval" type="number" min="3" max="60" step="1" value="10" inputmode="numeric" required></label>
                 <label id="dungeon-boss-field">Вход к Демону, мин <input id="dungeon-boss-time" type="number" min="1" max="9" step="1" value="4" inputmode="numeric" required></label>
               </div>
+              <p class="analysis-note" id="dungeon-pack-hint"></p>
               <p class="analysis-note">Темп встреч, попадания и вход к Демону задают сценарий. В Гробнице боссы появляются на 6-й, 7-й и 8-й минутах.</p>
             </details>
             <button type="submit" class="primary dungeon-run-button" id="dungeon-submit" disabled>Сравнить заклинания</button>

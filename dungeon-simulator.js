@@ -6,6 +6,10 @@ const dungeonSimulator = (() => {
   const balance = ((200 + 50) / 51) ** 2;
   const base = Math.floor(Math.sqrt(Math.round(balance * 4096 ** 2))) / 4096;
   const duration = 600;
+  const crowdRules = {
+    mine: { min: 1, max: 20, defaultSize: 10 },
+    tomb: { min: 15, max: 30, defaultSize: 20 },
+  };
   const bosses = [
     { time: 360, name: "Некромант", hp: 29.4, power: 1.275, defense: 1.4 },
     { time: 420, name: "Каменный гигант", hp: 58.8, power: 1.45, defense: 1.15, mres: 1.75 },
@@ -205,7 +209,8 @@ const dungeonSimulator = (() => {
         bossIndex++;
       }
       if (time >= nextPack) {
-        const openSlots = Math.max(0, 12 - state.enemies.length);
+        const ordinaryCount = state.enemies.filter(enemy => !enemy.boss && enemy.hp > 0).length;
+        const openSlots = Math.max(0, crowdRules[config.mode].max - ordinaryCount);
         const stats = enemyStats(config.mode, config.depth, time);
         for (let index = 0; index < Math.min(openSlots, config.pack); index++) spawn(stats);
         nextPack = time + config.interval * (.8 + .4 * random());
@@ -370,5 +375,5 @@ const dungeonSimulator = (() => {
       picks: frequency("picked"), spending: [...spending].sort((a, b) => b[1] - a[1]), bosses: mean(runs.map(run => run.bossKills)) };
   }
 
-  return { multiplier, startingCombat, enemyStats, evaluate };
+  return { multiplier, startingCombat, enemyStats, evaluate, crowdRules };
 })();
