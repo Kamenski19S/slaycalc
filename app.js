@@ -758,7 +758,7 @@ championsReplay.addEventListener("input", () => {
   renderAnalysis(getCalculation());
 });
 
-const storyFields = Object.fromEntries(["chapter", "circle", "count", "packs", "time"].map(key =>
+const storyFields = Object.fromEntries(["chapter", "circle", "count", "packs", "time", "champion"].map(key =>
   [key, document.querySelector("#story-" + key)]));
 for (let chapter = 1; chapter <= 14; chapter++) {
   const name = "Акт " + (chapter <= 7 ? "I" : "II") + " · глава " + ((chapter - 1) % 7 + 1);
@@ -940,15 +940,22 @@ function renderFight(result, calculation, seconds, circling) {
     const estimate = storyResult?.character === combatCharacter ? storyResult : undefined;
     const mana = (run) => number.format(Math.round(run.minimum));
     const describe = (run, seconds) => (run.fight.hp > 0 ? "выжил " + number.format(seconds) + " с" :
-      "гибель на " + number.format(run.duration) + " с") + ", минимум маны " + mana(run);
-    sheet.append(...metricCards({ mob: "HP типового моба", boss: "HP босса · " + targets.name },
-      { mob: targets.mob.health, boss: targets.boss.health }));
+      "гибель на " + number.format(run.duration) + " с") + ", групп зачищено " + run.fight.storyCleared + " из " + run.fight.storyPacks +
+      ", урон после щитов " + compactNumber.format(run.fight.received) +
+      ", щиты поглотили " + compactNumber.format(run.fight.blocked) +
+      ", минимум маны " + mana(run);
+    const { hit, volley, blast } = battleFormulas.storyIncoming(calculation.build, targets.mob,
+      Number(storyFields.count.value), storyFields.champion.checked);
+    sheet.append(...metricCards({ mob: "HP типового моба", boss: "HP босса · " + targets.name,
+      incoming: "Удар моба до щитов", volley: "Вся группа по 1 удару до щитов", blast: "Взрыв до щитов" },
+      { mob: targets.mob.health, boss: targets.boss.health, incoming: Math.round(hit),
+        volley: Math.round(volley), blast: Math.round(blast) }));
     explanation.textContent = estimate?.standing && estimate.running && estimate.boss
       ? "Подход стоя — " + describe(estimate.standing, estimate.time) + ". По кругу — " + describe(estimate.running, estimate.time) +
         ". Отдельный бой с боссом с полными HP и маной — " + fightOutcomes[estimate.boss.outcome] +
         " за " + number.format(estimate.boss.duration) + " с."
       : "Нажми «Рассчитать сюжет», чтобы оценить подход и бой с боссом.";
-    limit.textContent = "Оценка по волне главы и её коэффициентам. Группы появляются по заданному сценарию. Особые свойства мобов, вспышки, активация зеркал и воскрешения пока вне модели.";
+    limit.textContent = "Группа из типовых мобов. Если отмечен усиленный враг, у него есть каменная кожа, взрыв и одно восстановление. В движении попадание взрыва оценивается по доле пропущенных ударов. Вспышки, зеркала и воскрешение героя пока вне модели.";
     return;
   }
   if (calculation.target.champions) {
@@ -1248,8 +1255,8 @@ scenarioForm.addEventListener("submit", event => {
     const { mob, boss } = battleFormulas.storyTargets(values.chapter, values.circle);
     storyResult = {
       character: combatCharacter, time: values.time,
-      standing: battleFormulas.storyApproach(build, mob, values.time, values.count, values.packs),
-      running: battleFormulas.storyApproach(build, mob, values.time, values.count, values.packs, movement),
+      standing: battleFormulas.storyApproach(build, mob, values.time, values.count, values.packs, undefined, storyFields.champion.checked),
+      running: battleFormulas.storyApproach(build, mob, values.time, values.count, values.packs, movement, storyFields.champion.checked),
       boss: battleFormulas.stationaryRun(build, boss, 120),
     };
     renderAnalysis(getCalculation());

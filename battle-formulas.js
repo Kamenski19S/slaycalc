@@ -229,16 +229,30 @@ const battleFormulas = (() => {
     const hp = Math.round(mob.health * scale);
     const champion = [8.4,8.4,10.5,24.5][index];
     return { wave, name: storyBossNames[chapter - 1],
-      mob: { ...mob, health: hp, attackPower: mob.attackPower * scale },
+      mob: { ...mob, health: hp, attackPower: mob.attackPower * scale, storyChampionHp: champion },
       boss: { ...boss, health: Math.round(Math.max(boss.health * storyBossHp[chapter - 1] *
         [1,1,.6,1.3][index], chapter === 1 && circle === 1 ? 0 : hp * champion * 1.7 * 1.5)),
         attackPower: boss.attackPower * storyBossPower[chapter - 1] * [.65,.65,.4,.75][index] },
     };
   }
 
-  function storyApproach(build, mob, seconds, count, packs, movement) {
+  function storyChampion(mob) {
+    return { ...mob, health: Math.round(mob.health * mob.storyChampionHp * 1.7),
+      defense: mob.defense * 1.25 * 1.4, mres: mob.mres * 1.25, attackPower: mob.attackPower * 1.5 };
+  }
+
+  function storyIncoming(build, mob, count, includeChampion) {
+    const hit = incomingHit(build, mob);
+    if (!includeChampion) return { hit, volley: hit * count };
+    const champion = storyChampion(mob);
+    return { hit, volley: hit * (count - 1) + incomingHit(build, champion),
+      blast: incomingHit(build, champion, true) };
+  }
+
+  function storyApproach(build, mob, seconds, count, packs, movement, includeChampion = false) {
+    const champion = includeChampion ? storyChampion(mob) : undefined;
     const target = { ...mob, storyPack: true, night: true, firstContact: 3,
-      nightPackSize: count, nightPackInterval: (seconds - 3) / packs };
+      nightPackSize: count, storyPackLimit: packs, storyChampion: champion };
     return movement ? circlingRun(build, target, seconds, movement) : stationaryRun(build, target, seconds);
   }
 
@@ -658,6 +672,7 @@ const battleFormulas = (() => {
       towerEnemy: target.clan === "tower" ? target : undefined,
       nightKills: 0, darknessHits: 0, totalDarknessHits: 0, nextDarkness: Infinity,
       nightMobs: target.night ? [] : undefined, nextNightPack: target.firstContact, peakNightMobs: 0,
+      storyPacks: 0, storyCleared: 0, storyBlasts: [], storySpawns: [],
       lightningEnds: target.lightningStart + target.lightningDuration,
       adventureAttacks: target.adventure ? adventureDamage(build, target, hit) : [],
       impacts: [], specialHits: 0, heroDisabledUntil: 0, heroSlowedUntil: 0,
@@ -796,7 +811,17 @@ const battleFormulas = (() => {
       mob.hp -= applied;
       fight.damageDealt += applied;
       if (targetIndex === 0) fight.bossHp = mob.hp;
-      if (!mob.hp) fight.nightKills++;
+      if (!mob.hp) {
+        if (mob.champion) {
+          fight.storyBlasts.push({ time: fight.time + .9, damage: mob.blast });
+          if (!mob.reassembled) {
+            mob.reassembled = true;
+            mob.reviveAt = fight.time + 1.2;
+            return;
+          }
+        }
+        fight.nightKills++;
+      }
       return;
     }
     if (fight.duelHits) {
@@ -878,10 +903,11 @@ const battleFormulas = (() => {
     }
     const boost = overflowMultiplier(build.overflow, manaRatio);
     if (target.night) {
+      const activeStoryMobs = target.storyPack ? fight.nightMobs.filter(mob => mob.hp > 0) : fight.nightMobs;
       for (const { delay, damage, targetIndex } of spell.nightPlan) {
-        const mob = fight.nightMobs[targetIndex];
+        const mob = activeStoryMobs[targetIndex];
         if (!mob?.hp) continue;
-        enqueue(delay, { damage: damage * boost, spell, mob });
+        enqueue(delay, { damage: damage * boost * (mob.champion ? spell.championDamageShare : 1), spell, mob });
       }
       return;
     }
@@ -970,7 +996,7 @@ const battleFormulas = (() => {
   function nightSpellPlan(spell, target) {
     let previous = new Map();
     const hits = [];
-    for (let count = 1; count <= (target.storyPack ? Math.min(20, target.nightPackSize) : maxNightMobs); count++) {
+    for (let count = 1; count <= (target.storyPack ? target.nightPackSize : maxNightMobs); count++) {
       const cumulative = new Map();
       for (const { delay, damage } of practicePlan(spell, count, target)) {
         cumulative.set(delay, (cumulative.get(delay) ?? 0) + damage);
@@ -985,17 +1011,39 @@ const battleFormulas = (() => {
   }
 
   function prepareNightPack(fight, build, target, now) {
-    fight.nightMobs = fight.nightMobs.filter(mob => mob.hp > 0);
+    for (const mob of fight.nightMobs) {
+      if (mob.reviveAt !== undefined && now + 1e-8 >= mob.reviveAt) {
+        mob.hp = Math.round(mob.maxHp * .3);
+        mob.nextHit = now + .15;
+        delete mob.reviveAt;
+      }
+    }
+    fight.nightMobs = fight.nightMobs.filter(mob => mob.hp > 0 || mob.reviveAt !== undefined);
+    if (target.storyPack && fight.storyPacks > fight.storyCleared && !fight.nightMobs.length) {
+      fight.storyCleared++;
+      if (fight.storyPacks < target.storyPackLimit) fight.nextNightPack = now + 2;
+    }
     if (now + 1e-8 >= fight.nextNightPack) {
       const mob = target.storyPack ? target : nightTarget({ ...target, nightStart: target.nightStart + now });
       const maxHp = mob.health;
       const hit = incomingHit(build, mob);
-      const count = Math.min((target.storyPack ? 100 : maxNightMobs) - fight.nightMobs.length, target.nightPackSize);
+      const count = target.storyPack ? target.nightPackSize :
+        Math.min(maxNightMobs - fight.nightMobs.length, target.nightPackSize);
       for (let index = 0; index < count; index++) {
-        fight.nightMobs.push({ hp: maxHp, maxHp, hit, nextHit: now + index * .15 });
+        const champion = target.storyPack && fight.storyPacks === 0 && index === count - 1 ? target.storyChampion : undefined;
+        fight.nightMobs.push(champion ? {
+          hp: champion.health, maxHp: champion.health, hit: incomingHit(build, champion),
+          nextHit: now + index * .15, champion, blast: incomingHit(build, champion, true),
+        } : { hp: maxHp, maxHp, hit, nextHit: now + index * .15 });
       }
-      fight.nextNightPack += target.nightPackInterval;
-      if (count && !Number.isFinite(fight.nextDarkness)) fight.nextDarkness = now + target.darknessGrace + 1;
+      if (target.storyPack) {
+        fight.storyPacks++;
+        fight.storySpawns.push(now);
+        fight.nextNightPack = Infinity;
+      } else {
+        fight.nextNightPack += target.nightPackInterval;
+        if (count && !Number.isFinite(fight.nextDarkness)) fight.nextDarkness = now + target.darknessGrace + 1;
+      }
       fight.peakNightMobs = Math.max(fight.peakNightMobs, fight.nightMobs.length);
     }
     const focus = fight.nightMobs[0];
@@ -1004,6 +1052,14 @@ const battleFormulas = (() => {
   }
 
   function nightMobStrikes(fight, build, target, now, mana, movement) {
+    if (target.storyPack) {
+      while (fight.storyBlasts.length && fight.storyBlasts[0].time <= now + 1e-8) {
+        const blast = fight.storyBlasts.shift();
+        if (fight.hp > 0 && enemyHitLands(fight, movement)) {
+          mana = resolveEnemyHit(fight, build, target, now, mana, blast.damage, "Взрыв усиленного моба", false);
+        }
+      }
+    }
     if (now < fight.disabledUntil) return mana;
     const speed = now < fight.slowUntil ? Math.max(.05, 1 - fight.slow) : 1;
     for (const mob of fight.nightMobs) {
@@ -1166,6 +1222,12 @@ const battleFormulas = (() => {
       if (fight) {
         if (target.night) spell.nightPlan = nightSpellPlan(spell, target);
         else spell.plan = hitPlan(spell);
+        if (target.storyChampion) {
+          const key = weaponSpells.has(skill.id) ? "defense" : "mres";
+          const base = hitValue(skill, build, target, 1);
+          const enhanced = hitValue(skill, build, target.storyChampion, 1);
+          spell.championDamageShare = target.storyChampion[key] !== target[key] && base > 0 ? enhanced / base : 1;
+        }
       }
       if (practiceTargets) {
         spell.plan = practicePlan(spell, practiceTargets, target).map(event =>
@@ -1236,7 +1298,9 @@ const battleFormulas = (() => {
             fight.duelHits.push({ damage, canReflect: true, weapon: true });
           } else {
             const dealt = fight.damageDealt;
-            damageTarget(fight, damage);
+            const focus = fight.nightMobs?.findIndex(mob => mob.hp > 0) ?? 0;
+            const toughTarget = fight.nightMobs?.[focus]?.champion;
+            damageTarget(fight, toughTarget ? dungeonWeapon(build, toughTarget) : damage, false, focus);
             applyHealing(fight, (target.night ? fight.damageDealt - dealt : damage) * nonnegative(build.combat.lifeStealRatio));
           }
         }
@@ -1454,5 +1518,5 @@ const battleFormulas = (() => {
     return result;
   }
 
-  return { normalize, loadout, storyTargets, storyApproach, pvpHealthScale, targetForMode, adventureTarget, arenaTarget, arenaFight, calculate, dungeonSpell, dungeonWeapon, incomingHit, healAmount, overflowMultiplier, singleTargetMode, practiceRun, manaRun, stationaryRun, circlingRun, winScenarios, titanRules, nightRules, nightTarget, clanTarget, clanBuffPercent, clanDamageMultiplier, circleDefaults };
+  return { normalize, loadout, storyTargets, storyApproach, storyIncoming, pvpHealthScale, targetForMode, adventureTarget, arenaTarget, arenaFight, calculate, dungeonSpell, dungeonWeapon, incomingHit, healAmount, overflowMultiplier, singleTargetMode, practiceRun, manaRun, stationaryRun, circlingRun, winScenarios, titanRules, nightRules, nightTarget, clanTarget, clanBuffPercent, clanDamageMultiplier, circleDefaults };
 })();
