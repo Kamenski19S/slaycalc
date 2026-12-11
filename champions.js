@@ -5,7 +5,7 @@ const clanChampions = (() => {
   const selfCasts = new Set(["magic-shield", "minor-heal", "reflection", "berserk"]);
   const radii = {
     meteor: 3, fireball: 1.5, "chain-lightning": 4, "frozen-orb": 7, blizzard: 5.5,
-    "black-hole": 4, "blade-storm": 4, implosion: 4, "echo-stomp": 4, "cleave-splash": 3,
+    "black-hole": 3.5, "blade-storm": 4, implosion: 4, "echo-stomp": 4, "cleave-splash": 3,
     "arcane-beam": 1.6, doom: 3.2, "magic-missile": 3, "blink-strike": 3,
   };
   const positional = new Set(["meteor", "blizzard", "black-hole", "echo-stomp"]);
@@ -74,7 +74,7 @@ const clanChampions = (() => {
       const own = battleFormulas.loadout(hero.character, mode);
       const maxHp = own.combat.maxHp;
       return {
-        ...hero, side, index: side * 5 + index, own, build: own, maxHp, hp: maxHp, 
+        ...hero, side, index: side * 5 + index, echo: battleFormulas.echoStats(own), own, build: own, maxHp, hp: maxHp, 
         x: (side ? 1 : -1) * (3 + hero.row * 3), y: (hero.line - 2) * 3,
         mana: own.usableMana, minMana: own.usableMana, next: new Map(), waiting: new Set(), delays: new Map(),
         spent: 0, damage: 0, blocked: 0, healed: 0, support: 0,
@@ -94,15 +94,24 @@ const clanChampions = (() => {
       hero.hp += restored;
       hero.healed += restored;
     };
-    function hit(hero, foe, amount, counter = false, weapon = false) {
+    function hit(hero, foe, amount, counter = false, weapon = false, magical = false) {
       if (!foe.hp || !(amount > 0)) return;
-      const reflect = time < foe.reflectUntil ? foe.reflection : undefined;
-      const rageWard = !weapon && time < foe.berserkUntil ? foe.berserk.magicReduction / 100 : 0;
+      let reflect = time < foe.reflectUntil ? foe.reflection : undefined;
+      const rageWard = magical && time < foe.berserkUntil ? foe.berserk.magicReduction / 100 : 0;
       const reduced = amount * damageScale * (1 - finite(reflect?.reduction) / 100) * (1 - rageWard);
-      const absorbed = Math.min(reduced, foe.shield);
-      foe.shield -= absorbed;
+      const impact = battleFormulas.berserkImpact(weapon && time < hero.berserkUntil ? hero.berserk : undefined,
+        foe.mana, foe.build.usableMana);
+      foe.mana -= impact.burned;
+      foe.minMana = Math.min(foe.minMana, foe.mana);
+      const damage = reduced + impact.damage * damageScale;
+      const absorbed = Math.min(damage, foe.shield / impact.shred);
+      foe.shield = Math.max(0, foe.shield - absorbed * impact.shred);
+      if (absorbed > 0 && !foe.shield && impact.breaksReflection) {
+        foe.reflectUntil = time;
+        reflect = undefined;
+      }
       foe.blocked += absorbed + amount * damageScale - reduced;
-      const dealt = Math.min(foe.hp, reduced - absorbed);
+      const dealt = Math.min(foe.hp, damage - absorbed);
       foe.hp = Math.max(0, foe.hp - dealt);
       hero.damage += dealt;
       if (weapon) heal(hero, dealt * finite(hero.build.combat.lifeStealRatio));
@@ -179,7 +188,9 @@ const clanChampions = (() => {
         const movable = time >= hero.stopUntil;
         if (movable && gap > 0 && (gap > reach || (ranged && gap < .75 * reach))) {
           const direction = gap > reach ? 1 : -1;
-          const movement = Math.min(Math.abs(gap - (direction > 0 ? reach : .75 * reach)), (finite(stats.speed) || 4) * slowed * step);
+          const gravity = time < hero.gravityUntil ? 1 - hero.gravitySlow : 1;
+          const movement = Math.min(Math.abs(gap - (direction > 0 ? reach : .75 * reach)),
+            (finite(stats.speed) || 4) * slowed * gravity * step);
           hero.x += direction * (foe.x - hero.x) / gap * movement;
           hero.y += direction * (foe.y - hero.y) / gap * movement;
         }
@@ -233,7 +244,8 @@ const clanChampions = (() => {
             hero.next.set(id, time + Math.max(spell.cd, spell.duration));
           } else if (id === "berserk") {
             hero.berserk = spell;
-            hero.berserkUntil = time + 9 + skill.ranks[2];
+            hero.berserkUntil = time + spell.duration;
+            hero.next.set(id, time + Math.max(spell.cd, spell.duration));
           } else if (id === "freeze" || id === "time-warp" || id === "curse") {
             if (id === "freeze") foe.stopUntil = Math.max(foe.stopUntil, time + spell.freeze);
             if (id === "time-warp") { foe.slow = spell.slow / 100; foe.slowUntil = time + spell.duration; }
@@ -241,16 +253,25 @@ const clanChampions = (() => {
             foe.vulnerabilityUntil = time + (spell.vulnDuration ?? spell.duration);
           }
           if (!spell.plan.length) continue;
-          const radius = radii[id] ?? 0;
+          const variants = [{ delay: 0, share: 1 }, ...battleFormulas.echoPackets(hero.echo, hero, id, time)];
+          const radius = (radii[id] ?? 0) * (id === "black-hole"
+            ? (1 + .15 * skill.ranks[2]) * ([1.6, .75][skill.evolution] ?? 1) : 1);
           const area = radius > 0 ? foes.filter(enemy => distance(foe, enemy) <= radius) : [foe];
           area.forEach((enemy, index) => {
             const shot = enemy === foe ? spell : plan(hero, enemy).spells.find(entry => entry.skill.id === id);
             const hits = shot.splashPlans?.[index] ?? (index === 0 ? shot.plan : []);
-            for (const { delay, damage } of hits) {
-              hero.pending.push({ hero, foe: enemy, damage: damage * boost, at: time + delay,
-                area: positional.has(id) ? { x: foe.x, y: foe.y, radius } : undefined,
-                stun: finite(spell.stun) });
+            const location = positional.has(id) ? { x: foe.x, y: foe.y, radius } : undefined;
+            for (const { delay, damage } of hits) for (const variant of variants) {
+              hero.pending.push({ hero, foe: enemy, damage: damage * boost * variant.share, at: time + delay + variant.delay,
+                area: location, magical: !battleFormulas.isPhysicalSpell(id), stun: variant.delay ? 0 : finite(spell.stun),
+                gravity: variant.delay || id !== "black-hole" ? 0 : spell.areaSlow / 100,
+                gravityDuration: spell.interval + .2 });
             }
+            if (id === "black-hole" && spell.afterSlow) hero.pending.push({
+              hero, foe: enemy, damage: 0, at: time + spell.duration, area: location,
+              gravity: spell.afterSlow / 100, gravityDuration: spell.afterSlowDuration,
+              gravityVuln: spell.vuln / 100, gravityVulnDuration: spell.vulnDuration,
+            });
           });
         }
       }
@@ -264,8 +285,17 @@ const clanChampions = (() => {
       }
       for (const packet of packets) {
         const { hero, foe } = packet;
-        const multiplier = time < foe.vulnerabilityUntil ? 1 + foe.vulnerability : 1;
-        hit(hero, foe, packet.damage * multiplier, false, packet.weapon);
+        let multiplier = time < foe.vulnerabilityUntil ? 1 + foe.vulnerability : 1;
+        if (time < foe.gravityVulnUntil) multiplier *= 1 + foe.gravityVuln;
+        hit(hero, foe, packet.damage * multiplier, false, packet.weapon, packet.magical);
+        if (packet.gravity && foe.hp) {
+          foe.gravitySlow = packet.gravity;
+          foe.gravityUntil = time + packet.gravityDuration;
+        }
+        if (packet.gravityVuln && foe.hp) {
+          foe.gravityVuln = packet.gravityVuln;
+          foe.gravityVulnUntil = time + packet.gravityVulnDuration;
+        }
         if (packet.stun && foe.hp) foe.stopUntil = Math.max(foe.stopUntil, time + packet.stun);
       }
       packets.length = 0;

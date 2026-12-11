@@ -34,6 +34,7 @@ const battleFormulas = (() => {
     "blink-strike": 3, "black-hole": 1,
   };
   const weaponSpells = new Set(["blade-storm", "cleave-splash"]);
+  const echoExcluded = new Set(["arcane-beam", "blade-storm", "blink-strike", "freeze", "time-warp", "berserk"]);
   const accuracySpells = new Set(["fireball", "chain-lightning", "frozen-orb", "arcane-beam", "doom",
     "cleave-splash", "magic-missile", "curse", "blink-strike"]);
   const duelCoefficients = {
@@ -496,6 +497,8 @@ const battleFormulas = (() => {
         };
       }
       case "berserk": return {
+        duration: 9 + c + (evolution === 2 ? 3 : 0),
+        breaksReflection: Boolean(b),
         movement: 28 * growth * expect(evolution, [.5, 1, 1.4]),
         attackSpeed: 9 * growth * expect(evolution, [.5, 1.8, 1]),
         magicReduction: Math.min(50, 27 * growth * (evolution === 1 ? .5 : 1)),
@@ -525,6 +528,12 @@ const battleFormulas = (() => {
         threshold: expect(evolution, [25, 45], f ? 40 : 35),
         icd: expect(evolution, [35, 15], 25 - 2 * e) * recoveryLevel(level),
         shield: (.1 * maxHp + 3 * magicPower) * growth * (1 + .1 * a) * expect(evolution, [1.8, .65]),
+      };
+      case "black-hole": return {
+        duration: expect(evolution, [7, 4], 5), interval: evolution === 0 ? .7 : 1,
+        areaSlow: evolution === 2 ? 95 : 0, areaSlowBoss: evolution === 2 ? 20 : 0,
+        afterSlow: d ? 50 : 0, afterSlowBoss: d ? 10 : 0, afterSlowDuration: d ? 1.5 : 0,
+        vuln: d ? 15 : 0, vulnBoss: d ? 6 : 0, vulnDuration: d ? 3 : 0,
       };
       case "arcane-echo": {
         const delay = Math.max(.05, .35 - .1 * e);
@@ -803,7 +812,31 @@ const battleFormulas = (() => {
       (1 + nonnegative(build.combat.doubleStrikeChance));
   }
 
-  function damageTarget(fight, damage, directBoss = false, targetIndex = 0) {
+  function berserkImpact(buff, mana, capacity) {
+    const burned = Math.min(mana, capacity * (buff?.manaBurn ?? 0) / 100);
+    return { burned, damage: burned * .5, shred: 1 + (buff?.shieldBonus ?? 0) / 100,
+      breaksReflection: !!buff?.breaksReflection };
+  }
+
+  function echoPackets(echo, state, id, now, roll) {
+    if (!echo || echoExcluded.has(id) || now < (state.nextEcho ?? 0)) return [];
+    const chance = echo.chance / 100;
+    if (!(chance > 0) || (roll && roll() >= chance)) return [];
+    // The deterministic tables use expected damage. Dungeon runs use a seeded roll.
+    const share = roll ? 1 : chance;
+    state.nextEcho = now + echo.icd * share;
+    const packets = [{ delay: echo.delay, share: share * echo.echoPower / 100 }];
+    if (echo.echoChance && (!roll || roll() < echo.echoChance / 100)) packets.push({ delay: echo.repeatDelay,
+      share: share * (roll ? 1 : echo.echoChance / 100) * echo.echoPower2 / 100 });
+    return packets;
+  }
+
+  function echoStats(build) {
+    const skill = build.skills.find(entry => entry.id === "arcane-echo");
+    return skill ? utility(skill, build.combat) : undefined;
+  }
+
+  function damageTarget(fight, damage, directBoss = false, targetIndex = 0, magical = false) {
     if (fight.nightMobs) {
       const mob = fight.nightMobs[targetIndex];
       if (!mob?.hp) return;
@@ -825,7 +858,7 @@ const battleFormulas = (() => {
       return;
     }
     if (fight.duelHits) {
-      fight.duelHits.push({ damage, canReflect: !directBoss });
+      fight.duelHits.push({ damage, canReflect: !directBoss, magical });
       return;
     }
     if (fight.pillarHealth > 0) {
@@ -895,36 +928,52 @@ const battleFormulas = (() => {
       fight.vulnerableUntil = now + spell.duration;
       fight.vulnerability = 1 + (target.boss ? spell.vulnBoss : spell.vuln) / 100;
     } else if (id === "berserk") {
-      fight.berserkUntil = now + (9 + ranks[2] + (evolution === 2 ? 3 : 0));
+      fight.berserkUntil = now + spell.duration;
+      fight.berserk = spell;
       fight.berserkAttackSpeed = (spell.attackSpeed ?? 0) / 100;
     } else if (id === "curse") {
       fight.curseUntil = now + spell.duration;
       fight.curseMultiplier = 1 + (target.boss ? spell.vulnBoss : spell.vuln) / 100;
     }
     const boost = overflowMultiplier(build.overflow, manaRatio);
+    const plan = target.night ? spell.nightPlan : spell.plan;
+    const echoes = plan.length ? echoPackets(fight.echo, fight, id, now) : [];
+    const impacts = [{ delay: 0, share: 1 }, ...echoes];
+    if (id === "black-hole" && spell.vuln) enqueue(spell.duration, { blackHole: spell, group: fight.storyPacks });
     if (target.night) {
       const activeStoryMobs = target.storyPack ? fight.nightMobs.filter(mob => mob.hp > 0) : fight.nightMobs;
       for (const { delay, damage, targetIndex } of spell.nightPlan) {
         const mob = activeStoryMobs[targetIndex];
         if (!mob?.hp) continue;
-        enqueue(delay, { damage: damage * boost * (mob.champion ? spell.championDamageShare : 1), spell, mob });
+        for (const impact of impacts) enqueue(delay + impact.delay,
+          { damage: damage * boost * impact.share * (mob.champion ? spell.championDamageShare : 1), spell, mob, echo: impact.delay > 0 });
       }
       return;
     }
     const hitShare = (spell.hitChance ?? 100) / 100;
-    for (const { delay, damage } of spell.plan) enqueue(delay, { damage: damage * boost * hitShare, spell });
+    for (const { delay, damage } of spell.plan) for (const impact of impacts) {
+      enqueue(delay + impact.delay, { damage: damage * boost * hitShare * impact.share, spell, echo: impact.delay > 0 });
+    }
   }
 
   function applyTargetEvents(fight, step, now, target) {
     const events = fight.events[step] ?? [];
     delete fight.events[step];
     for (const event of events) {
+      if (event.blackHole) {
+        if (target.storyPack && event.group !== fight.storyPacks) continue;
+        const { vuln, vulnBoss, vulnDuration } = event.blackHole;
+        fight.blackHoleVulnerability = 1 + (target.boss ? vulnBoss : vuln) / 100;
+        fight.blackHoleUntil = now + vulnDuration;
+        continue;
+      }
       if (event.healing) {
         applyHealing(fight, event.healing);
         continue;
       }
       const { spell } = event;
       let multiplier = now < fight.vulnerableUntil ? fight.vulnerability : 1;
+      if (now < fight.blackHoleUntil) multiplier *= fight.blackHoleVulnerability;
       if (now < fight.curseUntil) {
         const baseAura = spell.auraVulnerability;
         multiplier *= Math.max(fight.curseMultiplier, baseAura) / baseAura;
@@ -940,10 +989,11 @@ const battleFormulas = (() => {
       if (spell.skill.id === "magic-missile" && now < fight.disabledUntil && spell.stunnedBonus) {
         multiplier *= 1 + spell.stunnedBonus / 100;
       }
-      damageTarget(fight, event.damage * multiplier, false, mob ? fight.nightMobs.indexOf(mob) : 0);
+      damageTarget(fight, event.damage * multiplier, false, mob ? fight.nightMobs.indexOf(mob) : 0,
+        !weaponSpells.has(spell.skill.id));
       if (!fight.nightMobs && fight.bossHp <= 0) return;
       const stun = target.boss ? spell.stunBoss : spell.stun;
-      if (stun) fight.disabledUntil = Math.max(fight.disabledUntil, now + stun);
+      if (stun && !event.echo) fight.disabledUntil = Math.max(fight.disabledUntil, now + stun);
     }
   }
 
@@ -982,7 +1032,7 @@ const battleFormulas = (() => {
       }
       attack.credit -= 1;
       fight.specialHits++;
-      mana = resolveEnemyHit(fight, build, target, now, mana, attack.hit, attack.title);
+      mana = resolveEnemyHit(fight, build, target, now, mana, attack.hit, attack.title, undefined, false, { magical: true });
       if (attack.stun) fight.heroDisabledUntil = now + attack.stun;
       if (attack.slow) fight.heroSlowedUntil = now + attack.slow;
     }
@@ -1056,7 +1106,7 @@ const battleFormulas = (() => {
       while (fight.storyBlasts.length && fight.storyBlasts[0].time <= now + 1e-8) {
         const blast = fight.storyBlasts.shift();
         if (fight.hp > 0 && enemyHitLands(fight, movement)) {
-          mana = resolveEnemyHit(fight, build, target, now, mana, blast.damage, "Взрыв усиленного моба", false);
+          mana = resolveEnemyHit(fight, build, target, now, mana, blast.damage, "Взрыв усиленного моба", false, false, { magical: true });
         }
       }
     }
@@ -1115,7 +1165,7 @@ const battleFormulas = (() => {
       fight.nextTowerMagic += 3;
       if (fight.hp > 0) {
         const hit = incomingHit(build, { ...target, attackPower: target.magicAttackPower }, true);
-        if (Number.isFinite(hit)) mana = resolveEnemyHit(fight, build, target, now, mana, hit, "Магический удар стража");
+        if (Number.isFinite(hit)) mana = resolveEnemyHit(fight, build, target, now, mana, hit, "Магический удар стража", undefined, false, { magical: true });
       }
     }
     if (readyPhysical) {
@@ -1147,16 +1197,21 @@ const battleFormulas = (() => {
     return resolveEnemyHit(fight, build, target, now, mana, fight.incoming);
   }
 
-  function resolveEnemyHit(fight, build, target, now, mana, damage, source, canReflect = !target.titan, pure = false) {
+  function resolveEnemyHit(fight, build, target, now, mana, damage, source, canReflect = !target.titan, pure = false, attack) {
     fight.enemyHits++;
     if (!pure && now < fight.reflectUntil) damage *= 1 - (fight.reflection.reduction ?? 0) / 100;
     if (!pure && now < fight.breakReductionUntil) damage *= 1 - fight.breakReduction;
+    if (!pure && attack?.magical && now < fight.berserkUntil) damage *= 1 - fight.berserk.magicReduction / 100;
+    const impact = berserkImpact(attack?.berserk, mana, build.usableMana);
+    mana -= impact.burned;
+    damage += impact.damage * (attack?.escalation ?? 1);
     const hasShield = fight.shield > 0;
-    const absorbed = Math.min(damage, fight.shield);
-    fight.shield -= absorbed;
+    const absorbed = Math.min(damage, fight.shield / impact.shred);
+    fight.shield = Math.max(0, fight.shield - absorbed * impact.shred);
     fight.blocked += absorbed;
     let toHealth = damage - absorbed;
     if (hasShield && fight.shield <= 0) {
+      if (impact.breaksReflection) fight.reflectUntil = now;
       fight.breakReductionUntil = now + .4;
       if (fight.breakHealing) applyHealing(fight, fight.breakHealing);
       if (fight.breakBlast > 0) damageTarget(fight, fight.breakBlast);
@@ -1167,11 +1222,11 @@ const battleFormulas = (() => {
       reflection.budget -= returned;
       damageTarget(fight, returned, true);
     }
-    if ((target.night || target.clan === "tower") && toHealth >= fight.hp) {
+    if ((target.night || target.clan === "tower" || target.pvp) && toHealth >= fight.hp) {
       const previousShield = fight.shield;
       mana = raiseBarrier(fight, build, now, mana, true);
-      const rescued = Math.min(toHealth, Math.max(0, fight.shield - previousShield));
-      fight.shield -= rescued;
+      const rescued = Math.min(toHealth, Math.max(0, fight.shield - previousShield) / impact.shred);
+      fight.shield = Math.max(0, fight.shield - rescued * impact.shred);
       fight.blocked += rescued;
       toHealth -= rescued;
     }
@@ -1240,6 +1295,9 @@ const battleFormulas = (() => {
     const weapon = normalize({ id: "cleave-splash", level: 1 });
     let battleTarget = target;
     let weaponHit = fight ? hitValue(weapon, build, target, 1) : 0;
+    if (fight) fight.echo = echoStats(build);
+    const practiceEcho = practiceTargets ? echoStats(build) : undefined;
+    const echoState = {};
     const defensePassive = build.skills.find(skill => skill.id === "emergency-barrier");
     const trace = [];
     let mana = build.usableMana;
@@ -1330,8 +1388,9 @@ const battleFormulas = (() => {
         if (fight) castAtTarget(fight, spell, now, step, interval, mana / build.usableMana, build, battleTarget);
         if (practiceTargets && spell.plan.length) {
           const boost = overflowMultiplier(build.overflow, mana / build.usableMana);
-          for (const event of spell.plan) {
-            if (now + event.delay < duration) spell.practiceDamage += event.damage * boost;
+          const impacts = [{ delay: 0, share: 1 }, ...echoPackets(practiceEcho, echoState, id, now)];
+          for (const event of spell.plan) for (const impact of impacts) {
+            if (now + event.delay + impact.delay < duration) spell.practiceDamage += event.damage * boost * impact.share;
           }
         }
         const uptime = ["magic-shield", "reflection", "berserk"].includes(id)
@@ -1408,12 +1467,13 @@ const battleFormulas = (() => {
         for (const [index, hits] of hitsByFighter.entries()) {
           const attacker = fighters[index];
           const defender = fighters[1 - index];
-          for (const { damage, canReflect, weapon } of hits) {
+          for (const { damage, canReflect, weapon, magical } of hits) {
             if (!(defender.fight.hp > 0)) break;
             const before = defender.fight.hp;
             const hit = damage * (counter ? 1 : escalation);
             mana[1 - index] = resolveEnemyHit(defender.fight, defender.build, defender.target, now,
-              mana[1 - index], hit, undefined, canReflect && !counter);
+              mana[1 - index], hit, undefined, canReflect && !counter, false,
+              { magical, escalation, berserk: weapon && now < attacker.fight.berserkUntil ? attacker.fight.berserk : undefined });
             const dealt = before - defender.fight.hp;
             attacker.fight.damageDealt += dealt;
             if (weapon && attacker.fight.hp > 0) applyHealing(attacker.fight, dealt * nonnegative(attacker.build.combat.lifeStealRatio));
@@ -1518,5 +1578,5 @@ const battleFormulas = (() => {
     return result;
   }
 
-  return { normalize, loadout, storyTargets, storyApproach, storyIncoming, pvpHealthScale, targetForMode, adventureTarget, arenaTarget, arenaFight, calculate, dungeonSpell, dungeonWeapon, incomingHit, healAmount, overflowMultiplier, singleTargetMode, practiceRun, manaRun, stationaryRun, circlingRun, winScenarios, titanRules, nightRules, nightTarget, clanTarget, clanBuffPercent, clanDamageMultiplier, circleDefaults };
+  return { normalize, loadout, berserkImpact, echoStats, echoPackets, isPhysicalSpell: id => weaponSpells.has(id), storyTargets, storyApproach, storyIncoming, pvpHealthScale, targetForMode, adventureTarget, arenaTarget, arenaFight, calculate, dungeonSpell, dungeonWeapon, incomingHit, healAmount, overflowMultiplier, singleTargetMode, practiceRun, manaRun, stationaryRun, circlingRun, winScenarios, titanRules, nightRules, nightTarget, clanTarget, clanBuffPercent, clanDamageMultiplier, circleDefaults };
 })();

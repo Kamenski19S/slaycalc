@@ -182,7 +182,8 @@ const dungeonSimulator = (() => {
     state.mana = state.build.usableMana;
     const initialMana = state.mana;
     let minMana = initialMana, spent = 0, firstDelay, shield = 0, shieldUntil = 0, barrierAt = 0;
-    let reflect, reflectUntil = 0, berserkUntil = 0, echoAt = 0;
+    let reflect, reflectUntil = 0, berserkUntil = 0, berserkAttackSpeed = 0;
+    const echoState = {};
     let nextWeapon = 0, nextPack = 0, experience = 0, upgrades = 0, revives = 2, resumeAt = 0;
     let openedChests = 0, chestCrystals = 0, magicCards = 0, firstChoice;
     const plannedChests = config.mode === "mine" ? config.chests ?? 0 : 0;
@@ -253,7 +254,7 @@ const dungeonSimulator = (() => {
         const amount = battleFormulas.dungeonWeapon(build, target.target) * (.8 + .4 * random());
         inflict(target, amount);
         state.hp = Math.min(combat.maxHp, state.hp + amount * combat.lifeStealRatio);
-        nextWeapon = time + build.attackDelay / (time < berserkUntil ? 1.1 : 1);
+        nextWeapon = time + build.attackDelay / (time < berserkUntil ? 1 + berserkAttackSpeed : 1);
       }
       const neighbors = state.enemies.filter(enemy => enemy !== target && enemy.hp > 0).slice(0, config.pack - 1);
       const count = neighbors.length + 1;
@@ -286,25 +287,30 @@ const dungeonSimulator = (() => {
         if (id === "minor-heal") state.hp = Math.min(combat.maxHp, state.hp + battleFormulas.healAmount(skill, state.hp, combat.maxHp));
         if (id === "magic-shield") { shield = Math.max(shield, spell.shield); shieldUntil = time + spell.duration; }
         if (id === "reflection") { reflect = { ...spell }; reflectUntil = time + spell.duration; }
-        if (id === "berserk") berserkUntil = time + 9;
+        if (id === "berserk") {
+          berserkUntil = time + spell.duration;
+          berserkAttackSpeed = spell.attackSpeed / 100;
+        }
         if (id === "freeze") target.blockedUntil = time + (target.boss ? spell.freezeBoss : spell.freeze);
         if (id === "curse" || id === "freeze" || id === "time-warp") {
           target.vulnerability = 1 + (target.boss ? spell.vulnBoss : spell.vuln) / 100;
           target.vulnerableUntil = time + (spell.vulnDuration ?? spell.duration);
         }
         if (id === "time-warp") target.weakenedUntil = time + spell.duration;
-        let boost = battleFormulas.overflowMultiplier(build.overflow, state.mana / build.usableMana) * (.8 + .4 * random());
-        const echo = build.skills.find(entry => entry.id === "arcane-echo");
-        if (echo && spell.plan.length && time >= echoAt && random() < (.08 + .004 * (echo.level - 1))) {
-          boost *= 1.5;
-          echoAt = time + 2;
-        }
+        const boost = battleFormulas.overflowMultiplier(build.overflow, state.mana / build.usableMana) * (.8 + .4 * random());
+        const echoes = spell.plan.length
+          ? battleFormulas.echoPackets(battleFormulas.echoStats(build), echoState, id, time, random) : [];
+        const impacts = [{ delay: 0, share: 1 }, ...echoes];
         const send = (enemy, hit, delay) => {
-          if (!delay) inflict(enemy, hit * boost);
-          else {
-            const tick = step + Math.max(1, Math.round(delay / stepSeconds));
-            if (!events.has(tick)) events.set(tick, []);
-            events.get(tick).push({ enemy, damage: hit * boost });
+          for (const impact of impacts) {
+            const at = delay + impact.delay;
+            const damage = hit * boost * impact.share;
+            if (!at) inflict(enemy, damage);
+            else {
+              const tick = step + Math.max(1, Math.round(at / stepSeconds));
+              if (!events.has(tick)) events.set(tick, []);
+              events.get(tick).push({ enemy, damage });
+            }
           }
         };
         for (const event of spell.plan) send(target, event.damage, event.delay);
