@@ -7,12 +7,12 @@
   <title>SlayCalc — калькулятор SlayLands</title>
   <link rel="stylesheet" href="./styles.css?v=night-arena">
   <script defer src="./spell-data.js?v=spell-catalog"></script>
-  <script defer src="./battle-formulas.js?v=clan-fights"></script>
+  <script defer src="./battle-formulas.js?v=frontier-build"></script>
   <script defer src="./compact-select.js?v=compact-menus"></script>
   <script defer src="./spell-calculator.js?v=compact-menus"></script>
-  <script defer src="./build-advice.js?v=clan-fights"></script>
+  <script defer src="./build-advice.js?v=frontier-build"></script>
   <script defer src="./dungeon-simulator.js?v=dungeon-cards"></script>
-  <script defer src="./app.js?v=clan-fights"></script>
+  <script defer src="./app.js?v=frontier-build"></script>
 </head>
 <body data-screen="home">
   <div class="splash" id="splash" aria-hidden="true" hidden>
@@ -121,6 +121,14 @@
                 <label class="mode-label" id="night-start-field" hidden>Старт с отметки <input id="night-start" type="text" placeholder="0:00" maxlength="10" autocomplete="off" disabled></label>
                 <label class="mode-label" id="titan-curse-field" hidden>Проклятие, % HP/с <input id="titan-curse" type="number" min="2" max="4" step="any" inputmode="decimal" disabled></label>
                 <button class="primary analysis-submit" id="analysis-submit" type="submit">Рассчитать волну</button>
+              </div>
+              <div class="build-switch" id="frontier-options" role="group" aria-label="Цели для проверки Рубежа" hidden>
+                <span class="mode-label">Целей</span>
+                <button class="text-button" type="button" data-frontier-targets="1" aria-pressed="false" aria-label="1 цель на Рубеже">1</button>
+                <button class="text-button" type="button" data-frontier-targets="3" aria-pressed="false" aria-label="3 цели на Рубеже">3</button>
+                <button class="text-button" type="button" data-frontier-targets="5" aria-pressed="true" aria-label="5 целей на Рубеже">5</button>
+                <button class="text-button" type="button" data-frontier-targets="10" aria-pressed="false" aria-label="10 целей на Рубеже">10</button>
+                <button class="text-button" type="button" data-advice="shortage">Подобрать заклинания</button>
               </div>
               <div id="clan-options" hidden>
                 <div class="build-switch" role="group" aria-label="Баф Алтаря">

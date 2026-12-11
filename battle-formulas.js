@@ -248,6 +248,7 @@ const battleFormulas = (() => {
 
   function targetForMode(character, mode, selectedWave) {
     if (mode === "nightSlot") return nightTarget(nightRules);
+    if (mode === "frontierSlot") return { frontier: true, boss: false };
     if (mode === "clanTowerSlot") return clanTarget({ clan: "tower", clanFloor: 1 });
     if (mode === "clanBossSlot") return clanTarget({ clan: "boss", boss: true, respawnDelay: 0 });
     if (mode === "titanSlot") {

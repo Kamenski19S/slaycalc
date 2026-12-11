@@ -555,6 +555,19 @@ const rotationMana = document.querySelector("#rotation-mana");
 const rotationGroupNote = document.querySelector("#rotation-group-note");
 const rotationRows = document.querySelector("#rotation-rows");
 let groupSize = 1;
+let frontierGroupSize = 5;
+const frontierTargets = [...document.querySelectorAll("[data-frontier-targets]")];
+
+function selectFrontierTargets(count) {
+  frontierGroupSize = count;
+  const calculation = getCalculation();
+  renderRotation(calculation);
+  renderAnalysis(calculation);
+}
+
+for (const choice of frontierTargets) {
+  choice.addEventListener("click", () => selectFrontierTargets(Number(choice.dataset.frontierTargets)));
+}
 
 for (const view of buildViews) {
   view.addEventListener("click", () => {
@@ -567,8 +580,12 @@ for (const view of buildViews) {
 }
 for (const choice of rotationTargets) {
   choice.addEventListener("click", () => {
-    groupSize = Number(choice.dataset.targets);
-    renderRotation(getCalculation());
+    if (mode.value === "frontierSlot") {
+      selectFrontierTargets(Number(choice.dataset.targets));
+    } else {
+      groupSize = Number(choice.dataset.targets);
+      renderRotation(getCalculation());
+    }
   });
 }
 
@@ -589,7 +606,7 @@ function renderRotation(calculation) {
   if (!calculation || rotationPanel.hidden) return;
   const { build, target } = calculation;
   const solo = battleFormulas.singleTargetMode(build.mode);
-  const count = solo ? 1 : groupSize;
+  const count = solo ? 1 : target.frontier ? frontierGroupSize : groupSize;
   for (const choice of rotationTargets) {
     choice.disabled = solo && Number(choice.dataset.targets) > 1;
     choice.setAttribute("aria-pressed", String(Number(choice.dataset.targets) === count));
@@ -610,8 +627,10 @@ function renderRotation(calculation) {
     rotationMana.textContent = "Старт " + compactNumber.format(build.usableMana) +
       " · Восстановилось " + compactNumber.format(restored) + " · Осталось " + compactNumber.format(estimate.mana);
   }
-  rotationGroupNote.hidden = count === 1;
-  rotationGroupNote.textContent = target.night
+  rotationGroupNote.hidden = count === 1 && !target.frontier;
+  rotationGroupNote.textContent = target.frontier
+    ? "Выбери здесь, по скольким целям сравнивать сборки. Верхняя таблица показывает урон за минуту."
+    : target.night
     ? "Здесь число целей задаёт проверку урона за минуту. Число мобов в бою задаётся в параметрах Ночи."
     : "Группа учитывается в этой таблице. В разборе боя ниже — один противник.";
   rotationRows.replaceChildren(...build.skills.map(skill => {
@@ -647,14 +666,14 @@ function getCalculation() {
   const settings = { ...baseTarget, ...custom };
   const target = baseTarget.night ? battleFormulas.nightTarget(settings) :
     baseTarget.clan ? battleFormulas.clanTarget(settings) : battleFormulas.adventureTarget(settings);
-  const qualifier = target.titan ? " · общая цель" : target.night ? " · старт " + nightClock(target.nightStart) + " · волна " + number.format(target.nightWave) : target.wave
+  const qualifier = target.frontier ? " · урон и мана" : target.titan ? " · общая цель" : target.night ? " · старт " + nightClock(target.nightStart) + " · волна " + number.format(target.nightWave) : target.wave
     ? " · волна " + number.format(target.wave) : target.adventure
       ? (Number.isFinite(target.health) ? " · заданный сценарий" : " · проверка маны") : " · до сопротивления цели";
   const clanLabel = target.clanBuff ? " · с бафом" : " · без бафа";
   const label = modes[key] + (target.clan
     ? (target.clan === "tower" ? " · этаж " + number.format(target.clanFloor) : "") + clanLabel : qualifier);
   const movement = selectedMovement.get(key) ?? battleFormulas.circleDefaults;
-  return { build, target, label, baseTarget, custom, movement };
+  return { build, target, label, baseTarget, custom, movement, frontierGroupSize };
 }
 
 const scenarioForm = document.querySelector("#analysis-scenario");
@@ -726,6 +745,8 @@ function syncScenario(calculation) {
   const night = !!calculation?.target.night;
   const hasWave = Number.isFinite(calculation?.target.wave);
   const clan = calculation?.target.clan;
+  const frontier = !!calculation?.target.frontier;
+  document.querySelector("#frontier-options").hidden = !frontier;
   analysisDuration.value = durationsByMode.get(mode.value) ?? (clan ? "60" : "30");
   compactSelects.refresh(analysisDuration);
   document.querySelector("#clan-options").hidden = !clan;
@@ -745,10 +766,10 @@ function syncScenario(calculation) {
   }
   document.querySelector("#clan-buff-note").textContent = (clan === "tower" ? "Штурм" : "Натиск") +
     " · +" + battleFormulas.clanBuffPercent + "% урона";
-  document.querySelector("#analysis-duration-field").hidden = titan;
+  document.querySelector("#analysis-duration-field").hidden = titan || frontier;
   document.querySelector("#titan-duration").hidden = !titan;
   document.querySelector("#titan-curse-field").hidden = !titan;
-  document.querySelector("#analysis-overrides").hidden = titan || night || clan === "tower";
+  document.querySelector("#analysis-overrides").hidden = titan || night || frontier || clan === "tower";
   document.querySelector("#night-settings").hidden = !night;
   nightStartInput.disabled = !night;
   nightStartInput.setCustomValidity("");
@@ -767,7 +788,7 @@ function syncScenario(calculation) {
   waveInput.value = hasWave ? String(calculation.target.wave) : "";
   for (const [key, input] of Object.entries(enemyInputs)) {
     const inputValue = calculation?.custom[key];
-    input.disabled = titan || night || clan === "tower" || (clan === "boss" && key === "health");
+    input.disabled = titan || night || frontier || clan === "tower" || (clan === "boss" && key === "health");
     input.closest("label").hidden = clan === "boss" && key === "health";
     input.value = Number.isFinite(inputValue) ? String(inputValue) : "";
     const typical = calculation?.baseTarget[key];
@@ -873,6 +894,23 @@ function renderFight(result, calculation, seconds, circling) {
   sheet.replaceChildren();
   if (calculation.target.titan) {
     renderTitan(result, heading, sheet, explanation, limit);
+    return;
+  }
+  if (calculation.target.frontier) {
+    heading.textContent = "Урон и мана на Рубеже";
+    if (result) {
+      const damage = run => run.spells.reduce((sum, spell) => sum + spell.practiceDamage, 0);
+      const one = calculation.frontierGroupSize === 1 ? result :
+        battleFormulas.practiceRun(calculation.build, calculation.target, 1, seconds);
+      const group = calculation.frontierGroupSize === 1 ?
+        battleFormulas.practiceRun(calculation.build, calculation.target, 5, seconds) : result;
+      const count = calculation.frontierGroupSize === 1 ? 5 : calculation.frontierGroupSize;
+      sheet.append(...metricCards({
+        single: "Урон по 1 цели / мин", crowd: "Урон по " + count + " целям / мин",
+      }, { single: Math.round(damage(one) * 60 / seconds), crowd: Math.round(damage(group) * 60 / seconds) }));
+    }
+    explanation.textContent = "Подбор сравнит позиции заклинаний и проверит запас маны за все 8 минут.";
+    limit.textContent = "Урон считается по условным целям до сопротивления. В бою результат зависит от волны и полученных усилений.";
     return;
   }
   if (calculation.target.clan) {
@@ -1031,21 +1069,28 @@ function renderAnalysis(calculation) {
   const castDetails = document.querySelector("#analysis-spells");
   const chart = document.querySelector("#mana-chart");
   const bars = document.querySelector("#mana-bars");
-  const seconds = calculation?.target.titan ? battleFormulas.titanRules.duration : Number(analysisDuration.value);
+  const frontier = !!calculation?.target.frontier;
+  const seconds = frontier ? 480 : calculation?.target.titan ? battleFormulas.titanRules.duration : Number(analysisDuration.value);
+  if (frontier) {
+    for (const choice of frontierTargets) {
+      choice.setAttribute("aria-pressed", String(Number(choice.dataset.frontierTargets) === frontierGroupSize));
+    }
+  }
   const standing = calculation && battleFormulas.stationaryRun(calculation.build, calculation.target, seconds);
   const circle = standing && battleFormulas.circlingRun(calculation.build, calculation.target, seconds, calculation.movement);
   renderCircleComparison(standing, circle, calculation?.movement);
   const circling = Boolean(circle && fightView.value === "circle");
   const encounter = circling ? circle : standing;
-  const result = encounter ?? (calculation && battleFormulas.practiceRun(calculation.build, calculation.target, 1, seconds));
+  const result = encounter ?? (calculation && battleFormulas.practiceRun(calculation.build, calculation.target, frontier ? frontierGroupSize : 1, seconds));
   circleSettings.hidden = !circle?.fight;
   circleAvoidInput.disabled = circleSettings.hidden;
   circleRangeInput.disabled = circleSettings.hidden;
+  document.querySelector("#analysis-submit").hidden = frontier;
   document.querySelector("#analysis-submit").textContent = calculation?.target.titan
     ? "Оценить попытку" : calculation?.target.night ? "Рассчитать выживание" : calculation?.target.wave ? "Рассчитать волну" : "Пересчитать";
   const singleFight = encounter?.fight && !calculation.target.titan && !calculation.target.night && !calculation.target.clan;
   targetLabel.textContent = (calculation?.label ?? "") + (singleFight ? " · 1 противник" : "");
-  const paths = renderFight(calculation?.target.clan ? result : encounter, calculation, seconds, circling) ?? [];
+  const paths = renderFight(calculation?.target.clan || frontier ? result : encounter, calculation, seconds, circling) ?? [];
   adviceContext = result ? {
     character: { ...combatCharacter, magic }, calculation, seconds, circling, result,
     alternative: circling ? standing : circle, paths,
@@ -1064,7 +1109,7 @@ function renderAnalysis(calculation) {
   const { build } = calculation;
   pills.append(...metricCards({ pool: "Доступно маны", regen: "Базовая мана/с", min: "Минимум маны" },
     { pool: build.usableMana, regen: build.regen, min: result.minimum }));
-  if (calculation.target.night || calculation.target.clan) {
+  if (calculation.target.night || calculation.target.clan || frontier) {
     pills.append(...metricCards({ spent: "Потрачено маны" }, { spent: result.spent }));
   }
   const delay = result.firstDelay;

@@ -511,21 +511,13 @@ const buildAdvice = (() => {
     return advice;
   }
 
-  async function clanAdvice(context, simulate, isCurrent) {
-    const { character: { magic }, calculation: { build: { mode }, target }, result } = context;
-    const damage = run => run.fight?.damageDealt ?? practiceDamage(run);
-    const score = run => [-waits(run), damage(run), run.minimum];
-    const compare = (a, b) => compareScores(score(b.run), score(a.run));
-    const slotsOf = list => Array.from({ length: 10 }, (_, index) =>
-      list.find(spell => spell[mode] === index + 1)?.id);
-    const keyOf = list => slotsOf(list).join("|");
-    const start = { magic, run: result };
-    const locked = magic.filter(spell => spell[mode] > 0 && (
-      spell.id === "arcane-echo" || (target.clan === "boss" &&
-        (spell.id === "curse" || (spell.id === "magic-shield" && !Number.isFinite(target.receivedHit))))));
-    const seen = new Set([keyOf(magic)]);
+  const slotsOf = (magic, mode) => Array.from({ length: 10 }, (_, index) =>
+    magic.find(spell => spell[mode] === index + 1)?.id);
+
+  async function searchSlotBuilds(start, mode, simulate, compare, locked, isCurrent, width = 3) {
+    const keyOf = magic => slotsOf(magic, mode).join("|");
+    const seen = new Set([keyOf(start.magic)]);
     let leaders = [start];
-    let best = start;
     let checked = 0;
     for (let round = 0; round < 3; round++) {
       const trials = leaders.slice();
@@ -544,29 +536,95 @@ const buildAdvice = (() => {
         }
       }
       trials.sort(compare);
-      best = trials[0];
       // Retain distinct spell combinations so one priority order cannot crowd out other builds.
       const sets = new Set();
       leaders = trials.filter(trial => {
-        const set = slotsOf(trial.magic).sort().join("|");
+        const set = slotsOf(trial.magic, mode).sort().join("|");
         if (sets.has(set)) return false;
         sets.add(set);
         return true;
-      }).slice(0, 3);
+      }).slice(0, width);
     }
+    return leaders;
+  }
+
+  function slotNotes(original, updated, mode) {
+    const previous = slotsOf(original, mode);
+    return slotsOf(updated, mode).flatMap((spell, index) => {
+      if (previous[index] === spell) return [];
+      const from = previous[index];
+      const action = spell ? "поставь «" + name(spell) + "»" + (from ? " вместо «" + name(from) + "»" : "") :
+        "сними «" + name(from) + "»";
+      return ["Слот " + (index + 1) + " · " + action + "."];
+    });
+  }
+
+  async function frontierAdvice(context, isCurrent) {
+    const { character, calculation: { build, target, frontierGroupSize }, result, seconds } = context;
+    const { magic } = character;
+    const count = frontierGroupSize;
+    const comparisonCount = count === 1 ? 5 : count;
+    const lockedIds = new Set(["magic-shield", "emergency-barrier", "minor-heal", "reflection",
+      "freeze", "time-warp", "curse", "berserk", "arcane-echo"]);
+    const locked = magic.filter(spell => spell[build.mode] > 0 && lockedIds.has(spell.id));
+    const evaluate = (spells, targets, duration) => battleFormulas.practiceRun(
+      battleFormulas.loadout({ ...character, magic: spells }, build.mode), target, targets, duration);
+    const score = run => [-waits(run), practiceDamage(run), run.minimum];
+    const compare = (a, b) => compareScores(score(b.run), score(a.run));
+    const sample = 60;
+    const start = { magic, run: evaluate(magic, count, sample) };
+    const leaders = await searchSlotBuilds(start, build.mode,
+      spells => evaluate(spells, count, sample), compare, locked, isCurrent, 5);
+    if (!isCurrent()) return [];
+    const baseline = { magic, run: result };
+    const trials = [baseline];
+    for (const leader of leaders) {
+      if (leader === start) continue;
+      const run = evaluate(leader.magic, count, seconds);
+      if (run) trials.push({ magic: leader.magic, run });
+    }
+    trials.sort(compare);
+    const best = trials[0];
+    const compact = new Intl.NumberFormat("ru", { notation: "compact", maximumFractionDigits: 2 });
+    const describe = ({ magic, run }) => {
+      const single = count === 1 ? run : evaluate(magic, 1, seconds);
+      const group = count === comparisonCount ? run : evaluate(magic, comparisonCount, seconds);
+      const dpm = estimate => compact.format(practiceDamage(estimate) * 60 / seconds);
+      return "в минуту по одной цели " + dpm(single) + ", по " + comparisonCount + " целям " + dpm(group) +
+        ". За 8 минут задержек маны " + waits(run) + ", нижний запас " + number.format(Math.round(run.minimum)) + ".";
+    };
+    const notes = ["Текущая сборка · " + describe(baseline)];
+    const gain = practiceDamage(best.run) - practiceDamage(result);
+    const meaningful = gain >= Math.max(1, practiceDamage(result) * .01);
+    if (best !== baseline && (waits(best.run) < waits(result) || meaningful)) {
+      notes.push("Лучший из проверенных вариантов · " + describe(best), ...slotNotes(magic, best.magic, build.mode));
+    } else if (gain > 0) {
+      notes.push("Прибавка урона от найденных перестановок меньше 1%. Для выбранного числа целей можно оставить текущие слоты.");
+    } else {
+      notes.push("Среди проверенных замен и перестановок не нашлось варианта с большим уроном без дополнительных задержек маны.");
+    }
+    if (locked.length) notes.push("Подбор сохраняет важные для боя заклинания: " +
+      locked.map(spell => "«" + name(spell.id) + "»").join(", ") + ".");
+    return notes;
+  }
+
+  async function clanAdvice(context, simulate, isCurrent) {
+    const { character: { magic }, calculation: { build: { mode }, target }, result } = context;
+    const damage = run => run.fight?.damageDealt ?? practiceDamage(run);
+    const score = run => [-waits(run), damage(run), run.minimum];
+    const compare = (a, b) => compareScores(score(b.run), score(a.run));
+    const start = { magic, run: result };
+    const locked = magic.filter(spell => spell[mode] > 0 && (
+      spell.id === "arcane-echo" || (target.clan === "boss" &&
+        (spell.id === "curse" || (spell.id === "magic-shield" && !Number.isFinite(target.receivedHit))))));
+    const [best] = await searchSlotBuilds(start, mode, simulate, compare, locked, isCurrent);
+    if (!best) return [];
     const names = new Intl.NumberFormat("ru", { notation: "compact", maximumFractionDigits: 2 });
     const describe = run => names.format(damage(run)) + " урона за " + sec(run.duration) +
       ", задержек маны " + waits(run) + ", минимум маны " + number.format(Math.round(run.minimum)) + ".";
     const advice = ["Текущая сборка · " + describe(result)];
-    const original = slotsOf(magic);
-    const improved = slotsOf(best.magic);
     if (best !== start && (waits(best.run) < waits(result) || damage(best.run) > damage(result) + .01)) {
-      advice.push("С проверенной сборкой в модели · " + describe(best.run));
-      for (const [index, spell] of improved.entries()) {
-        if (original[index] === spell) continue;
-        advice.push("Слот " + (index + 1) + " · " + (spell ? "поставь «" + name(spell) + "»" : "освободи") +
-          (original[index] ? " вместо «" + name(original[index]) + "»." : "."));
-      }
+      advice.push("С проверенной сборкой в модели · " + describe(best.run), ...slotNotes(magic, best.magic, mode));
     } else {
       advice.push("Среди проверенных замен и перестановок изученных заклинаний выигрыш по урону или мане не найден.");
     }
@@ -591,6 +649,7 @@ const buildAdvice = (() => {
     if (!context?.result) return ["В профиле не хватает данных для оценки маны. Обнови профиль и попробуй снова."];
     const simulate = simulator(context);
     if (kind !== "shortage") return surplus(context, simulate);
+    if (context.calculation.target.frontier) return frontierAdvice(context, isCurrent);
     return context.calculation.target.clan ? clanAdvice(context, simulate, isCurrent) :
       spellAdvice(context, simulate, isCurrent);
   }
