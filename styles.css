@@ -369,3 +369,21 @@ body:has(#profile:not([hidden])) #home .screen-heading p { display: none; }
   table-layout: fixed;
   overflow-wrap: anywhere;
 }
+
+
+#champions-replay {
+  display: block;
+  width: 100%;
+  margin: .35rem 0;
+  padding: .5rem;
+  resize: vertical;
+  font: inherit;
+  color: inherit;
+  background: #171015;
+  border: 1px solid #6a5459;
+  border-radius: .4rem;
+}
+
+#champions-advice {
+  margin-block: .25rem;
+}

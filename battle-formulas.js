@@ -145,15 +145,16 @@ const battleFormulas = (() => {
     return result;
   }
 
-  function loadout(character, mode) {
+  function loadout(character, mode, nearbyAuras) {
     const combat = character?.combat ?? {};
     const entries = Array.isArray(character?.magic) ? character.magic : [];
     const skills = entries.filter(entry => typeof entry?.id === "string" && Number.isInteger(entry[mode]) && entry[mode] > 0)
       .sort((a, b) => a[mode] - b[mode])
       .map(entry => ({ ...normalize(entry), slot: entry[mode] }));
-    const auras = skills.filter(skill => skill.id.startsWith("aura-of-")).map(auraEffects);
+    const ownAuras = skills.filter(skill => skill.id.startsWith("aura-of-")).map(auraEffects);
+    const auras = nearbyAuras ? nearbyAuras.map(auraEffects) : ownAuras;
     const overflow = skills.find(skill => skill.id === "mana-overflow");
-    const freeShare = auras.reduce((value, aura) => value * (1 - aura.reserve), 1);
+    const freeShare = ownAuras.reduce((value, aura) => value * (1 - aura.reserve), 1);
     const add = key => auras.reduce((sum, aura) => sum + (aura[key] ?? 0), 0);
     const multiply = key => auras.reduce((product, aura) => product * (1 + (aura[key] ?? 0)), 1);
     const maxMana = Math.max(1, Math.round(combat.maxMp * (1 + .05 * (overflow?.ranks[2] ?? 0))));
@@ -248,6 +249,7 @@ const battleFormulas = (() => {
 
   function targetForMode(character, mode, selectedWave) {
     if (mode === "nightSlot") return nightTarget(nightRules);
+    if (mode === "clanChampionsSlot") return { champions: true, pvp: true };
     if (mode === "frontierSlot") return { frontier: true, boss: false };
     if (mode === "clanTowerSlot") return clanTarget({ clan: "tower", clanFloor: 1 });
     if (mode === "clanBossSlot") return clanTarget({ clan: "boss", boss: true, respawnDelay: 0 });
@@ -279,11 +281,16 @@ const battleFormulas = (() => {
     };
   }
 
+  function pvpHealthScale(firstHp, secondHp) {
+    const lowerHp = Math.min(firstHp, secondHp);
+    const ramp = lowerHp > 20_000 ? Math.min(1, Math.log(lowerHp / 20_000) / Math.log(50)) : 0;
+    return Math.round((1 - .2 * ramp) * 1024) / 1024;
+  }
+
   function arenaTarget(rival, attacker) {
     const { combat, auras, luck } = rival;
     const multiply = key => auras.reduce((value, aura) => value * (1 + (aura[key] ?? 0)), 1);
-    const lowerHp = Math.min(combat.maxHp, attacker.combat.maxHp);
-    const ramp = lowerHp > 20_000 ? Math.min(1, Math.log(lowerHp / 20_000) / Math.log(50)) : 0;
+
     return {
       pvp: true, luck,
       defense: combat.defense * multiply("defense"),
@@ -294,7 +301,7 @@ const battleFormulas = (() => {
       absorptionRatio: combat.absorptionRatio,
       incoming: auras.reduce((value, aura) => value * (1 - (aura.reduction ?? 0)), 1),
       outgoing: rival.auras.reduce((value, aura) => value * (1 - (aura.enemyReduction ?? 0)), 1),
-      scale: Math.round((1 - .2 * ramp) * 1024) / 1024,
+      scale: pvpHealthScale(combat.maxHp, attacker.combat.maxHp),
     };
   }
 
@@ -319,7 +326,8 @@ const battleFormulas = (() => {
     const criticalResistance = nonnegative(target.criticalResistance);
     const critMultiplier = clamp(2 + (crushing - criticalResistance) / (crushing + criticalResistance + 75), 1, 3);
     const boss = target.boss ? (combat.bossDamageMultiplier ?? 1) * build.boss : 1;
-    const versus = target.pvp ? .025 * (duelCoefficients[skill.id] ?? 1) : 1;
+    const versus = target.pvp ? .025 * (target.champions
+      ? (skill.id === "reflection" ? .8 : 1) : (duelCoefficients[skill.id] ?? 1)) : 1;
     const averageCrit = 1 + critChance * (critMultiplier - 1);
     return raw * coefficient * (1 - mitigation) * (1 - nonnegative(target.absorptionRatio)) *
       (target.incoming ?? 1) * (target.outgoing ?? 1) * (target.scale ?? 1) *
@@ -1411,5 +1419,5 @@ const battleFormulas = (() => {
     return result;
   }
 
-  return { normalize, loadout, targetForMode, adventureTarget, arenaTarget, arenaFight, calculate, dungeonSpell, dungeonWeapon, incomingHit, healAmount, overflowMultiplier, singleTargetMode, practiceRun, manaRun, stationaryRun, circlingRun, winScenarios, titanRules, nightRules, nightTarget, clanTarget, clanBuffPercent, clanDamageMultiplier, circleDefaults };
+  return { normalize, loadout, pvpHealthScale, targetForMode, adventureTarget, arenaTarget, arenaFight, calculate, dungeonSpell, dungeonWeapon, incomingHit, healAmount, overflowMultiplier, singleTargetMode, practiceRun, manaRun, stationaryRun, circlingRun, winScenarios, titanRules, nightRules, nightTarget, clanTarget, clanBuffPercent, clanDamageMultiplier, circleDefaults };
 })();

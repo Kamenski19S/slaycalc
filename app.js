@@ -523,7 +523,8 @@ function renderMatrixView(reveal) {
 
 function renderSpells(reveal = false) {
   const key = mode.value;
-  const assigned = assignedTo(magic, key);
+  const displayedMagic = key === clanChampions.mode ? clanChampions.profilePreset(combatCharacter) : magic;
+  const assigned = assignedTo(displayedMagic, key);
   const slots = document.querySelector("#mode-slots");
   slots.replaceChildren(...assigned.map(spell => {
     const button = spellButton(spell, "slot-card");
@@ -627,8 +628,10 @@ function renderRotation(calculation) {
     rotationMana.textContent = "Старт " + compactNumber.format(build.usableMana) +
       " · Восстановилось " + compactNumber.format(restored) + " · Осталось " + compactNumber.format(estimate.mana);
   }
-  rotationGroupNote.hidden = count === 1 && !target.frontier;
-  rotationGroupNote.textContent = target.frontier
+  rotationGroupNote.hidden = count === 1 && !target.frontier && !target.champions;
+  rotationGroupNote.textContent = target.champions
+    ? "Тренировка урона по целям без сопротивления с базовым множителем 5 на 5. Командный расчёт ниже."
+    : target.frontier
     ? "Выбери здесь, по скольким целям сравнивать сборки. Верхняя таблица показывает урон за минуту."
     : target.night
     ? "Здесь число целей задаёт проверку урона за минуту. Число мобов в бою задаётся в параметрах Ночи."
@@ -660,13 +663,15 @@ function renderRotation(calculation) {
 function getCalculation() {
   if (!combatCharacter) return undefined;
   const key = mode.value;
-  const build = battleFormulas.loadout(combatCharacter, key);
+  const championsCharacter = key === clanChampions.mode ?
+    { ...combatCharacter, magic: clanChampions.profilePreset(combatCharacter) } : undefined;
+  const build = battleFormulas.loadout(championsCharacter ?? combatCharacter, key);
   const baseTarget = battleFormulas.targetForMode(combatCharacter, key, selectedWaves.get(key));
   const custom = selectedEncounters.get(key) ?? {};
   const settings = { ...baseTarget, ...custom };
   const target = baseTarget.night ? battleFormulas.nightTarget(settings) :
     baseTarget.clan ? battleFormulas.clanTarget(settings) : battleFormulas.adventureTarget(settings);
-  const qualifier = target.frontier ? " · урон и мана" : target.titan ? " · общая цель" : target.night ? " · старт " + nightClock(target.nightStart) + " · волна " + number.format(target.nightWave) : target.wave
+  const qualifier = target.champions ? " · 5 на 5" : target.frontier ? " · урон и мана" : target.titan ? " · общая цель" : target.night ? " · старт " + nightClock(target.nightStart) + " · волна " + number.format(target.nightWave) : target.wave
     ? " · волна " + number.format(target.wave) : target.adventure
       ? (Number.isFinite(target.health) ? " · заданный сценарий" : " · проверка маны") : " · до сопротивления цели";
   const clanLabel = target.clanBuff ? " · с бафом" : " · без бафа";
@@ -740,12 +745,26 @@ nightStartInput.addEventListener("input", () => nightStartInput.setCustomValidit
 const pillarOption = document.querySelector("#enemy-pillars");
 const scenarioStatus = document.querySelector("#analysis-status");
 
+const championsReplay = document.querySelector("#champions-replay");
+const championsAdvice = document.querySelector("#champions-advice");
+let championsMatch;
+let championsRunning = false;
+
+championsReplay.addEventListener("input", () => {
+  championsMatch = undefined;
+  scenarioStatus.textContent = "";
+  scenarioStatus.classList.remove("error");
+  renderAnalysis(getCalculation());
+});
+
 function syncScenario(calculation) {
   const titan = !!calculation?.target.titan;
   const night = !!calculation?.target.night;
   const hasWave = Number.isFinite(calculation?.target.wave);
   const clan = calculation?.target.clan;
   const frontier = !!calculation?.target.frontier;
+  const champions = !!calculation?.target.champions;
+  document.querySelector("#champions-options").hidden = !champions;
   document.querySelector("#frontier-options").hidden = !frontier;
   analysisDuration.value = durationsByMode.get(mode.value) ?? (clan ? "60" : "30");
   compactSelects.refresh(analysisDuration);
@@ -766,10 +785,10 @@ function syncScenario(calculation) {
   }
   document.querySelector("#clan-buff-note").textContent = (clan === "tower" ? "Штурм" : "Натиск") +
     " · +" + battleFormulas.clanBuffPercent + "% урона";
-  document.querySelector("#analysis-duration-field").hidden = titan || frontier;
+  document.querySelector("#analysis-duration-field").hidden = titan || frontier || champions;
   document.querySelector("#titan-duration").hidden = !titan;
   document.querySelector("#titan-curse-field").hidden = !titan;
-  document.querySelector("#analysis-overrides").hidden = titan || night || frontier || clan === "tower";
+  document.querySelector("#analysis-overrides").hidden = titan || night || frontier || champions || clan === "tower";
   document.querySelector("#night-settings").hidden = !night;
   nightStartInput.disabled = !night;
   nightStartInput.setCustomValidity("");
@@ -788,7 +807,7 @@ function syncScenario(calculation) {
   waveInput.value = hasWave ? String(calculation.target.wave) : "";
   for (const [key, input] of Object.entries(enemyInputs)) {
     const inputValue = calculation?.custom[key];
-    input.disabled = titan || night || frontier || clan === "tower" || (clan === "boss" && key === "health");
+    input.disabled = titan || night || frontier || champions || clan === "tower" || (clan === "boss" && key === "health");
     input.closest("label").hidden = clan === "boss" && key === "health";
     input.value = Number.isFinite(inputValue) ? String(inputValue) : "";
     const typical = calculation?.baseTarget[key];
@@ -892,6 +911,24 @@ function renderFight(result, calculation, seconds, circling) {
   if (!calculation) return;
   card.dataset.outcome = result?.outcome === "survived" ? "victory" : result?.outcome ?? "";
   sheet.replaceChildren();
+  if (calculation.target.champions) {
+    const match = championsMatch?.id === profile.dataset.id ? championsMatch : undefined;
+    heading.textContent = match ? (match.scenario.practice ? "Тренировка 5 на 5" : "Матч по составам из реплея") :
+      "Командный бой 5 на 5";
+    const ownTeam = match?.scenario.teams.findIndex(team => team.some(hero => hero.id === match.id));
+    explanation.textContent = match ? "Счёт в модели (твоя команда — соперник) " +
+      [match.run.wins[ownTeam], match.run.wins[1 - ownTeam]].join(" : ") +
+      ". Время по боям " + match.run.rounds.map(round => number.format(round.duration) + " с").join(" / ") + "." :
+      "Нажми «Рассчитать 5 на 5», чтобы сравнить сборки. Ниже — проверка маны без ответных ударов.";
+    limit.textContent = match ? "Карточки показывают средние результаты твоего героя за бой. В модели используются средние попадания и приближённое движение." :
+      "Два выигранных боя, до 120 с на каждый. Для реальных составов можно вставить данные реплея.";
+    if (match) sheet.append(...metricCards({
+      damage: "Урон / бой", blocked: "Урон сдержан", healed: "Лечение",
+      hpShare: "Среднее HP", spent: "Мана на умения", minMana: "Мин. мана",
+    }, { ...Object.fromEntries(["damage", "blocked", "healed", "spent", "minMana"].map(key => [key, Math.round(match.run[key])])),
+      hpShare: number.format(match.run.support * 100) + "%" }));
+    return;
+  }
   if (calculation.target.titan) {
     renderTitan(result, heading, sheet, explanation, limit);
     return;
@@ -1037,9 +1074,11 @@ for (const help of document.querySelectorAll("[data-advice]")) {
     const context = adviceContext;
     document.querySelector("#advice-title").textContent = kind === "shortage" ? "Что улучшить" : "Что можно сэкономить";
     document.querySelector("#advice-scenario").textContent = context
-      ? context.calculation.label + (context.result.fight && !context.calculation.target.titan
+      ? context.calculation.label + (context.champions
+        ? (context.champions.scenario.practice ? " · условные команды" : " · составы из реплея")
+        : (context.result.fight && !context.calculation.target.titan
         ? (context.circling ? " · по кругу" : " · стоя") : "") +
-        " · " + number.format(context.result.duration) + " с" : "";
+        " · " + number.format(context.result.duration) + " с") : "";
     const render = items => adviceContent.replaceChildren(...items.map(text => makeElement("p", text)));
     render(adviceCache.get(kind) ?? ["Проверяю варианты для этой сборки…"]);
     adviceDialog.showModal();
@@ -1070,7 +1109,7 @@ function renderAnalysis(calculation) {
   const chart = document.querySelector("#mana-chart");
   const bars = document.querySelector("#mana-bars");
   const frontier = !!calculation?.target.frontier;
-  const seconds = frontier ? 480 : calculation?.target.titan ? battleFormulas.titanRules.duration : Number(analysisDuration.value);
+  const seconds = calculation?.target.champions ? 120 : frontier ? 480 : calculation?.target.titan ? battleFormulas.titanRules.duration : Number(analysisDuration.value);
   if (frontier) {
     for (const choice of frontierTargets) {
       choice.setAttribute("aria-pressed", String(Number(choice.dataset.frontierTargets) === frontierGroupSize));
@@ -1086,14 +1125,17 @@ function renderAnalysis(calculation) {
   circleAvoidInput.disabled = circleSettings.hidden;
   circleRangeInput.disabled = circleSettings.hidden;
   document.querySelector("#analysis-submit").hidden = frontier;
-  document.querySelector("#analysis-submit").textContent = calculation?.target.titan
+  document.querySelector("#analysis-submit").textContent = calculation?.target.champions
+    ? "Рассчитать 5 на 5" : calculation?.target.titan
     ? "Оценить попытку" : calculation?.target.night ? "Рассчитать выживание" : calculation?.target.wave ? "Рассчитать волну" : "Пересчитать";
   const singleFight = encounter?.fight && !calculation.target.titan && !calculation.target.night && !calculation.target.clan;
   targetLabel.textContent = (calculation?.label ?? "") + (singleFight ? " · 1 противник" : "");
-  const paths = renderFight(calculation?.target.clan || frontier ? result : encounter, calculation, seconds, circling) ?? [];
+  const paths = renderFight(calculation?.target.clan || frontier || calculation?.target.champions ? result : encounter, calculation, seconds, circling) ?? [];
+  const match = calculation?.target.champions && championsMatch?.id === profile.dataset.id ? championsMatch : undefined;
+  championsAdvice.disabled = !match;
   adviceContext = result ? {
     character: { ...combatCharacter, magic }, calculation, seconds, circling, result,
-    alternative: circling ? standing : circle, paths,
+    alternative: circling ? standing : circle, paths, champions: match,
   } : undefined;
   adviceCache.clear();
   pills.replaceChildren();
@@ -1120,6 +1162,13 @@ function renderAnalysis(calculation) {
   surplus.textContent = build.excessCooldown > 1e-8
     ? "Ауры и фокусирование дают " + percent.format(build.excessCooldown) + " сверх лимита КД 60%."
     : "После прогона осталось " + number.format(Math.round(result.mana)) + " маны.";
+  if (match) {
+    shortage.textContent = match.run.delays
+      ? "Ждали ману за матч · " + [...match.run.delayedSpells].map(([id, count]) =>
+        spellTitle({ id }) + " (" + count + ")").join(", ") + "."
+      : "В командном расчёте заклинания успевали получить ману.";
+    surplus.textContent = "Самый низкий запас за матч в модели — " + number.format(Math.round(match.run.minMana)) + " маны.";
+  }
   if (!result.spells.length) return;
   bars.setAttribute("aria-label", "Запас маны от 0 до " + number.format(result.duration) + " секунд. Минимум " + number.format(Math.round(result.minimum)));
   document.querySelector("#mana-chart-end").textContent = number.format(result.duration) + " с";
@@ -1152,6 +1201,38 @@ scenarioForm.addEventListener("submit", event => {
   event.preventDefault();
   if (!combatCharacter) return;
   const key = mode.value;
+  if (key === clanChampions.mode) {
+    if (championsRunning) return;
+    const id = profile.dataset.id;
+    const replayText = championsReplay.value.trim();
+    const currentCharacter = combatCharacter;
+    championsRunning = true;
+    scenarioStatus.textContent = "Рассчитываю командный бой…";
+    scenarioStatus.classList.remove("error");
+    requestAnimationFrame(() => setTimeout(() => {
+      try {
+        if (mode.value !== key || combatCharacter !== currentCharacter || championsReplay.value.trim() !== replayText) return;
+        if (!replayText && !clanChampions.validCharacter(currentCharacter)) throw Error("В профиле не хватает боевых параметров.");
+        let scenario;
+        if (replayText) {
+          let replay;
+          try { replay = JSON.parse(replayText); } catch { throw Error("Вставь полный JSON реплея завершённого матча."); }
+          scenario = clanChampions.roster(replay?.match ?? replay);
+        } else scenario = clanChampions.sparring(currentCharacter, id);
+        if (!scenario.teams.flat().some(hero => hero.id === id)) throw Error("Загруженного героя нет в составе этого матча.");
+        const run = clanChampions.simulate(scenario, id);
+        championsMatch = { scenario, id, run };
+        renderAnalysis(getCalculation());
+        scenarioStatus.textContent = scenario.practice ? "Тренировка на условных составах готова." : "Расчёт по снимкам обоих составов готов.";
+      } catch (error) {
+        championsMatch = undefined;
+        renderAnalysis(getCalculation());
+        scenarioStatus.textContent = error.message;
+        scenarioStatus.classList.add("error");
+      } finally { championsRunning = false; }
+    }, 0));
+    return;
+  }
   const wave = waveInput.valueAsNumber;
   const custom = key === "titanSlot" ? {
     cursePercent: Number.isFinite(titanCurseInput.valueAsNumber) ? titanCurseInput.valueAsNumber : battleFormulas.titanRules.baseCursePercent,
@@ -1261,6 +1342,8 @@ function renderProfile(exported, playerId) {
   summary.textContent = details.join(" · ");
 
   combat = character.combat ?? {};
+  championsMatch = undefined;
+  championsReplay.value = "";
   combatCharacter = character;
   const headline = metricCards({ cp: "Боевая мощь", maxHp: "Здоровье", maxMp: "Мана" }, combat);
   document.querySelector("#headline-metrics").replaceChildren(...headline);
@@ -1580,6 +1663,8 @@ document.querySelector("#clear-profile").addEventListener("click", () => {
   summary.textContent = "";
   magic = [];
   combat = {};
+  championsMatch = undefined;
+  championsReplay.value = "";
   combatCharacter = undefined;
   syncDungeonWave(undefined);
   selectedWaves.clear();

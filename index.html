@@ -5,14 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#171015">
   <title>SlayCalc — калькулятор SlayLands</title>
-  <link rel="stylesheet" href="./styles.css?v=night-arena">
+  <link rel="stylesheet" href="./styles.css?v=clan-champions">
   <script defer src="./spell-data.js?v=spell-catalog"></script>
-  <script defer src="./battle-formulas.js?v=frontier-build"></script>
+  <script defer src="./battle-formulas.js?v=clan-champions"></script>
   <script defer src="./compact-select.js?v=compact-menus"></script>
   <script defer src="./spell-calculator.js?v=compact-menus"></script>
-  <script defer src="./build-advice.js?v=frontier-build"></script>
+  <script defer src="./champions.js?v=clan-champions"></script>
+  <script defer src="./build-advice.js?v=clan-champions"></script>
   <script defer src="./dungeon-simulator.js?v=dungeon-cards"></script>
-  <script defer src="./app.js?v=frontier-build"></script>
+  <script defer src="./app.js?v=clan-champions"></script>
 </head>
 <body data-screen="home">
   <div class="splash" id="splash" aria-hidden="true" hidden>
@@ -129,6 +130,17 @@
                 <button class="text-button" type="button" data-frontier-targets="5" aria-pressed="true" aria-label="5 целей на Рубеже">5</button>
                 <button class="text-button" type="button" data-frontier-targets="10" aria-pressed="false" aria-label="10 целей на Рубеже">10</button>
                 <button class="text-button" type="button" data-advice="shortage">Подобрать заклинания</button>
+              </div>
+              <div id="champions-options" hidden>
+                <details class="fold">
+                  <summary>Составы из реплея 5 на 5</summary>
+                  <label for="champions-replay">Данные завершённого матча</label>
+                  <textarea id="champions-replay" rows="3" maxlength="250000" placeholder="Вставь JSON-данные реплея"></textarea>
+                  <p class="analysis-note">Если поле пустое, SlayCalc проверит сборку против условной команды твоего уровня.</p>
+                </details>
+                <div class="build-switch">
+                  <button class="text-button" type="button" data-advice="shortage" id="champions-advice" disabled>Подобрать заклинания</button>
+                </div>
               </div>
               <div id="clan-options" hidden>
                 <div class="build-switch" role="group" aria-label="Баф Алтаря">

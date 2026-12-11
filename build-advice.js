@@ -608,6 +608,79 @@ const buildAdvice = (() => {
     return notes;
   }
 
+  async function championsAdvice(context, isCurrent) {
+    const { scenario, id, run: baseline } = context.champions;
+    const hero = scenario.teams.flat().find(entry => entry.id === id);
+    const mode = clanChampions.mode;
+    const equipped = hero.character.magic;
+    const equippedIds = new Set(equipped.filter(spell => spell[mode] > 0).map(spell => spell.id));
+    const learnt = new Map(context.character.magic.map(spell => [spell.id, { ...spell, [mode]: 0 }]));
+    for (const spell of equipped) {
+      if (equippedIds.has(spell.id) || !learnt.has(spell.id)) learnt.set(spell.id, spell);
+    }
+    const magic = [...learnt.values()];
+    const compact = new Intl.NumberFormat("ru", { notation: "compact", maximumFractionDigits: 2 });
+    const describe = result => compact.format(result.damage) + " урона за бой, " +
+      compact.format(result.blocked) + " урона сдержано, " + compact.format(result.healed) +
+      " HP восстановлено, в среднем " + number.format(result.support * 100) + "% HP в бою. " +
+      "Минимум маны " + compact.format(result.minMana) + ", задержек за бой " + number.format(result.delays) + ".";
+    const notes = ["Текущая сборка · " + describe(baseline)];
+    if (baseline.delayedSpells.size) notes.push("В текущей сборке ждут ману · " +
+      [...baseline.delayedSpells].map(([id, count]) => "«" + name(id) + "» (" + count + ")").join(", ") + ".");
+    const copy = (changes) => magic.map(spell => changes.has(spell) ? { ...spell, [mode]: changes.get(spell) } : spell);
+    const candidates = [...slotChanges(magic, mode)].map(change => ({ magic: copy(change.changes), change }));
+    // Also test removing an aura, since its mana reserve can outweigh its shared bonus.
+    for (const spell of magic.filter(entry => entry[mode] > 0 && entry.id.startsWith("aura-of-"))) {
+      candidates.push({ magic: copy(new Map([[spell, 0]])), change: { key: spell.id, slot: spell[mode] } });
+    }
+    const score = (result, base, focus) => {
+      const damage = (result.damage - base.damage) / Math.max(hero.character.combat.maxHp / 4, base.damage);
+      const defense = (result.support - base.support) / Math.max(.15, base.support) +
+        .5 * (result.teamHp - base.teamHp) / Math.max(1, base.teamHp);
+      const mana = .04 * Math.max(0, result.delays - base.delays, result.delays / 4);
+      return focus === "damage" ? damage + .4 * defense - mana : defense + .4 * damage - mana;
+    };
+    const screen = { limit: 20, maxWins: 1 };
+    const quickBase = clanChampions.simulate(scenario, id, undefined, screen);
+    const checked = [];
+    for (const [index, candidate] of candidates.entries()) {
+      if (index % 2 === 0) await new Promise(resolve => setTimeout(resolve, 0));
+      if (!isCurrent()) return [];
+      checked.push({ ...candidate, estimate: clanChampions.simulate(scenario, id, candidate.magic, screen) });
+    }
+    const finalists = new Set();
+    for (const focus of ["defense", "damage"]) {
+      checked.sort((a, b) => score(b.estimate, quickBase, focus) - score(a.estimate, quickBase, focus));
+      const picked = new Set();
+      for (const candidate of checked) {
+        if (picked.has(candidate.change.key)) continue;
+        finalists.add(candidate);
+        picked.add(candidate.change.key);
+        if (picked.size === 5) break;
+      }
+    }
+    for (const candidate of finalists) {
+      await new Promise(resolve => setTimeout(resolve, 0));
+      if (!isCurrent()) return [];
+      candidate.run = clanChampions.simulate(scenario, id, candidate.magic);
+    }
+    const best = focus => [...finalists].filter(({ run }) => {
+      const objectiveImproved = focus === "damage" ? run.damage > baseline.damage * 1.01 + 1 :
+        run.support > baseline.support + .01 || run.teamHp > baseline.teamHp + .03;
+      return objectiveImproved && run.delays <= baseline.delays + .01 &&
+        run.support >= baseline.support * .8 && run.damage >= baseline.damage * .8 &&
+        score(run, baseline, focus) > 0;
+    }).sort((a, b) => score(b.run, baseline, focus) - score(a.run, baseline, focus))[0];
+    const defense = best("defense");
+    const damage = best("damage");
+    if (defense) notes.push((defense === damage ? "Защита и урон" : "Для защиты") + " · " +
+      describe(defense.run), ...slotNotes(magic, defense.magic, mode));
+    if (damage && damage !== defense) notes.push("Для урона · " + describe(damage.run), ...slotNotes(magic, damage.magic, mode));
+    if (!defense && !damage) notes.push("Можно оставить текущие слоты. Среди проверенных вариантов улучшения без дополнительных задержек маны не нашлось.");
+    notes.push("Варианты проверены на тех же позициях и составах. Для аур учитывается эффект на союзников и резерв маны владельца.");
+    return notes;
+  }
+
   async function clanAdvice(context, simulate, isCurrent) {
     const { character: { magic }, calculation: { build: { mode }, target }, result } = context;
     const damage = run => run.fight?.damageDealt ?? practiceDamage(run);
@@ -647,6 +720,13 @@ const buildAdvice = (() => {
 
   function get(kind, context, isCurrent = () => true) {
     if (!context?.result) return ["В профиле не хватает данных для оценки маны. Обнови профиль и попробуй снова."];
+    if (context.calculation.target.champions) {
+      const match = context.champions;
+      if (!match) return ["Сначала нажми «Рассчитать 5 на 5»."];
+      if (kind === "shortage") return championsAdvice(context, isCurrent);
+      return ["Самый низкий запас маны за матч — " + number.format(Math.round(match.run.minMana)) +
+        ". Задержек из-за маны — " + number.format(match.run.delays) + "."];
+    }
     const simulate = simulator(context);
     if (kind !== "shortage") return surplus(context, simulate);
     if (context.calculation.target.frontier) return frontierAdvice(context, isCurrent);
