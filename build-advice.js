@@ -476,8 +476,8 @@ const buildAdvice = (() => {
     return advice;
   }
 
-  function surplus(context, simulate) {
-    const { result, calculation: { build }, character: { combat, magic } } = context;
+  function surplus(context) {
+    const { result, calculation: { build } } = context;
     const advice = [];
     const excessCooldown = build.excessCooldown >= .00005;
     if (excessCooldown) {
@@ -494,20 +494,7 @@ const buildAdvice = (() => {
     }
     advice.push("К концу прогона осталось " + number.format(Math.round(result.mana)) +
       " маны. Самый низкий запас за весь прогон — " + number.format(Math.round(result.minimum)) + ".");
-    if (!won(result)) return advice;
-    for (const factor of [.7, .8, .9, .95]) {
-      const maxMp = Math.ceil(combat.maxMp * factor);
-      const estimate = simulate(magic, { ...combat, maxMp });
-      if (won(estimate) && !estimate.firstDelay && estimate.duration <= result.duration &&
-          estimate.fight.hp >= result.fight.hp - .01 &&
-          (!context.calculation.target.titan || estimate.fight.damageDealt >= result.fight.damageDealt - .01) &&
-          (!context.calculation.target.night || estimate.fight.nightKills >= result.fight.nightKills)) {
-        advice.push("В модели хватило бы и " + number.format(maxMp) +
-          " максимальной маны в профиле при том же восстановлении. Это запас для этой цели и выбранной тактики.");
-        return advice;
-      }
-    }
-    advice.push("С проверенными меньшими запасами результат ухудшился или заклинания начинали ждать. Пока оставь текущий запас.");
+    advice.push("Остаток маны относится к текущей сборке. Изменение максимальной маны может повлиять на восстановление через «Медитацию» и на стоимость некоторых заклинаний.");
     return advice;
   }
 
@@ -727,9 +714,9 @@ const buildAdvice = (() => {
       return ["Самый низкий запас маны за матч — " + number.format(Math.round(match.run.minMana)) +
         ". Задержек из-за маны — " + number.format(match.run.delays) + "."];
     }
-    const simulate = simulator(context);
-    if (kind !== "shortage") return surplus(context, simulate);
+    if (kind !== "shortage") return surplus(context);
     if (context.calculation.target.frontier) return frontierAdvice(context, isCurrent);
+    const simulate = simulator(context);
     return context.calculation.target.clan ? clanAdvice(context, simulate, isCurrent) :
       spellAdvice(context, simulate, isCurrent);
   }
