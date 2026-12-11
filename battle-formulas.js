@@ -74,7 +74,7 @@ const battleFormulas = (() => {
   };
   const selfCasts = new Set(["magic-shield", "reflection", "minor-heal"]);
   const still = Object.freeze({ hitShare: 1, attackShare: 1 });
-  const bossModes = new Set(["bossSlot", "stoneGiantSlot", "golemSlot", "clanBossSlot"]);
+  const bossModes = new Set(["bossSlot", "stoneGiantSlot", "golemSlot", "clanBossSlot", "clanTowerSlot"]);
   const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
   const nonnegative = value => Math.max(0, Number.isFinite(value) ? value : 0);
   const number = new Intl.NumberFormat("ru", { maximumFractionDigits: 3 });
@@ -223,8 +223,33 @@ const battleFormulas = (() => {
     };
   }
 
+  const clanBuffPercent = 20;
+
+  function clanDamageMultiplier(target) {
+    return target.clanBuff ? 1 + clanBuffPercent / 100 : 1;
+  }
+
+  function clanTarget(settings) {
+    if (settings.clan === "boss") return { ...settings, attackInterval: settings.attackInterval ?? 1 };
+    const clanFloor = clamp(Math.trunc(settings.clanFloor ?? 1), 1, 1_000_000);
+    const towerWave = 50 + 3 * (clanFloor - 1);
+    const { wave, ...stats } = waveTarget(towerWave, true);
+    const budget = ((Math.min(towerWave, 1_000_000) + 50) / 51) ** 2;
+    const floorHp = Math.min(4e18, (97 + 3 * clanFloor) ** 3);
+    const baseAttackPower = Math.max(1, 4.2 * budget * 1.5) * 1.45;
+    return {
+      ...settings, ...stats, clanFloor, towerWave: wave, floorHp,
+      health: clamp(settings.guardianHp ?? floorHp, 1, floorHp * 2),
+      defense: stats.defense * 1.75, mres: stats.mres * 1.15,
+      attackPower: Math.max(1, baseAttackPower / 8),
+      magicAttackPower: Math.max(1, baseAttackPower * 5 / 8),
+    };
+  }
+
   function targetForMode(character, mode, selectedWave) {
     if (mode === "nightSlot") return nightTarget(nightRules);
+    if (mode === "clanTowerSlot") return clanTarget({ clan: "tower", clanFloor: 1 });
+    if (mode === "clanBossSlot") return clanTarget({ clan: "boss", boss: true, respawnDelay: 0 });
     if (mode === "titanSlot") {
       return {
         titan: true, boss: true, health: Infinity, attackInterval: 1, cursePercent: titanRules.baseCursePercent,
@@ -570,18 +595,23 @@ const battleFormulas = (() => {
 
   function makeFight(build, target) {
     const maxHp = build.combat.maxHp;
-    const hit = incomingHit(build, target) * (target.attackScale ?? 1);
-    if (![maxHp, target.attackInterval, hit].every(value => Number.isFinite(value) && value > 0) ||
+    const hit = target.clan === "boss" && !Number.isFinite(target.receivedHit)
+      ? 0 : incomingHit(build, target) * (target.attackScale ?? 1);
+    if (![maxHp, target.attackInterval].every(value => Number.isFinite(value) && value > 0) ||
+      !Number.isFinite(hit) || (target.clan === "boss" ? hit < 0 : hit <= 0) ||
       (!target.titan && (!Number.isFinite(target.health) || target.health <= 0))) return null;
     return {
       hp: maxHp, maxHp, bossHp: target.health, enemyMaxHp: target.health, incoming: hit,
-      nextEnemy: target.titan ? 1 : Math.min(.3, target.attackInterval), shield: 0, shieldUntil: 0,
+      nextEnemy: target.clan === "tower" ? .5 : target.titan ? 1 : Math.min(.3, target.attackInterval), shield: 0, shieldUntil: 0,
       reflectUntil: 0, reflection: null, healUntil: 0, barrierUntil: 0,
       breakReductionUntil: 0, breakReduction: 0, breakHealing: 0, breakBlast: 0, berserkUntil: 0, berserkAttackSpeed: 0,
       slowUntil: 0, slow: 0, disabledUntil: 0,
       curseUntil: 0, curseMultiplier: 1, vulnerableUntil: 0, vulnerability: 1,
       time: 0, peakHit: 0, blocked: 0, received: 0, healed: 0, damageDealt: 0,
       strikeCredit: 0, avoidedStrikes: 0, enemyHits: 0, events: [],
+      clan: target.clan, clanDamage: clanDamageMultiplier(target), clanRespawnDelay: target.respawnDelay ?? 0,
+      clanKills: 0, nextClanBoss: Infinity, nextTowerMagic: 3, deaths: 0, reviveAt: Infinity,
+      towerEnemy: target.clan === "tower" ? target : undefined,
       nightKills: 0, darknessHits: 0, totalDarknessHits: 0, nextDarkness: Infinity,
       nightMobs: target.night ? [] : undefined, nextNightPack: target.firstContact, peakNightMobs: 0,
       lightningEnds: target.lightningStart + target.lightningDuration,
@@ -736,8 +766,12 @@ const battleFormulas = (() => {
       }
       damage *= 1 - fight.pillars.absorption;
     }
-    const applied = Math.min(fight.bossHp, damage);
+    const applied = Math.min(fight.bossHp, damage * fight.clanDamage);
     fight.bossHp -= applied;
+    if (fight.clan && applied > 0 && !fight.bossHp) {
+      fight.clanKills++;
+      fight.nextClanBoss = fight.time + fight.clanRespawnDelay;
+    }
     fight.damageDealt += applied;
   }
 
@@ -960,6 +994,50 @@ const battleFormulas = (() => {
     return true;
   }
 
+  function clanRespawn(fight, target, now) {
+    if (fight.bossHp > 0 || now + 1e-8 < fight.nextClanBoss) return;
+    if (target.clan === "tower" && target.clanFloor + fight.clanKills >= 1_000_000) return;
+    if (target.clan === "tower") {
+      fight.towerEnemy = clanTarget({ ...target, guardianHp: undefined, clanFloor: target.clanFloor + fight.clanKills });
+    }
+    const enemy = fight.towerEnemy ?? target;
+    fight.enemyMaxHp = fight.bossHp = enemy.health;
+    fight.nextClanBoss = Infinity;
+    fight.disabledUntil = fight.slowUntil = fight.curseUntil = fight.vulnerableUntil = now;
+  }
+
+  function towerAttacks(fight, build, now, mana) {
+    const target = fight.towerEnemy;
+    if (now < fight.disabledUntil || fight.bossHp <= 0) return mana;
+    const readyMagic = now + 1e-8 >= fight.nextTowerMagic;
+    const readyPhysical = now + 1e-8 >= fight.nextEnemy;
+    if (readyMagic) {
+      fight.nextTowerMagic += 3;
+      if (fight.hp > 0) {
+        const hit = incomingHit(build, { ...target, attackPower: target.magicAttackPower }, true);
+        if (Number.isFinite(hit)) mana = resolveEnemyHit(fight, build, target, now, mana, hit, "Магический удар стража");
+      }
+    }
+    if (readyPhysical) {
+      fight.nextEnemy += .5;
+      const dodge = nonnegative(build.combat.dodgeRating);
+      const hitShare = 1 - .5 * dodge / Math.max(1, dodge + 1.5 * target.hitRating);
+      if (fight.hp > 0 && enemyHitLands(fight, { hitShare })) {
+        mana = resolveEnemyHit(fight, build, target, now, mana, incomingHit(build, target), "Удар стража");
+      }
+    }
+    return mana;
+  }
+
+  function resetTowerHero(fight, now) {
+    fight.hp = fight.maxHp;
+    fight.reviveAt = Infinity;
+    fight.shield = 0;
+    fight.shieldUntil = fight.reflectUntil = fight.healUntil = fight.barrierUntil = now;
+    fight.berserkUntil = fight.breakReductionUntil = fight.heroDisabledUntil = fight.heroSlowedUntil = now;
+    fight.events.length = 0;
+  }
+
   function enemyStrike(fight, build, target, now, mana, movement = still) {
     // Titan curse follows a wall-clock tick, independent of control and evasion.
     if (now + 1e-8 < fight.nextEnemy || (!target.titan && now < fight.disabledUntil)) return mana;
@@ -989,7 +1067,7 @@ const battleFormulas = (() => {
       reflection.budget -= returned;
       damageTarget(fight, returned, true);
     }
-    if (target.night && toHealth >= fight.hp) {
+    if ((target.night || target.clan === "tower") && toHealth >= fight.hp) {
       const previousShield = fight.shield;
       mana = raiseBarrier(fight, build, now, mana, true);
       const rescued = Math.min(toHealth, Math.max(0, fight.shield - previousShield));
@@ -1046,16 +1124,16 @@ const battleFormulas = (() => {
         else spell.plan = hitPlan(spell);
       }
       if (practiceTargets) {
-        spell.plan = practicePlan(spell, practiceTargets, target);
+        spell.plan = practicePlan(spell, practiceTargets, target).map(event =>
+          ({ ...event, damage: event.damage * clanDamageMultiplier(target) }));
         spell.practiceDamage = 0;
       }
       return spell;
     });
     if (spells.some(spell => !Number.isFinite(spell.mana) || !Number.isFinite(spell.cd))) return null;
     const weapon = normalize({ id: "cleave-splash", level: 1 });
-    const weaponHit = fight ? hitValue(weapon, build, target, 1) : 0;
-    const weaponChance = Number.isFinite(target.dodgeRating)
-      ? 1 - .5 * target.dodgeRating / Math.max(1, target.dodgeRating + 1.5 * nonnegative(build.combat.hitRating)) : 1;
+    let battleTarget = target;
+    let weaponHit = fight ? hitValue(weapon, build, target, 1) : 0;
     const defensePassive = build.skills.find(skill => skill.id === "emergency-barrier");
     const trace = [];
     let mana = build.usableMana;
@@ -1067,13 +1145,33 @@ const battleFormulas = (() => {
     const steps = Math.round(duration / interval);
     for (let step = 0; step < steps; step++) {
       const now = step * interval;
-      if (step) mana = Math.min(build.usableMana, mana + manaRecovery());
+      if (step && (!fight || fight.hp > 0)) mana = Math.min(build.usableMana, mana + manaRecovery());
+      if (fight && target.clan === "tower" && step > 0 && (step % 3600 === 0 || now + 1e-8 >= fight.reviveAt)) {
+        resetTowerHero(fight, now);
+        mana = build.usableMana;
+        nextWeapon = now + build.attackDelay;
+        for (const spell of spells) {
+          spell.nextAt = now;
+          spell.waiting = false;
+        }
+      }
+      if (fight && target.clan) {
+        clanRespawn(fight, target, now);
+        if (fight.towerEnemy && battleTarget !== fight.towerEnemy) {
+          battleTarget = fight.towerEnemy;
+          weaponHit = hitValue(weapon, build, battleTarget, 1);
+          for (const spell of spells) {
+            Object.assign(spell, calculate(spell.skill, build, battleTarget));
+            spell.plan = hitPlan(spell);
+          }
+        }
+      }
       // Each second starts with an engagement window. Cooldowns keep ticking outside it.
       const inRange = (step % 60) / 60 < movement.attackShare;
-      const canAct = now >= (fight?.heroDisabledUntil ?? 0);
+      const canAct = (fight?.hp ?? 1) > 0 && now >= (fight?.heroDisabledUntil ?? 0);
       if (target.night && fight) prepareNightPack(fight, build, target, now);
       const oldKills = fight?.nightKills;
-      const hasTarget = !target.night || !fight || fight.nightMobs.some(mob => mob.hp > 0);
+      const hasTarget = !fight || (target.night ? fight.nightMobs.some(mob => mob.hp > 0) : fight.bossHp > 0);
       const weaponReady = canAct && hasTarget && inRange && now + 1e-8 >= nextWeapon;
       if (weaponReady) {
         const speed = fight && now < fight.berserkUntil ? fight.berserkAttackSpeed : 0;
@@ -1085,8 +1183,10 @@ const battleFormulas = (() => {
         if (target.adventure) updatePillars(fight, now);
         if (now >= fight.shieldUntil) fight.shield = 0;
         const shieldRegen = fight.shield > 0 && defensePassive ? 1 + .25 * defensePassive.ranks[2] : 1;
-        applyHealing(fight, nonnegative(build.combat.healthPerSecond) * shieldRegen * (now < fight.healUntil ? 1.2 : 1) * interval);
+        if (fight.hp > 0) applyHealing(fight, nonnegative(build.combat.healthPerSecond) * shieldRegen * (now < fight.healUntil ? 1.2 : 1) * interval);
         if (weaponReady && weaponHit > 0) {
+          const dodge = nonnegative(battleTarget.dodgeRating);
+          const weaponChance = 1 - .5 * dodge / Math.max(1, dodge + 1.5 * nonnegative(build.combat.hitRating));
           const damage = weaponHit * weaponChance * (1 + nonnegative(build.combat.doubleStrikeChance));
           if (fight.duelHits) {
             fight.duelHits.push({ damage, canReflect: true, weapon: true });
@@ -1099,7 +1199,7 @@ const battleFormulas = (() => {
       }
       for (const spell of spells) {
         const id = spell.skill.id;
-        if (!canAct || (!target.night && fight?.bossHp === 0) || now + 1e-8 < spell.nextAt ||
+        if (!canAct || (!target.night && !target.clan && fight?.bossHp === 0) || now + 1e-8 < spell.nextAt ||
           (!hasTarget && !selfCasts.has(id)) ||
           (!inRange && !selfCasts.has(id)) ||
           (!practiceTargets && id === "minor-heal" && (!fight || fight.hp >= .86 * fight.maxHp)) ||
@@ -1119,7 +1219,7 @@ const battleFormulas = (() => {
         spent += spell.mana;
         spell.casts++;
         spell.waiting = false;
-        if (fight) castAtTarget(fight, spell, now, step, interval, mana / build.usableMana, build, target);
+        if (fight) castAtTarget(fight, spell, now, step, interval, mana / build.usableMana, build, battleTarget);
         if (practiceTargets && spell.plan.length) {
           const boost = overflowMultiplier(build.overflow, mana / build.usableMana);
           for (const event of spell.plan) {
@@ -1132,12 +1232,19 @@ const battleFormulas = (() => {
       }
       if (fight) {
         const beforeHits = mana;
-        if (target.night || fight.bossHp > 0) applyTargetEvents(fight, step, now, target);
+        if (fight.hp > 0 && (target.night || fight.bossHp > 0)) applyTargetEvents(fight, step, now, battleTarget);
         if (fight.bossHp > 0 && target.adventure) mana = adventureStrike(fight, build, target, now, mana, movement, inRange);
         if (fight.duelHits) {
           mana = yield { now, mana, minimum, spent, firstDelay, spells };
           spent += beforeHits - mana;
-        } else if (!target.night && fight.hp > 0 && fight.bossHp > 0 && (!target.adventure || inRange)) {
+        } else if (target.clan === "tower") {
+          mana = towerAttacks(fight, build, now, mana);
+          if (!fight.hp && !Number.isFinite(fight.reviveAt)) {
+            fight.deaths++;
+            fight.reviveAt = now + 10;
+          }
+          spent += beforeHits - mana;
+        } else if (!target.night && fight.hp > 0 && fight.bossHp > 0 && fight.incoming > 0 && (!target.adventure || inRange)) {
           mana = enemyStrike(fight, build, target, now, mana, movement);
         }
         if (target.night) {
@@ -1148,10 +1255,10 @@ const battleFormulas = (() => {
       }
       minimum = Math.min(minimum, mana);
       if (step % 60 === 0) trace.push({ time: now, mana });
-      if (fight && (!fight.hp || (!target.night && !fight.bossHp))) break;
+      if (fight && target.clan !== "tower" && (!fight.hp || (!target.clan && !target.night && !fight.bossHp))) break;
     }
-    if (!fight || (fight.hp > 0 && (target.night || fight.bossHp > 0))) {
-      mana = Math.min(build.usableMana, mana + manaRecovery());
+    if (!fight || target.clan === "tower" || (fight.hp > 0 && (target.clan || target.night || fight.bossHp > 0))) {
+      if (!fight || fight.hp > 0) mana = Math.min(build.usableMana, mana + manaRecovery());
       if (fight) {
         fight.time = duration;
         if (target.titan) {
@@ -1258,7 +1365,7 @@ const battleFormulas = (() => {
   }
 
   function circlingRun(build, target, duration, settings = circleDefaults) {
-    if (target.titan) return null;
+    if (target.titan || target.clan === "tower" || (target.clan === "boss" && !Number.isFinite(target.receivedHit))) return null;
     const fight = makeFight(build, target);
     if (!fight) return null;
     const avoided = Number.isFinite(settings.avoidedPercent) ? settings.avoidedPercent : circleDefaults.avoidedPercent;
@@ -1268,7 +1375,7 @@ const battleFormulas = (() => {
   }
 
   function winScenarios(build, target, duration, original, circle) {
-    if (!original?.fight || original.outcome === "victory" || target.titan || target.night) return [];
+    if (!original?.fight || original.outcome === "victory" || target.titan || target.night || target.clan) return [];
     const result = [];
     const simulate = (stats, enemy) => circle ? circlingRun(stats, enemy, duration, circle) : stationaryRun(stats, enemy, duration);
     const scenarios = [
@@ -1303,5 +1410,5 @@ const battleFormulas = (() => {
     return result;
   }
 
-  return { normalize, loadout, targetForMode, adventureTarget, arenaTarget, arenaFight, calculate, dungeonSpell, dungeonWeapon, incomingHit, healAmount, overflowMultiplier, singleTargetMode, practiceRun, manaRun, stationaryRun, circlingRun, winScenarios, titanRules, nightRules, nightTarget, circleDefaults };
+  return { normalize, loadout, targetForMode, adventureTarget, arenaTarget, arenaFight, calculate, dungeonSpell, dungeonWeapon, incomingHit, healAmount, overflowMultiplier, singleTargetMode, practiceRun, manaRun, stationaryRun, circlingRun, winScenarios, titanRules, nightRules, nightTarget, clanTarget, clanBuffPercent, clanDamageMultiplier, circleDefaults };
 })();

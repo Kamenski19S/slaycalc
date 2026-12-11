@@ -542,6 +542,7 @@ function renderSpells(reveal = false) {
 }
 
 const analysisDuration = document.querySelector("#analysis-duration");
+const durationsByMode = new Map();
 const compactNumber = new Intl.NumberFormat("ru", { notation: "compact", maximumFractionDigits: 2 });
 
 const rotationPanel = document.querySelector("#build-rotation");
@@ -644,11 +645,14 @@ function getCalculation() {
   const baseTarget = battleFormulas.targetForMode(combatCharacter, key, selectedWaves.get(key));
   const custom = selectedEncounters.get(key) ?? {};
   const settings = { ...baseTarget, ...custom };
-  const target = baseTarget.night ? battleFormulas.nightTarget(settings) : battleFormulas.adventureTarget(settings);
+  const target = baseTarget.night ? battleFormulas.nightTarget(settings) :
+    baseTarget.clan ? battleFormulas.clanTarget(settings) : battleFormulas.adventureTarget(settings);
   const qualifier = target.titan ? " · общая цель" : target.night ? " · старт " + nightClock(target.nightStart) + " · волна " + number.format(target.nightWave) : target.wave
     ? " · волна " + number.format(target.wave) : target.adventure
       ? (Number.isFinite(target.health) ? " · заданный сценарий" : " · проверка маны") : " · до сопротивления цели";
-  const label = modes[key] + qualifier;
+  const clanLabel = target.clanBuff ? " · с бафом" : " · без бафа";
+  const label = modes[key] + (target.clan
+    ? (target.clan === "tower" ? " · этаж " + number.format(target.clanFloor) : "") + clanLabel : qualifier);
   const movement = selectedMovement.get(key) ?? battleFormulas.circleDefaults;
   return { build, target, label, baseTarget, custom, movement };
 }
@@ -670,6 +674,24 @@ const adventureInputs = {
   baseDefense: document.querySelector("#enemy-base-defense"),
   baseMres: document.querySelector("#enemy-base-mres"),
 };
+const clanTowerInputs = {
+  clanFloor: document.querySelector("#clan-tower-floor"),
+  guardianHp: document.querySelector("#clan-guardian-hp"),
+};
+const clanBossInputs = {
+  health: document.querySelector("#clan-boss-hp"),
+  respawnDelay: document.querySelector("#clan-respawn-delay"),
+};
+const clanBuffButtons = [...document.querySelectorAll("[data-clan-buff]")];
+for (const button of clanBuffButtons) {
+  button.addEventListener("click", () => {
+    if (!scenarioForm.reportValidity()) return;
+    const custom = selectedEncounters.get(mode.value) ?? {};
+    selectedEncounters.set(mode.value, { ...custom, clanBuff: button.dataset.clanBuff === "on" });
+    scenarioForm.requestSubmit();
+  });
+}
+
 const nightStartInput = document.querySelector("#night-start");
 const nightInputs = {
   nightPackSize: document.querySelector("#night-pack-size"),
@@ -703,10 +725,30 @@ function syncScenario(calculation) {
   const titan = !!calculation?.target.titan;
   const night = !!calculation?.target.night;
   const hasWave = Number.isFinite(calculation?.target.wave);
+  const clan = calculation?.target.clan;
+  analysisDuration.value = durationsByMode.get(mode.value) ?? (clan ? "60" : "30");
+  compactSelects.refresh(analysisDuration);
+  document.querySelector("#clan-options").hidden = !clan;
+  document.querySelector("#clan-tower-fields").hidden = clan !== "tower";
+  document.querySelector("#clan-boss-fields").hidden = clan !== "boss";
+  for (const [field, input] of Object.entries(clanTowerInputs)) {
+    input.disabled = clan !== "tower";
+    input.value = clan === "tower" ? calculation.target[field] ?? "" : "";
+  }
+  for (const [field, input] of Object.entries(clanBossInputs)) {
+    input.disabled = clan !== "boss";
+    input.value = clan === "boss" ? calculation.target[field] ?? "" : "";
+  }
+  const enabled = !!calculation?.target.clanBuff;
+  for (const button of clanBuffButtons) {
+    button.setAttribute("aria-pressed", String((button.dataset.clanBuff === "on") === enabled));
+  }
+  document.querySelector("#clan-buff-note").textContent = (clan === "tower" ? "Штурм" : "Натиск") +
+    " · +" + battleFormulas.clanBuffPercent + "% урона";
   document.querySelector("#analysis-duration-field").hidden = titan;
   document.querySelector("#titan-duration").hidden = !titan;
   document.querySelector("#titan-curse-field").hidden = !titan;
-  document.querySelector("#analysis-overrides").hidden = titan || night;
+  document.querySelector("#analysis-overrides").hidden = titan || night || clan === "tower";
   document.querySelector("#night-settings").hidden = !night;
   nightStartInput.disabled = !night;
   nightStartInput.setCustomValidity("");
@@ -725,7 +767,8 @@ function syncScenario(calculation) {
   waveInput.value = hasWave ? String(calculation.target.wave) : "";
   for (const [key, input] of Object.entries(enemyInputs)) {
     const inputValue = calculation?.custom[key];
-    input.disabled = titan || night;
+    input.disabled = titan || night || clan === "tower" || (clan === "boss" && key === "health");
+    input.closest("label").hidden = clan === "boss" && key === "health";
     input.value = Number.isFinite(inputValue) ? String(inputValue) : "";
     const typical = calculation?.baseTarget[key];
     input.placeholder = Number.isFinite(typical) ? String(typical) : "Необязательно";
@@ -740,7 +783,9 @@ function syncScenario(calculation) {
     input.disabled = !adventure;
     input.value = calculation?.custom[key] ?? "";
   }
-  document.querySelector("#enemy-input-hint").textContent = adventure
+  document.querySelector("#enemy-input-hint").textContent = clan === "boss"
+    ? "Если знаешь силу и интервал ответных ударов босса, заполни эти поля. При пустых полях считаем только твой урон."
+    : adventure
     ? "Для боя достаточно здоровья босса и урона его обычного удара по герою без щита. Вместо урона можно указать базовую силу атаки. Защита и сопротивление нужны для расчёта твоего урона. Пустой интервал использует 0,5 с как допущение для обычных ударов."
     : "Оставь поля пустыми для автоматического расчёта. На волнах берутся данные типовой цели. В других режимах при отсутствии данных противника доступна проверка маны по сборке.";
   if (adventure) {
@@ -828,6 +873,31 @@ function renderFight(result, calculation, seconds, circling) {
   sheet.replaceChildren();
   if (calculation.target.titan) {
     renderTitan(result, heading, sheet, explanation, limit);
+    return;
+  }
+  if (calculation.target.clan) {
+    const { target } = calculation;
+    const tower = target.clan === "tower";
+    heading.textContent = tower ? "Личный урон в Башне" : "Личный урон по клановому боссу";
+    if (!result) {
+      explanation.textContent = "Для расчёта не хватает боевых характеристик профиля.";
+      limit.textContent = "";
+      return;
+    }
+    const fight = result.fight;
+    const damage = fight?.damageDealt ?? result.spells.reduce((sum, spell) => sum + spell.practiceDamage, 0);
+    const labels = fight ? { damage: "Урон за прогон", kills: tower ? "Этажей пройдено" : "Боссов добито",
+      last: tower ? "Текущий этаж" : "HP цели" } : { damage: "Урон магии по непрерывной цели" };
+    sheet.append(...metricCards(labels, { damage: Math.round(damage), kills: fight?.clanKills,
+      last: tower ? fight?.towerEnemy.clanFloor : Math.round(fight?.bossHp ?? 0) }));
+    explanation.textContent = tower
+      ? "Смертей за прогон: " + number.format(fight?.deaths ?? 0) + ". Щиты поглотили " + number.format(Math.round(fight?.blocked ?? 0)) + " урона."
+      : fight
+        ? "При добивании учитываются оставшиеся HP. Следующий босс появляется после указанной паузы."
+        : "Укажи HP после возрождения и паузу в игре, чтобы оценить зачёт урона между добиваниями.";
+    limit.textContent = tower
+      ? "Страж атакует физически каждые 0,5 с и магией каждые 3 с. После смерти герой возвращается через 10 с. Считается личный заход."
+      : "Для оценки используются введённые параметры. Урон и ауры соклановцев, защита босса и недельный зачёт игры могут изменить итог.";
     return;
   }
   if (!result?.fight) {
@@ -973,9 +1043,9 @@ function renderAnalysis(calculation) {
   circleRangeInput.disabled = circleSettings.hidden;
   document.querySelector("#analysis-submit").textContent = calculation?.target.titan
     ? "Оценить попытку" : calculation?.target.night ? "Рассчитать выживание" : calculation?.target.wave ? "Рассчитать волну" : "Пересчитать";
-  const singleFight = encounter?.fight && !calculation.target.titan && !calculation.target.night;
+  const singleFight = encounter?.fight && !calculation.target.titan && !calculation.target.night && !calculation.target.clan;
   targetLabel.textContent = (calculation?.label ?? "") + (singleFight ? " · 1 противник" : "");
-  const paths = renderFight(encounter, calculation, seconds, circling) ?? [];
+  const paths = renderFight(calculation?.target.clan ? result : encounter, calculation, seconds, circling) ?? [];
   adviceContext = result ? {
     character: { ...combatCharacter, magic }, calculation, seconds, circling, result,
     alternative: circling ? standing : circle, paths,
@@ -994,7 +1064,7 @@ function renderAnalysis(calculation) {
   const { build } = calculation;
   pills.append(...metricCards({ pool: "Доступно маны", regen: "Базовая мана/с", min: "Минимум маны" },
     { pool: build.usableMana, regen: build.regen, min: result.minimum }));
-  if (calculation.target.night) {
+  if (calculation.target.night || calculation.target.clan) {
     pills.append(...metricCards({ spent: "Потрачено маны" }, { spent: result.spent }));
   }
   const delay = result.firstDelay;
@@ -1019,7 +1089,8 @@ function renderAnalysis(calculation) {
     const name = makeElement("th", "");
     name.scope = "row";
     name.append(spellButton(spell.skill, "spell-link"));
-    const damage = spell.skill.id === "reflection" && !calculation.target.titan ? spell.extraHit : spell.hit;
+    const baseDamage = spell.skill.id === "reflection" && !calculation.target.titan ? spell.extraHit : spell.hit;
+    const damage = Number.isFinite(baseDamage) ? baseDamage * battleFormulas.clanDamageMultiplier(calculation.target) : undefined;
     row.append(name, makeElement("td", compactNumber.format(spell.mana)),
       makeElement("td", number.format(spell.cd) + " с"),
       makeElement("td", spell.casts), makeElement("td", Number.isFinite(damage) ? compactNumber.format(damage) : "—"));
@@ -1027,7 +1098,10 @@ function renderAnalysis(calculation) {
   }));
 }
 
-analysisDuration.addEventListener("change", () => renderAnalysis(getCalculation()));
+analysisDuration.addEventListener("change", () => {
+  durationsByMode.set(mode.value, analysisDuration.value);
+  renderAnalysis(getCalculation());
+});
 fightView.addEventListener("change", () => renderAnalysis(getCalculation()));
 scenarioForm.addEventListener("submit", event => {
   event.preventDefault();
@@ -1036,9 +1110,13 @@ scenarioForm.addEventListener("submit", event => {
   const wave = waveInput.valueAsNumber;
   const custom = key === "titanSlot" ? {
     cursePercent: Number.isFinite(titanCurseInput.valueAsNumber) ? titanCurseInput.valueAsNumber : battleFormulas.titanRules.baseCursePercent,
-  } : Object.fromEntries(Object.entries({ ...enemyInputs, ...adventureInputs, ...nightInputs })
+  } : Object.fromEntries(Object.entries({ ...enemyInputs, ...adventureInputs, ...nightInputs,
+    ...(key === "clanTowerSlot" ? clanTowerInputs : key === "clanBossSlot" ? clanBossInputs : {}) })
     .filter(([, input]) => !input.disabled && Number.isFinite(input.valueAsNumber))
     .map(([field, input]) => [field, input.valueAsNumber]));
+  if (key === "clanBossSlot" || key === "clanTowerSlot") {
+    custom.clanBuff = !!selectedEncounters.get(key)?.clanBuff;
+  }
   if (key === "nightSlot") {
     const start = parseNightStart(nightStartInput.value);
     if (!Number.isFinite(start)) {

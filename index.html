@@ -7,12 +7,12 @@
   <title>SlayCalc — калькулятор SlayLands</title>
   <link rel="stylesheet" href="./styles.css?v=night-arena">
   <script defer src="./spell-data.js?v=spell-catalog"></script>
-  <script defer src="./battle-formulas.js?v=night-checkpoint"></script>
+  <script defer src="./battle-formulas.js?v=clan-fights"></script>
   <script defer src="./compact-select.js?v=compact-menus"></script>
   <script defer src="./spell-calculator.js?v=compact-menus"></script>
-  <script defer src="./build-advice.js?v=mode-advice"></script>
+  <script defer src="./build-advice.js?v=clan-fights"></script>
   <script defer src="./dungeon-simulator.js?v=dungeon-cards"></script>
-  <script defer src="./app.js?v=mode-advice"></script>
+  <script defer src="./app.js?v=clan-fights"></script>
 </head>
 <body data-screen="home">
   <div class="splash" id="splash" aria-hidden="true" hidden>
@@ -121,6 +121,22 @@
                 <label class="mode-label" id="night-start-field" hidden>Старт с отметки <input id="night-start" type="text" placeholder="0:00" maxlength="10" autocomplete="off" disabled></label>
                 <label class="mode-label" id="titan-curse-field" hidden>Проклятие, % HP/с <input id="titan-curse" type="number" min="2" max="4" step="any" inputmode="decimal" disabled></label>
                 <button class="primary analysis-submit" id="analysis-submit" type="submit">Рассчитать волну</button>
+              </div>
+              <div id="clan-options" hidden>
+                <div class="build-switch" role="group" aria-label="Баф Алтаря">
+                  <button class="text-button" type="button" data-clan-buff="off" aria-pressed="true">Без бафа</button>
+                  <button class="text-button" type="button" data-clan-buff="on" aria-pressed="false">С бафом</button>
+                  <span class="mode-label" id="clan-buff-note"></span>
+                  <button class="text-button" type="button" data-advice="shortage">Подобрать заклинания</button>
+                </div>
+                <div class="catalog-fields" id="clan-tower-fields" hidden>
+                  <label>Этаж Башни <input id="clan-tower-floor" type="number" min="1" max="1000000" inputmode="numeric" disabled></label>
+                  <label>Текущие HP стража <input id="clan-guardian-hp" type="number" min="1" max="8000000000000000000" step="any" inputmode="decimal" placeholder="По этажу" disabled></label>
+                </div>
+                <div class="catalog-fields" id="clan-boss-fields" hidden>
+                  <label>HP босса после возрождения <input id="clan-boss-hp" type="number" min="1" max="4000000000000000000" step="any" inputmode="decimal" placeholder="Если известны" disabled></label>
+                  <label>Пауза возрождения, с <input id="clan-respawn-delay" type="number" min="0" max="120" step="any" inputmode="decimal" disabled></label>
+                </div>
               </div>
               <details class="fold" id="analysis-overrides">
                 <summary>Параметры противника (если известны)</summary>

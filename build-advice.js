@@ -511,6 +511,73 @@ const buildAdvice = (() => {
     return advice;
   }
 
+  async function clanAdvice(context, simulate, isCurrent) {
+    const { character: { magic }, calculation: { build: { mode }, target }, result } = context;
+    const damage = run => run.fight?.damageDealt ?? practiceDamage(run);
+    const score = run => [-waits(run), damage(run), run.minimum];
+    const compare = (a, b) => compareScores(score(b.run), score(a.run));
+    const slotsOf = list => Array.from({ length: 10 }, (_, index) =>
+      list.find(spell => spell[mode] === index + 1)?.id);
+    const keyOf = list => slotsOf(list).join("|");
+    const start = { magic, run: result };
+    const locked = magic.filter(spell => spell[mode] > 0 && (
+      spell.id === "arcane-echo" || (target.clan === "boss" &&
+        (spell.id === "curse" || (spell.id === "magic-shield" && !Number.isFinite(target.receivedHit))))));
+    const seen = new Set([keyOf(magic)]);
+    let leaders = [start];
+    let best = start;
+    let checked = 0;
+    for (let round = 0; round < 3; round++) {
+      const trials = leaders.slice();
+      for (const candidate of leaders) {
+        for (const { changes } of slotChanges(candidate.magic, mode)) {
+          const spells = candidate.magic.map(spell =>
+            changes.has(spell) ? { ...spell, [mode]: changes.get(spell) } : spell);
+          if (locked.some(spell => !spells.some(entry => entry.id === spell.id && entry[mode] > 0))) continue;
+          const key = keyOf(spells);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          if (++checked % 12 === 0) await new Promise(resolve => setTimeout(resolve, 0));
+          if (!isCurrent()) return [];
+          const run = simulate(spells);
+          if (run) trials.push({ magic: spells, run });
+        }
+      }
+      trials.sort(compare);
+      best = trials[0];
+      // Retain distinct spell combinations so one priority order cannot crowd out other builds.
+      const sets = new Set();
+      leaders = trials.filter(trial => {
+        const set = slotsOf(trial.magic).sort().join("|");
+        if (sets.has(set)) return false;
+        sets.add(set);
+        return true;
+      }).slice(0, 3);
+    }
+    const names = new Intl.NumberFormat("ru", { notation: "compact", maximumFractionDigits: 2 });
+    const describe = run => names.format(damage(run)) + " урона за " + sec(run.duration) +
+      ", задержек маны " + waits(run) + ", минимум маны " + number.format(Math.round(run.minimum)) + ".";
+    const advice = ["Текущая сборка · " + describe(result)];
+    const original = slotsOf(magic);
+    const improved = slotsOf(best.magic);
+    if (best !== start && (waits(best.run) < waits(result) || damage(best.run) > damage(result) + .01)) {
+      advice.push("С проверенной сборкой в модели · " + describe(best.run));
+      for (const [index, spell] of improved.entries()) {
+        if (original[index] === spell) continue;
+        advice.push("Слот " + (index + 1) + " · " + (spell ? "поставь «" + name(spell) + "»" : "освободи") +
+          (original[index] ? " вместо «" + name(original[index]) + "»." : "."));
+      }
+    } else {
+      advice.push("Среди проверенных замен и перестановок изученных заклинаний выигрыш по урону или мане не найден.");
+    }
+    if (target.clan === "boss" && !Number.isFinite(target.receivedHit) && locked.some(spell => spell.id === "magic-shield")) {
+      advice.push("Магический щит сохранён в кандидатах, пока нет данных об ответных ударах.");
+    }
+    if (!result.fight) advice.push("Расчёт урона магии идёт по непрерывной цели. Для серии добиваний нужны HP босса и пауза возрождения.");
+    if (target.clanBuff) advice.push(target.clan === "tower" ? "Учтён «Штурм» · +20% урона." : "Учтён «Натиск» · +20% урона.");
+    return advice;
+  }
+
   async function spellAdvice(context, simulate, isCurrent) {
     const nightDefeat = context.calculation.target.night && context.result.outcome === "defeat";
     const options = await modeSpellAdvice(context, simulate, isCurrent, nightDefeat);
@@ -523,7 +590,9 @@ const buildAdvice = (() => {
   function get(kind, context, isCurrent = () => true) {
     if (!context?.result) return ["В профиле не хватает данных для оценки маны. Обнови профиль и попробуй снова."];
     const simulate = simulator(context);
-    return kind === "shortage" ? spellAdvice(context, simulate, isCurrent) : surplus(context, simulate);
+    if (kind !== "shortage") return surplus(context, simulate);
+    return context.calculation.target.clan ? clanAdvice(context, simulate, isCurrent) :
+      spellAdvice(context, simulate, isCurrent);
   }
 
   return { get, arenaAdvice };
