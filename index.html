@@ -13,7 +13,7 @@
   <script defer src="./champions.js?v=mastery-effects"></script>
   <script defer src="./build-advice.js?v=tower-advice-fix-20261212"></script>
   <script defer src="./dungeon-simulator.js?v=mastery-effects"></script>
-  <script defer src="./app.js?v=shared-scenarios"></script>
+  <script defer src="./app.js?v=clan-boss-level-20261212"></script>
 </head>
 <body data-screen="home">
   <div class="splash" id="splash" aria-hidden="true" hidden>
@@ -193,6 +193,10 @@
                   <label>Текущие HP стража <input id="clan-guardian-hp" type="number" min="1" max="8000000000000000000" step="any" inputmode="decimal" placeholder="По этажу" disabled></label>
                 </div>
                 <div class="catalog-fields" id="clan-boss-fields" hidden>
+                  <label>Уровень босса <input id="clan-boss-level" type="number" min="1" step="1" inputmode="numeric" placeholder="Например, 373" disabled></label>
+                  <label>Защита босса <input id="clan-boss-defense" type="number" min="0" step="any" inputmode="decimal" placeholder="Если известна" disabled></label>
+                  <label>Сопротивление магии <input id="clan-boss-mres" type="number" min="0" step="any" inputmode="decimal" placeholder="Если известно" disabled></label>
+                  <p class="analysis-note">Уровень отмечает сценарий. Характеристики босса пока вводятся вручную: формула по уровню не подтверждена.</p>
                   <label>HP босса после возрождения <input id="clan-boss-hp" type="number" min="1" max="4000000000000000000" step="any" inputmode="decimal" placeholder="Если известны" disabled></label>
                   <label>Пауза возрождения, с <input id="clan-respawn-delay" type="number" min="0" max="120" step="any" inputmode="decimal" disabled></label>
                 </div>
