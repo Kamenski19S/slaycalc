@@ -927,20 +927,31 @@ const battleFormulas = (() => {
       if (evolution === 2) for (let tick = 1; tick <= 5; tick++) enqueue(tick, { healing: heal * .24 });
     } else if (id === "freeze") {
       const freeze = target.boss ? spell.freezeBoss : spell.freeze;
+      const vulnerability = 1 + (target.boss ? spell.vulnBoss : spell.vuln) / 100;
       if (fight.duel) {
-        const foe = fight.duel.foe;
-        foe.rootedUntil = now + freeze;
-        foe.freezeImmuneUntil = foe.rootedUntil + 1;
+        fight.duel.foe.rootedUntil = now + freeze;
+        fight.duel.foe.freezeImmuneUntil = now + freeze + 1;
+        fight.vulnerableUntil = now + freeze + spell.vulnDuration;
+        fight.vulnerability = vulnerability;
       } else {
-        fight.disabledUntil = Math.max(fight.disabledUntil, now + freeze);
+        for (const foe of fight.nightMobs ?? [fight]) {
+          if (foe.hp <= 0 || now < (foe.freezeImmuneUntil ?? 0)) continue;
+          const seconds = foe.champion ? spell.freezeElite : freeze;
+          foe.freezeImmuneUntil = now + seconds + 1;
+          foe.disabledUntil = Math.max(foe.disabledUntil ?? 0, now + seconds);
+          foe.vulnerableUntil = now + seconds + spell.vulnDuration;
+          foe.vulnerability = vulnerability;
+        }
       }
-      fight.vulnerableUntil = now + spell.vulnDuration + (fight.duel ? freeze : 0);
-      fight.vulnerability = 1 + (target.boss ? spell.vulnBoss : spell.vuln) / 100;
     } else if (id === "time-warp") {
       fight.slowUntil = now + spell.duration;
       fight.slow = (target.boss || fight.duel ? spell.slowBoss : spell.slow) / 100;
-      fight.vulnerableUntil = now + spell.duration;
-      fight.vulnerability = 1 + (target.boss || fight.duel ? spell.vulnBoss : spell.vuln) / 100;
+      const vulnerability = 1 + (target.boss || fight.duel ? spell.vulnBoss : spell.vuln) / 100;
+      for (const foe of fight.nightMobs ?? [fight]) {
+        const previous = now < foe.vulnerableUntil ? foe.vulnerability : 1;
+        foe.vulnerability = Math.max(previous, vulnerability);
+        foe.vulnerableUntil = Math.max(foe.vulnerableUntil ?? 0, now + spell.duration);
+      }
       if (fight.duel) {
         fight.duel.foe.weakenedUntil = now + spell.duration;
         fight.duel.foe.weakenedShare = 1 - fight.slow * .9;
@@ -1001,6 +1012,7 @@ const battleFormulas = (() => {
       }
       const mob = event.mob;
       if (fight.nightMobs && !mob?.hp) continue;
+      if (mob && now < mob.vulnerableUntil) multiplier *= mob.vulnerability;
       const ratio = mob ? mob.hp / mob.maxHp : fight.bossHp / fight.enemyMaxHp;
       if (spell.skill.id === "doom") {
         if (target.boss && spell.bossBonus) multiplier *= 1 + spell.bossBonus / 100;
@@ -1086,6 +1098,7 @@ const battleFormulas = (() => {
       if (mob.reviveAt !== undefined && now + 1e-8 >= mob.reviveAt) {
         mob.hp = Math.round(mob.maxHp * .3);
         mob.nextHit = now + .15;
+        mob.disabledUntil = mob.freezeImmuneUntil = mob.vulnerableUntil = now;
         delete mob.reviveAt;
       }
     }
@@ -1134,7 +1147,7 @@ const battleFormulas = (() => {
     if (now < fight.disabledUntil) return mana;
     const speed = now < fight.slowUntil ? Math.max(.05, 1 - fight.slow) : 1;
     for (const mob of fight.nightMobs) {
-      if (!mob.hp || !fight.hp || now + 1e-8 < mob.nextHit) continue;
+      if (!mob.hp || !fight.hp || now + 1e-8 < Math.max(mob.nextHit, mob.disabledUntil ?? 0)) continue;
       mob.nextHit = now + target.attackInterval / speed;
       if (!enemyHitLands(fight, movement)) continue;
       mana = resolveEnemyHit(fight, build, target, now, mana, mob.hit, "Удар моба");
@@ -1174,7 +1187,7 @@ const battleFormulas = (() => {
     const enemy = fight.towerEnemy ?? target;
     fight.enemyMaxHp = fight.bossHp = enemy.health;
     fight.nextClanBoss = Infinity;
-    fight.disabledUntil = fight.slowUntil = fight.curseUntil = fight.vulnerableUntil = now;
+    fight.disabledUntil = fight.freezeImmuneUntil = fight.slowUntil = fight.curseUntil = fight.vulnerableUntil = now;
   }
 
   function towerAttacks(fight, build, now, mana) {
@@ -1432,6 +1445,7 @@ const battleFormulas = (() => {
           }
         }
       }
+      const freezeTargets = fight?.nightMobs;
       for (const spell of spells) {
         const id = spell.skill.id;
         if ((duel ? fight.hp <= 0 : !canAct) || (!target.night && !target.clan && fight?.bossHp === 0) || now + 1e-8 < spell.nextAt ||
@@ -1442,6 +1456,13 @@ const battleFormulas = (() => {
           (id === "cleave-splash" && !weaponReady) ||
           (!practiceTargets && (id === "freeze" || id === "time-warp") && !target.boss && !target.pvp && !target.night &&
             (!fight || id === "time-warp" || fight.hp >= .35 * fight.maxHp))) continue;
+        if (fight && !duel && id === "freeze") {
+          if (freezeTargets) {
+            const living = freezeTargets.filter(mob => mob.hp > 0);
+            if ((living.length < 4 && fight.hp >= .35 * fight.maxHp) ||
+                !living.some(mob => now >= (mob.freezeImmuneUntil ?? 0))) continue;
+          } else if (now < (fight.freezeImmuneUntil ?? 0)) continue;
+        }
         if (fight && id === "magic-shield" && fight.shield > 0 && fight.shieldUntil - now >= 1) continue;
         if (mana + 1e-8 < spell.mana) {
           if (!spell.waiting) {

@@ -1959,14 +1959,23 @@ function describeUpgradeBattle(before, after, duration, limited = false) {
     ["cleared", "Групп зачищено"],
     ["kills", "Побеждено врагов"],
     ["floors", "Этажей пройдено"],
+    ["hits", "Получено ударов"],
     ["casts", "Применений выбранного заклинания"],
+    ["delays", "Задержек из-за маны"],
   ];
   for (const [key, title] of metrics) {
     if (!Number.isFinite(before[key]) || !Number.isFinite(after[key]) || stat(before[key]) === stat(after[key])) continue;
     parts.push(title + " меняется с " + stat(before[key]) + " до " + stat(after[key]) + ".");
   }
   const prefix = limited ? "Проверка урона и маны за " + durationText(duration) + " без ответных ударов. " : "";
-  return prefix + (parts.join(" ") || "Заметной разницы в этом прогоне нет. Условные эффекты и охват цели зависят от боя.");
+  if (before.casts === 0 && after.casts === 0) {
+    parts.push("Заклинание ни разу не сработало в обоих прогонах.");
+  }
+  if (before.delays === 0 && after.delays === 0 &&
+      (after.floors < before.floors || after.hp < before.hp || (before.outcome === "survived" && after.outcome === "defeat"))) {
+    parts.push("В обоих прогонах маны хватало.");
+  }
+  return prefix + (parts.join(" ") || "В этом сценарии измеренные показатели совпали.");
 }
 
 spellCalculator.setBattlePreview(async (selection, wave, isCurrent) => {
@@ -2038,7 +2047,8 @@ spellCalculator.setBattlePreview(async (selection, wave, isCurrent) => {
       mana: run.minimum, cleared: mode === "storySlot" ? run.fight?.storyCleared : undefined,
       kills: target.night ? run.fight?.nightKills : target.clan === "boss" ? run.fight?.clanKills : undefined,
       floors: target.clan === "tower" ? run.fight?.clanKills : undefined,
-      casts: run.spells.find(spell => spell.skill.id === selection.id)?.casts,
+      hits: run.fight?.enemyHits, casts: run.spells.find(spell => spell.skill.id === selection.id)?.casts,
+      delays: run.spells.reduce((sum, spell) => sum + spell.delays, 0),
     });
     if (mode === "storySlot") {
       const { mob, boss, wave } = f.storyTargets(story.chapter, story.circle);
