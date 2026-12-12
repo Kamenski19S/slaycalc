@@ -735,7 +735,10 @@ const buildAdvice = (() => {
     if (target.clan === "boss" && !Number.isFinite(target.receivedHit) && locked.some(spell => spell.id === "magic-shield")) {
       advice.push("Магический щит сохранён в кандидатах, пока нет данных об ответных ударах.");
     }
-    if (!result.fight) advice.push("Расчёт урона магии идёт по непрерывной цели. Для серии добиваний нужны HP босса и пауза возрождения.");
+    if (target.clan === "boss") {
+      advice.push("Подбор для одной попытки до 60 с. Убитый босс не возрождается внутри боя.");
+      if (!result.fight) advice.push("Без HP босса рассчитан потенциальный урон по непрерывной цели за одну попытку.");
+    }
     if (target.clan === "boss" && (!Number.isFinite(target.defense) || !Number.isFinite(target.mres))) advice.push("Защита и сопротивление босса не заданы: урон оценочный. Сам уровень пока не определяет характеристики автоматически.");
     if (target.clanBuff) advice.push(target.clan === "tower" ? "Учтён «Штурм» · +20% урона." : "Учтён «Натиск» · +20% урона.");
     return advice;
