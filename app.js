@@ -111,7 +111,13 @@ let lookupVersion = 0;
 let activeLookup;
 let profileIdEdited = false;
 let telegramLaunch = false;
+let telegramProfileId;
+let savedTelegramProfile;
 const lastProfileKey = "slaycalc-last-profile-id";
+const telegramProfileKey = () => lastProfileKey + ":telegram:" + telegramProfileId;
+
+const profileLaunchActions = document.querySelector("#profile-launch-actions");
+const profileLaunchSave = document.querySelector("#profile-launch-save");
 
 for (const [key, label] of Object.entries(modes)) {
   mode.add(new Option(label, key));
@@ -1553,6 +1559,32 @@ function loadError(error) {
   return error.message;
 }
 
+function renderProfileLaunchAction() {
+  const id = overviewProfile?.id;
+  profileLaunchActions.hidden = !telegramProfileId || !id || (id === telegramProfileId && !savedTelegramProfile);
+  profileLaunchSave.textContent = id === savedTelegramProfile || id === telegramProfileId
+    ? "Вернуть вход по Telegram" : "Запомнить для входа";
+}
+
+profileLaunchSave.addEventListener("click", () => {
+  const id = overviewProfile?.id;
+  if (!id || !telegramProfileId) return;
+  try {
+    if (id === savedTelegramProfile || id === telegramProfileId) {
+      localStorage.removeItem(telegramProfileKey());
+      savedTelegramProfile = undefined;
+      showStatus("При следующем входе загрузится профиль по ID Telegram.");
+    } else {
+      localStorage.setItem(telegramProfileKey(), id);
+      savedTelegramProfile = id;
+      showStatus("При следующем входе загрузится профиль " + id + ".");
+    }
+    renderProfileLaunchAction();
+  } catch {
+    showStatus("Не удалось сохранить ID на этом устройстве.", true);
+  }
+});
+
 async function loadOverviewProfile(playerId) {
   const version = beginLoad();
   if (!validId.test(playerId)) {
@@ -1567,6 +1599,7 @@ async function loadOverviewProfile(playerId) {
     if (version !== lookupVersion) return;
     renderProfile(data, playerId);
     overviewProfile = { id: playerId, data, loadedAt: Date.now() };
+    renderProfileLaunchAction();
     if (!telegramLaunch) {
       try { localStorage.setItem(lastProfileKey, playerId); } catch { /* Optional storage. */ }
     }
@@ -2401,11 +2434,14 @@ spellMode.addEventListener("change", () => {
 matrixView.addEventListener("change", () => renderMatrixView(true));
 document.querySelector("#clear-profile").addEventListener("click", () => {
   beginLoad();
-  if (!telegramLaunch) {
-    try { localStorage.removeItem(lastProfileKey); } catch { /* Optional storage. */ }
-  }
+  try {
+    if (telegramProfileId) localStorage.removeItem(telegramProfileKey());
+    else if (!telegramLaunch) localStorage.removeItem(lastProfileKey);
+  } catch { /* Optional storage. */ }
+  savedTelegramProfile = undefined;
   profile.hidden = true;
   overviewProfile = undefined;
+  renderProfileLaunchAction();
   delete profile.dataset.id;
   metrics.replaceChildren();
   extraMetrics.replaceChildren();
@@ -2449,7 +2485,14 @@ function connectTelegram() {
   app?.ready?.();
   app?.expand?.();
   const id = app?.initDataUnsafe?.user?.id;
-  if (Number.isSafeInteger(id) && id > 0) loadInitialProfile(String(id));
+  if (!Number.isSafeInteger(id) || id <= 0) return;
+  telegramProfileId = String(id);
+  try {
+    const savedId = localStorage.getItem(telegramProfileKey());
+    if (savedId && validId.test(savedId)) savedTelegramProfile = savedId;
+  } catch { /* Optional storage. */ }
+  renderProfileLaunchAction();
+  loadInitialProfile(savedTelegramProfile ?? telegramProfileId);
 }
 
 if (telegramLaunch) {
