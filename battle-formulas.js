@@ -43,7 +43,7 @@ const battleFormulas = (() => {
     "black-hole": 1.55, reflection: .8,
   };
   const smallReserveDiscount = new Set(["aura-of-haste", "aura-of-weakness", "aura-of-slowness"]);
-  const arenaRules = Object.freeze({ duration: 120, step: 10, damage: 1.35, healing: .7 });
+  const arenaRules = Object.freeze({ duration: 120, step: 10, damage: 1.35, healing: .7, outgoingDamage: .025 });
   const nightRules = Object.freeze({
     nightStart: 0, nightPackSize: 4, nightPackInterval: 6, firstContact: 3,
     waveGrowth: 1.75, waveGrowthSeconds: 120, darknessGrace: 8, darknessStep: .02,
@@ -382,7 +382,7 @@ const battleFormulas = (() => {
     const mitigation = .95 * defense / Math.max(1, defense + Math.max(1, power));
     const { critChance, critMultiplier } = criticalStats(build, target);
     const boss = target.boss ? (combat.bossDamageMultiplier ?? 1) * build.boss : 1;
-    const versus = target.pvp ? .025 * (target.champions
+    const versus = target.pvp ? arenaRules.outgoingDamage * (target.champions
       ? (skill.id === "reflection" ? .8 : 1) : (duelCoefficients[skill.id] ?? 1)) : 1;
     const averageCrit = 1 + critChance * (critMultiplier - 1);
     return raw * coefficient * (1 - mitigation) * (1 - nonnegative(target.absorptionRatio)) *
@@ -1255,7 +1255,9 @@ const battleFormulas = (() => {
       const reflection = fight.reflection;
       const returned = Math.min(reflection.budget, Math.min(damage * reflection.reflect / 100, reflection.cap) + (reflection.extraHit ?? 0));
       reflection.budget -= returned;
-      damageTarget(fight, returned, true);
+      // Arena counter hits bypass hitValue, so apply the duel damage scale here.
+      const duelScale = fight.duel ? arenaRules.outgoingDamage * target.scale : 1;
+      damageTarget(fight, returned * duelScale, true);
     }
     if ((target.night || target.clan === "tower" || target.pvp) && toHealth >= fight.hp) {
       const previousShield = fight.shield;
