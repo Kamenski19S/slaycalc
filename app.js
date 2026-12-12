@@ -555,6 +555,7 @@ function analysisSeconds(key, target) {
   if (target?.titan) return battleFormulas.titanRules.duration;
   if (target?.frontier) return 480;
   if (target?.champions) return 120;
+  if (target?.clan === "boss") return 60;
   return durationsByMode.get(key) ?? (target?.clan === "tower" ? 540 : target?.clan ? 60 : 30);
 }
 const compactNumber = new Intl.NumberFormat("ru", { notation: "compact", maximumFractionDigits: 2 });
@@ -723,7 +724,7 @@ const clanBossInputs = {
   defense: document.querySelector("#clan-boss-defense"),
   mres: document.querySelector("#clan-boss-mres"),
   health: document.querySelector("#clan-boss-hp"),
-  respawnDelay: document.querySelector("#clan-respawn-delay"),
+  clanBossAttempts: document.querySelector("#clan-boss-attempts"),
 };
 const clanBuffButtons = [...document.querySelectorAll("[data-clan-buff]")];
 for (const button of clanBuffButtons) {
@@ -822,7 +823,7 @@ function syncScenario(calculation) {
   }
   for (const [field, input] of Object.entries(clanBossInputs)) {
     input.disabled = clan !== "boss";
-    input.value = clan === "boss" ? calculation.target[field] ?? "" : "";
+    input.value = clan === "boss" ? calculation.target[field] ?? (field === "clanBossAttempts" ? 9 : "") : "";
   }
   const enabled = !!calculation?.target.clanBuff;
   for (const button of clanBuffButtons) {
@@ -830,7 +831,7 @@ function syncScenario(calculation) {
   }
   document.querySelector("#clan-buff-note").textContent = (clan === "tower" ? "Штурм" : "Натиск") +
     " · +" + battleFormulas.clanBuffPercent + "% урона";
-  document.querySelector("#analysis-duration-field").hidden = titan || frontier || champions || story;
+  document.querySelector("#analysis-duration-field").hidden = titan || frontier || champions || story || clan === "boss";
   document.querySelector("#titan-duration").hidden = !titan;
   document.querySelector("#titan-curse-field").hidden = !titan;
   document.querySelector("#analysis-overrides").hidden = titan || night || frontier || champions || story || clan === "tower";
@@ -1041,20 +1042,23 @@ function renderFight(result, calculation, seconds, circling) {
     }
     const fight = result.fight;
     const damage = fight?.damageDealt ?? result.spells.reduce((sum, spell) => sum + spell.practiceDamage, 0);
-    const labels = fight ? { damage: "Урон за прогон", kills: tower ? "Этажей пройдено" : "Боссов добито",
-      last: tower ? "Текущий этаж" : "HP цели" } : { damage: "Урон магии по непрерывной цели" };
+    const attempts = Math.max(1, Math.min(9, Math.trunc(target.clanBossAttempts ?? 9)));
+    const labels = tower ? { damage: "Урон за прогон", kills: "Этажей пройдено", last: "Текущий этаж" }
+      : { damage: fight ? "Урон за попытку" : "Оценка урона за попытку", duration: "Длительность, с",
+          ...(attempts > 1 ? { totalDamage: "Урон за " + attempts + " попыток (оценка)" } : {}), ...(fight ? { last: "Остаток HP босса" } : {}) };
     sheet.append(...metricCards(labels, { damage: Math.round(damage), kills: fight?.clanKills,
-      last: tower ? fight?.towerEnemy.clanFloor : Math.round(fight?.bossHp ?? 0) }));
+      last: tower ? fight?.towerEnemy.clanFloor : Math.round(fight?.bossHp ?? 0),
+      duration: result.duration, totalDamage: Math.round(damage * attempts) }));
     explanation.textContent = tower
       ? "Смертей за прогон: " + number.format(fight?.deaths ?? 0) + ". Щиты поглотили " + number.format(Math.round(fight?.blocked ?? 0)) + " урона."
       : fight
-        ? "При добивании учитываются оставшиеся HP. Следующий босс появляется после указанной паузы."
-        : "Укажи HP после возрождения и паузу в игре, чтобы оценить зачёт урона между добиваниями.";
+        ? (result.outcome === "victory" ? "Босс побеждён, попытка завершена. " : "") + "Один бой до 60 с; после убийства босс не возрождается. " + (attempts > 1 ? "Сумма — оценка для одинаковых независимых попыток." : "")
+        : "Оценка одного боя за 60 с без ограничения по HP. Укажи HP босса для расчёта досрочного завершения. " + (attempts > 1 ? "Сумма предполагает одинаковые независимые попытки." : "");
     limit.textContent = tower
       ? "Страж атакует физически каждые 0,5 с и магией каждые 3 с. После смерти герой возвращается через 10 с. Считается личный заход."
       : "Уровень — для обозначения сценария; автоматическая формула характеристик не подтверждена. " +
         (!Number.isFinite(target.defense) || !Number.isFinite(target.mres) ? "Без введённой защиты и сопротивления урон оценочный. " : "") +
-        "Урон и ауры соклановцев и недельный зачёт игры могут изменить итог.";
+        "Урон и ауры соклановцев, изменение уровня босса между попытками и недельный зачёт игры могут изменить итог.";
     return;
   }
   if (!result?.fight) {
