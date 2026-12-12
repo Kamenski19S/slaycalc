@@ -9,11 +9,11 @@
   <script defer src="./spell-data.js?v=spell-catalog"></script>
   <script defer src="./battle-formulas.js?v=mastery-effects"></script>
   <script defer src="./compact-select.js?v=compact-menus"></script>
-  <script defer src="./spell-calculator.js?v=home-mastery"></script>
+  <script defer src="./spell-calculator.js?v=upgrade-battle-preview"></script>
   <script defer src="./champions.js?v=mastery-effects"></script>
   <script defer src="./build-advice.js?v=story-advice"></script>
   <script defer src="./dungeon-simulator.js?v=mastery-effects"></script>
-  <script defer src="./app.js?v=home-mastery"></script>
+  <script defer src="./app.js?v=upgrade-battle-preview"></script>
 </head>
 <body data-screen="home">
   <div class="splash" id="splash" aria-hidden="true" hidden>
@@ -282,6 +282,15 @@
             <tbody id="spell-results"></tbody>
           </table>
         </div>
+        <details class="fold" id="spell-battle-preview">
+          <summary>Что изменится в бою</summary>
+          <div class="catalog-fields">
+            <label>Волна для сравнения <input id="spell-battle-wave" type="number" min="1" max="1000000" inputmode="numeric" placeholder="Из профиля"></label>
+          </div>
+          <button type="button" class="text-button" id="spell-battle-run">Сравнить до и после</button>
+          <p class="analysis-note" id="spell-battle-status" role="status">Возьмём текущие сборки из загруженного профиля.</p>
+          <ul class="spell-notes" id="spell-battle-results"></ul>
+        </details>
         <details class="fold">
           <summary>Условия предпросмотра</summary>
           <ul id="spell-notes" class="spell-notes"></ul>

@@ -1668,7 +1668,7 @@ for (const form of document.querySelectorAll("[data-fighter]")) {
       }
       card.append(makeElement("h3", name), metricsList, makeElement("p", pvp.length ? "Сборка PvP" : "Сборка PvP пуста."));
       if (pvp.length) card.append(list);
-      arenaEntries.set(input.id, { character, name });
+      arenaEntries.set(input.id, { id, character, name });
       renderArenaComparison();
       message.textContent = "";
     } catch (error) {
@@ -1756,3 +1756,130 @@ if (launchParams.has("tgWebAppVersion") || launchParams.has("tgWebAppData")) {
   };
   document.head.append(bridge);
 }
+
+function describeUpgradeBattle(before, after, duration, limited = false) {
+  if (!before || !after) return "Для сравнения не хватает боевых данных.";
+  const durationText = value => number.format(value) + " с";
+  const stat = value => compactNumber.format(Math.round(value));
+  const parts = [];
+  if (before.outcome !== after.outcome) {
+    parts.push("Исход в модели меняется с «" + fightOutcomes[before.outcome] + "» на «" + fightOutcomes[after.outcome] + "».");
+  } else if (before.outcome && Math.abs(before.duration - after.duration) >= .1) {
+    const label = after.outcome === "victory" ? "Время до победы" : after.outcome === "defeat" ? "Время до гибели" : "Длительность";
+    parts.push(label + " меняется с " + durationText(before.duration) + " до " + durationText(after.duration) + ".");
+  }
+  if (before.teamScore && after.teamScore && before.teamScore !== after.teamScore) {
+    parts.push("Счёт твоей команды меняется с " + before.teamScore + " на " + after.teamScore + ".");
+  }
+  const metrics = [
+    ["damage", limited ? "Урон в проверке" : "Нанесённый урон"],
+    ["hp", "Здоровье к концу"],
+    ["mana", "Минимум маны"],
+    ["cleared", "Групп зачищено"],
+    ["kills", "Побеждено врагов"],
+    ["floors", "Этажей пройдено"],
+    ["casts", "Применений выбранного заклинания"],
+  ];
+  for (const [key, title] of metrics) {
+    if (!Number.isFinite(before[key]) || !Number.isFinite(after[key]) || stat(before[key]) === stat(after[key])) continue;
+    parts.push(title + " меняется с " + stat(before[key]) + " до " + stat(after[key]) + ".");
+  }
+  const prefix = limited ? "Проверка урона и маны за " + durationText(duration) + " без ответных ударов. " : "";
+  return prefix + (parts.join(" ") || "Заметной разницы в этом прогоне нет. Условные эффекты и охват цели зависят от боя.");
+}
+
+spellCalculator.setBattlePreview(async (selection, wave, isCurrent) => {
+  const character = combatCharacter;
+  const source = magic;
+  const id = profile.dataset.id;
+  const entries = ["fighter-one", "fighter-two"].map(slot => arenaEntries.get(slot));
+  const ownIndex = entries.findIndex(entry => entry?.id === id);
+  const match = championsMatch?.id === id ? championsMatch : undefined;
+  const story = Object.fromEntries(Object.entries(storyFields).map(([field, input]) => [field, input.valueAsNumber || Number(input.value)]));
+  story.champion = storyFields.champion.checked;
+  const canonical = entry => battleFormulas.normalize(entry).id;
+  const learned = source.find(entry => canonical(entry) === selection.id && entry.level > 0);
+  const results = [];
+  const f = battleFormulas;
+
+  function compareMode(mode) {
+    let title = modes[mode];
+    if (!character) return { title, message: "Загрузи профиль, чтобы сравнить сборки." };
+    if (!learned) return { title, message: "Заклинание ещё не изучено в загруженном профиле." };
+    const entriesForMode = mode === clanChampions.mode ? clanChampions.profilePreset(character) : source;
+    const profileEntry = entriesForMode.find(entry => canonical(entry) === selection.id && isAssigned(entry, mode));
+    if (mode === "pvpSlot") {
+      if (!entries.every(Boolean) || ownIndex < 0) return { title, message: profileEntry
+        ? "Загрузи своего героя и соперника во вкладке «Симуляция»."
+        : "Заклинание не стоит в сборке Арены." };
+      if (!assignedTo(entries[ownIndex].character.magic ?? [], mode).some(entry => canonical(entry) === selection.id)) {
+        return { title, message: "Заклинание не стоит в загруженной сборке Арены." };
+      }
+      const simulate = upgraded => {
+        const builds = entries.map(({ character: fighter }, index) => {
+          if (index !== ownIndex || !upgraded) return f.loadout(fighter, mode);
+          return f.loadout({ ...fighter, magic: (fighter.magic ?? []).map(entry =>
+            canonical(entry) === selection.id && isAssigned(entry, mode) ? { ...entry, ...selection } : entry) }, mode);
+        });
+        const run = f.arenaFight(builds);
+        if (!run) return undefined;
+        const side = run.sides[ownIndex];
+        return { duration: run.duration, outcome: run.winner == null ? "timeout" : run.winner === ownIndex ? "victory" : "defeat",
+          damage: side.damage, hp: side.hp, mana: side.minMana };
+      };
+      return { title: "Арена · " + entries[1 - ownIndex].name, message: describeUpgradeBattle(simulate(false), simulate(true)) };
+    }
+    if (mode === clanChampions.mode) {
+      if (!match) return { title, message: profileEntry ? "Сначала рассчитай матч 5 на 5 на «Главной»." : "Заклинание не стоит в сборке режима." };
+      const side = match.scenario.teams.findIndex(team => team.some(hero => hero.id === id));
+      const hero = match.scenario.teams[side]?.find(entry => entry.id === id);
+      if (!hero?.character.magic.some(entry => isAssigned(entry, mode) && canonical(entry) === selection.id)) {
+        return { title, message: "Заклинание не стоит в сборке этого матча." };
+      }
+      const after = clanChampions.simulate(match.scenario, id, hero.character.magic.map(entry =>
+        canonical(entry) === selection.id && isAssigned(entry, mode) ? { ...entry, ...selection } : entry));
+      const report = run => ({ teamScore: [run.wins[side], run.wins[1 - side]].join(" : "), damage: run.damage, mana: run.minMana });
+      return { title: title + (match.scenario.practice ? " · тренировка" : " · из реплея"), message: describeUpgradeBattle(report(match.run), report(after)) };
+    }
+    if (!profileEntry) return { title, message: "Заклинание не стоит в сборке этого режима." };
+    const builds = [entriesForMode, entriesForMode.map(entry => entry === profileEntry ? { ...entry, ...selection } : entry)]
+      .map(magic => f.loadout({ ...character, magic }, mode));
+    const waveMode = mode === "slot" || mode === "bossSlot";
+    const scenarioWave = waveMode && Number.isInteger(wave) ? wave : selectedWaves.get(mode);
+    const base = f.targetForMode(character, mode, scenarioWave);
+    const settings = { ...base, ...selectedEncounters.get(mode) };
+    const target = base.night ? f.nightTarget(settings) : base.clan ? f.clanTarget(settings) : f.adventureTarget(settings);
+    const movement = selectedMovement.get(mode) ?? f.circleDefaults;
+    const time = target.titan ? f.titanRules.duration : target.frontier ? 480 : Number(durationsByMode.get(mode) ?? 60);
+    const report = run => run && ({
+      duration: run.duration, outcome: run.outcome, hp: run.fight?.hp,
+      damage: run.fight?.damageDealt ?? run.spells.reduce((sum, spell) => sum + (spell.practiceDamage ?? 0), 0),
+      mana: run.minimum, cleared: mode === "storySlot" ? run.fight?.storyCleared : undefined,
+      kills: target.night ? run.fight?.nightKills : target.clan === "boss" ? run.fight?.clanKills : undefined,
+      floors: target.clan === "tower" ? run.fight?.clanKills : undefined,
+      casts: run.spells.find(spell => spell.skill.id === selection.id)?.casts,
+    });
+    if (mode === "storySlot") {
+      const { mob, boss, wave } = f.storyTargets(story.chapter, story.circle);
+      const approach = builds.map(build => report(f.storyApproach(build, mob, story.time || 22, story.count || 20,
+        story.packs || 3, movement, story.champion)));
+      const bossRuns = builds.map(build => report(f.stationaryRun(build, boss, 120)));
+      return { title: title + " · волна " + number.format(wave),
+        message: "Подход. " + describeUpgradeBattle(...approach) + " Отдельный бой с боссом. " + describeUpgradeBattle(...bossRuns) };
+    }
+    if (target.wave) title += " · волна " + number.format(target.wave);
+    if (target.night) title += " · волна " + number.format(target.nightWave);
+    const fights = builds.map(build => f.circlingRun(build, target, time, movement) ?? f.stationaryRun(build, target, time));
+    if (fights.every(Boolean)) return { title, message: describeUpgradeBattle(...fights.map(report)) };
+    const count = target.frontier ? frontierGroupSize : 1;
+    const practice = builds.map(build => report(f.practiceRun(build, target, count, time)));
+    return { title, message: describeUpgradeBattle(...practice, time, true) };
+  }
+
+  for (const mode of Object.keys(modes)) {
+    await new Promise(resolve => setTimeout(resolve, 0));
+    if (!isCurrent() || character !== combatCharacter) return [];
+    results.push(compareMode(mode));
+  }
+  return results;
+});

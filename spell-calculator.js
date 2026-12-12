@@ -124,6 +124,56 @@ const spellCalculator = (() => {
   let spell;
   let ranks;
 
+  const battleButton = document.querySelector("#spell-battle-run");
+  const battleWave = document.querySelector("#spell-battle-wave");
+  const battleStatus = document.querySelector("#spell-battle-status");
+  const battleResults = document.querySelector("#spell-battle-results");
+  let battlePreview;
+  let battleRequest = 0;
+
+  function resetBattlePreview() {
+    battleRequest++;
+    battleResults.replaceChildren();
+    battleStatus.textContent = "Возьмём текущие сборки из загруженного профиля.";
+    battleButton.disabled = !calculation;
+  }
+
+  battleWave.addEventListener("input", resetBattlePreview);
+  battleButton.addEventListener("click", async () => {
+    if (!battlePreview || !battleWave.reportValidity()) return;
+    if (ranks.reduce((sum, rank) => sum + rank, 0) > Math.floor(Number(levelSelect.value) / 4)) {
+      battleStatus.textContent = "Для выбранных веток не хватает очков мастерства на этом уровне.";
+      return;
+    }
+    const request = ++battleRequest;
+    const level = Number(levelSelect.value);
+    const evolution = level === 20 ? Number(evolutionSelect.value) : -1;
+    const selection = { id: spell.id, level, mastery: [...ranks], evolution: evolution < 0 ? undefined : "e" + (evolution + 1) };
+    const wave = battleWave.valueAsNumber;
+    battleButton.disabled = true;
+    battleResults.replaceChildren();
+    battleStatus.textContent = "Сравниваю сборки по режимам…";
+    try {
+      const rows = await battlePreview(selection, wave, () => request === battleRequest);
+      if (request !== battleRequest) return;
+      battleResults.replaceChildren(...rows.map(({ title, message }) => {
+        const row = element("li");
+        row.append(element("strong", title), element("div", message));
+        return row;
+      }));
+      const current = profileSpells.find(entry => find(entry.id)?.id === selection.id);
+      battleStatus.textContent = current?.level > 0
+        ? spell.name + " · уровень " + current.level + " → " + selection.level +
+          ". Сравнение в модели с выбранными ветками и эволюцией."
+        : "Сравнение использует изученные заклинания из загруженного профиля.";
+    } catch (error) {
+      console.error(error);
+      if (request === battleRequest) battleStatus.textContent = "Не удалось закончить сравнение. Попробуй ещё раз.";
+    } finally {
+      if (request === battleRequest) battleButton.disabled = !calculation;
+    }
+  });
+
   function element(tag, text) {
     const result = document.createElement(tag);
     if (text !== undefined) result.textContent = text;
@@ -131,6 +181,7 @@ const spellCalculator = (() => {
   }
 
   function renderResults() {
+    resetBattlePreview();
     const level = Number(levelSelect.value);
     const evolution = Number(evolutionSelect.value);
     const used = ranks.reduce((sum, rank) => sum + rank, 0);
@@ -345,6 +396,7 @@ const spellCalculator = (() => {
 
   return {
     find, setHomeLoadout,
+    setBattlePreview(preview) { battlePreview = preview; },
     open(entry) {
       if (!find(entry.id)) return;
       activate(entry.id);
