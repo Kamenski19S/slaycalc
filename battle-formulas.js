@@ -1371,6 +1371,17 @@ const battleFormulas = (() => {
     const echoState = {};
     const defensePassive = build.skills.find(skill => skill.id === "emergency-barrier");
     const trace = [];
+    const towerMinutes = fight && target.clan === "tower" ? [] : undefined;
+    function recordTowerMinute(time) {
+      const previous = towerMinutes.at(-1);
+      const totals = { damage: fight.damageDealt, floors: fight.clanKills, deaths: fight.deaths };
+      towerMinutes.push({
+        start: previous?.time ?? 0, time, totals,
+        damage: totals.damage - (previous?.totals.damage ?? 0),
+        floors: totals.floors - (previous?.totals.floors ?? 0),
+        deaths: totals.deaths - (previous?.totals.deaths ?? 0),
+      });
+    }
     let mana = build.usableMana;
     let minimum = mana;
     let spent = 0;
@@ -1380,6 +1391,7 @@ const battleFormulas = (() => {
     const steps = Math.round(duration / interval);
     for (let step = 0; step < steps; step++) {
       const now = step * interval;
+      if (towerMinutes && step > 0 && step % 3600 === 0) recordTowerMinute(now);
       if (step && (!fight || fight.hp > 0)) mana = Math.min(build.usableMana, mana + manaRecovery());
       if (fight && target.clan === "tower" && step > 0 && (step % 3600 === 0 || now + 1e-8 >= fight.reviveAt)) {
         resetTowerHero(fight, now);
@@ -1540,7 +1552,8 @@ const battleFormulas = (() => {
     const elapsed = fight?.time ?? duration;
     if (trace.at(-1)?.time !== elapsed) trace.push({ time: elapsed, mana });
     const outcome = !fight ? undefined : !fight.hp ? "defeat" : (target.titan || target.night) ? "survived" : !fight.bossHp ? "victory" : "timeout";
-    return { spells, mana, minimum, spent, firstDelay, trace, duration: elapsed, outcome, fight };
+    if (towerMinutes) recordTowerMinute(elapsed);
+    return { spells, mana, minimum, spent, firstDelay, trace, duration: elapsed, outcome, fight, towerMinutes };
   }
 
   const arenaTactics = {

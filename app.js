@@ -550,6 +550,13 @@ function renderSpells(reveal = false) {
 
 const analysisDuration = document.querySelector("#analysis-duration");
 const durationsByMode = new Map();
+
+function analysisSeconds(key, target) {
+  if (target?.titan) return battleFormulas.titanRules.duration;
+  if (target?.frontier) return 480;
+  if (target?.champions) return 120;
+  return durationsByMode.get(key) ?? (target?.clan === "tower" ? 540 : target?.clan ? 60 : 30);
+}
 const compactNumber = new Intl.NumberFormat("ru", { notation: "compact", maximumFractionDigits: 2 });
 
 const rotationPanel = document.querySelector("#build-rotation");
@@ -567,6 +574,7 @@ const frontierTargets = [...document.querySelectorAll("[data-frontier-targets]")
 
 function selectFrontierTargets(count) {
   frontierGroupSize = count;
+  invalidateScenarioComparisons();
   const calculation = getCalculation();
   renderRotation(calculation);
   renderAnalysis(calculation);
@@ -591,6 +599,7 @@ for (const choice of rotationTargets) {
       selectFrontierTargets(Number(choice.dataset.targets));
     } else {
       groupSize = Number(choice.dataset.targets);
+      invalidateScenarioComparisons();
       renderRotation(getCalculation());
     }
   });
@@ -751,6 +760,15 @@ nightStartInput.addEventListener("input", () => nightStartInput.setCustomValidit
 
 const pillarOption = document.querySelector("#enemy-pillars");
 const scenarioStatus = document.querySelector("#analysis-status");
+const analysisOutput = document.querySelector("#analysis-output");
+
+function markScenarioPending(event) {
+  if (event.target === analysisDuration || !event.target.matches("input, select, textarea")) return;
+  if (!analysisOutput.hidden) invalidateScenarioComparisons();
+  analysisOutput.hidden = true;
+  scenarioStatus.classList.remove("error");
+  scenarioStatus.textContent = "Параметры изменены. Нажми «" + document.querySelector("#analysis-submit").textContent + "».";
+}
 
 const championsReplay = document.querySelector("#champions-replay");
 const championsAdvice = document.querySelector("#champions-advice");
@@ -761,7 +779,6 @@ championsReplay.addEventListener("input", () => {
   championsMatch = undefined;
   scenarioStatus.textContent = "";
   scenarioStatus.classList.remove("error");
-  renderAnalysis(getCalculation());
 });
 
 const storyFields = Object.fromEntries(["chapter", "circle", "count", "packs", "time", "champion"].map(key =>
@@ -772,16 +789,8 @@ for (let chapter = 1; chapter <= 14; chapter++) {
 }
 storyFields.chapter.value = "12";
 let storyResult;
-for (const field of Object.values(storyFields)) {
-  field.addEventListener("change", () => {
-    storyResult = undefined;
-    if (mode.value === "storySlot") {
-      const calculation = getCalculation();
-      renderRotation(calculation);
-      renderAnalysis(calculation);
-    }
-  });
-}
+scenarioForm.addEventListener("input", markScenarioPending);
+scenarioForm.addEventListener("change", markScenarioPending);
 
 function syncScenario(calculation) {
   const titan = !!calculation?.target.titan;
@@ -795,7 +804,11 @@ function syncScenario(calculation) {
   const champions = !!calculation?.target.champions;
   document.querySelector("#champions-options").hidden = !champions;
   document.querySelector("#frontier-options").hidden = !frontier;
-  analysisDuration.value = durationsByMode.get(mode.value) ?? (clan ? "60" : "30");
+  const fullTower = analysisDuration.querySelector('option[value="540"]');
+  fullTower.hidden = fullTower.disabled = clan !== "tower";
+  analysisDuration.value = String(analysisSeconds(mode.value, calculation?.target));
+  if (!analysisDuration.value) analysisDuration.value = "30";
+  analysisOutput.hidden = false;
   compactSelects.refresh(analysisDuration);
   document.querySelector("#clan-options").hidden = !clan;
   document.querySelector("#clan-tower-fields").hidden = clan !== "tower";
@@ -936,6 +949,17 @@ function renderFight(result, calculation, seconds, circling) {
   const alternatives = document.querySelector("#fight-alternatives");
   alternatives.replaceChildren();
   alternatives.hidden = true;
+  const towerBreakdown = document.querySelector("#tower-breakdown");
+  towerBreakdown.hidden = !result?.towerMinutes?.length;
+  document.querySelector("#tower-minutes").replaceChildren(...(result?.towerMinutes ?? []).map(minute => {
+    const row = makeElement("tr", "");
+    const clock = seconds => Math.floor(seconds / 60) + ":" + String(Math.round(seconds % 60)).padStart(2, "0");
+    row.append(makeElement("th", clock(minute.start) + "–" + clock(minute.time)),
+      makeElement("td", compactNumber.format(minute.damage)), makeElement("td", minute.floors),
+      makeElement("td", minute.deaths));
+    row.firstChild.scope = "row";
+    return row;
+  }));
   card.hidden = !calculation;
   if (!calculation) return;
   card.dataset.outcome = result?.outcome === "survived" ? "victory" : result?.outcome ?? "";
@@ -1163,7 +1187,7 @@ function renderAnalysis(calculation) {
   const chart = document.querySelector("#mana-chart");
   const bars = document.querySelector("#mana-bars");
   const frontier = !!calculation?.target.frontier;
-  const seconds = calculation?.target.champions ? 120 : frontier ? 480 : calculation?.target.titan ? battleFormulas.titanRules.duration : Number(analysisDuration.value);
+  const seconds = analysisSeconds(calculation?.build.mode, calculation?.target);
   if (frontier) {
     for (const choice of frontierTargets) {
       choice.setAttribute("aria-pressed", String(Number(choice.dataset.frontierTargets) === frontierGroupSize));
@@ -1198,6 +1222,11 @@ function renderAnalysis(calculation) {
   bars.replaceChildren();
   castDetails.hidden = !result?.spells.length;
   chart.hidden = !result?.spells.length;
+  const shortageTitle = document.querySelector("#shortage-title");
+  const needsMana = Boolean(match ? match.run.delays : result?.firstDelay);
+  shortageTitle.textContent = needsMana ? "Не хватает маны" :
+    (match || result?.spells.length) ? "Маны хватило" : "Мана";
+  shortage.closest(".shortage").dataset.mana = needsMana ? "shortage" : result ? "enough" : "";
   if (!result) {
     shortage.textContent = "Профиль не вернул все характеристики для расчёта маны.";
     surplus.textContent = "Нет данных для оценки.";
@@ -1248,10 +1277,14 @@ function renderAnalysis(calculation) {
 }
 
 analysisDuration.addEventListener("change", () => {
-  durationsByMode.set(mode.value, analysisDuration.value);
+  durationsByMode.set(mode.value, Number(analysisDuration.value));
+  invalidateScenarioComparisons();
   renderAnalysis(getCalculation());
 });
-fightView.addEventListener("change", () => renderAnalysis(getCalculation()));
+fightView.addEventListener("change", () => {
+  invalidateScenarioComparisons();
+  renderAnalysis(getCalculation());
+});
 scenarioForm.addEventListener("submit", event => {
   event.preventDefault();
   if (!combatCharacter) return;
@@ -1268,6 +1301,9 @@ scenarioForm.addEventListener("submit", event => {
       running: battleFormulas.storyApproach(build, mob, values.time, values.count, values.packs, movement, storyFields.champion.checked),
       boss: battleFormulas.stationaryRun(build, boss, 120),
     };
+    analysisOutput.hidden = false;
+    scenarioStatus.textContent = "Расчёт сюжета обновлён.";
+    invalidateScenarioComparisons();
     renderAnalysis(getCalculation());
     return;
   }
@@ -1292,6 +1328,8 @@ scenarioForm.addEventListener("submit", event => {
         if (!scenario.teams.flat().some(hero => hero.id === id)) throw Error("Загруженного героя нет в составе этого матча.");
         const run = clanChampions.simulate(scenario, id);
         championsMatch = { scenario, id, run };
+        analysisOutput.hidden = false;
+        invalidateScenarioComparisons();
         renderAnalysis(getCalculation());
         scenarioStatus.textContent = scenario.practice ? "Тренировка на условных составах готова." : "Расчёт по снимкам обоих составов готов.";
       } catch (error) {
@@ -1337,7 +1375,7 @@ scenarioForm.addEventListener("submit", event => {
   syncScenario(calculation);
   renderRotation(calculation);
   renderAnalysis(calculation);
-  if (!homeTrialCurrent.disabled) compareHomeTrial(false);
+  clearHomeTrialComparison();
   const result = adviceContext?.result;
   scenarioStatus.textContent = result?.fight ? "Расчёт боя обновлён."
     : result ? "Проверка маны обновлена." : "В профиле не хватает данных для расчёта.";
@@ -1778,10 +1816,7 @@ function renderHomeTrial() {
     homeTrialCompare.disabled = homeTrialCurrent.disabled = homeTrialReset.disabled = changes === 0;
     homeTrialCount.textContent = changes ? modes[key] + " · изменено слотов " + changes : modes[key];
     if (clearResults) {
-      homeTrialVersion++;
-      homeTrialResults.replaceChildren();
-      homeTrialStatus.textContent = "";
-      clearHomeTrialAdvice();
+      clearHomeTrialComparison();
       spellCalculator.setHomeLoadout([...equipped.values()], key);
     }
   }
@@ -1808,6 +1843,19 @@ homeTrialReset.addEventListener("click", () => {
   if (entry) entry.trial = undefined;
   renderHomeTrial();
 });
+
+function clearHomeTrialComparison(message = "") {
+  const hasComparison = homeTrialResults.childElementCount > 0 || homeTrialStatus.textContent.includes("Сравниваю");
+  homeTrialVersion++;
+  homeTrialResults.replaceChildren();
+  homeTrialStatus.textContent = hasComparison ? message : "";
+  clearHomeTrialAdvice();
+}
+
+function invalidateScenarioComparisons() {
+  clearHomeTrialComparison("Условия изменились. Сравни сборки ещё раз.");
+  spellCalculator.resetBattlePreview();
+}
 
 function clearHomeTrialAdvice() {
   suggestHomeTrial = undefined;
@@ -1838,6 +1886,10 @@ homeTrialAdvice.addEventListener("click", async () => {
 });
 
 async function compareHomeTrial(all) {
+  if (analysisOutput.hidden) {
+    homeTrialStatus.textContent = "Сначала примени новые параметры в «Разборе сборки».";
+    return;
+  }
   const key = mode.value;
   const entry = homeTrialEntries.get(key);
   if (!entry?.trial || entry.profile !== combatCharacter) return;
@@ -1857,7 +1909,7 @@ async function compareHomeTrial(all) {
       const before = profileMagicForMode(character, comparisonMode);
       const after = comparisonMode === key ? draft : copyTrialToMode(before, previewSlots, key, comparisonMode);
       const { title, message, suggest } = compareConfiguredLoadouts(character, comparisonMode, before, after, {
-        wave: comparisonMode === key ? wave : undefined, targets: groupSize, standing: comparisonMode === key && fightView.value !== "circle",
+        wave: comparisonMode === key ? wave : undefined, targets: groupSize,
       });
       if (comparisonMode === key && suggest) {
         suggestHomeTrial = suggest;
@@ -2116,7 +2168,23 @@ function renderArenaDuel(panel, duel, entries) {
   panel.replaceChildren(heading, replay, table);
 }
 
+function arenaHeroIndex(entries) {
+  return Math.max(0, entries.findIndex(entry => entry.id === (arenaHeroChoice ?? overviewProfile?.id)));
+}
+
+function arenaConditions(builds, hero) {
+  const count = arenaCount.valueAsNumber;
+  const shieldDelays = [0, 0];
+  shieldDelays[hero] = arenaShieldDelay.valueAsNumber;
+  const options = { seedOffset: arenaSeedOffset, shieldDelays };
+  const choices = arenaTacticInputs.map(({ value }, index) => value === "all" ? Object.keys(battleFormulas.arenaTactics)
+    : [value || battleFormulas.arenaDefaultTactic(builds[index])]);
+  const tacticPairs = choices[0].flatMap(first => choices[1].map(second => [first, second]));
+  return { count, options, tacticPairs };
+}
+
 async function renderArenaComparison() {
+  invalidateScenarioComparisons();
   const version = ++arenaVersion;
   const panel = document.querySelector("#arena-analysis");
   const results = document.querySelector("#arena-matches");
@@ -2133,7 +2201,7 @@ async function renderArenaComparison() {
   }
   duel.append(makeElement("p", "Рассчитываю серию боёв…"));
   const mode = "pvpSlot";
-  const hero = Math.max(0, entries.findIndex(entry => entry.id === (arenaHeroChoice ?? overviewProfile?.id)));
+  const hero = arenaHeroIndex(entries);
   const selected = entries[hero];
   if (arenaHero.options.length !== entries.length || entries.some(({ id, name }, index) =>
     arenaHero.options[index]?.value !== id || arenaHero.options[index]?.text !== name)) {
@@ -2147,13 +2215,7 @@ async function renderArenaComparison() {
   const builds = drafts.map(({ character }) => battleFormulas.loadout(character, mode));
   renderArenaProfiles(entries, builds, hero);
   const originalBuilds = selected.trial ? entries.map(({ character }) => battleFormulas.loadout(character, mode)) : null;
-  const count = arenaCount.valueAsNumber;
-  const shieldDelays = [0, 0];
-  shieldDelays[hero] = arenaShieldDelay.valueAsNumber;
-  const arenaOptions = { seedOffset: arenaSeedOffset, shieldDelays };
-  const choices = arenaTacticInputs.map(({ value }, index) => value === "all" ? Object.keys(battleFormulas.arenaTactics)
-    : [value || battleFormulas.arenaDefaultTactic(builds[index])]);
-  const tacticPairs = choices[0].flatMap(first => choices[1].map(second => [first, second]));
+  const { count, options: arenaOptions, tacticPairs } = arenaConditions(originalBuilds ?? builds, hero);
   const samples = [];
   const original = originalBuilds ? [] : null;
   try {
@@ -2378,7 +2440,7 @@ function describeUpgradeBattle(before, after, duration, limited = false) {
   return prefix + (parts.join(" ") || "В этом сценарии измеренные показатели совпали.");
 }
 
-function compareConfiguredLoadouts(character, mode, original, draft, { wave, spellId, standing = false, targets = 1 } = {}) {
+function compareConfiguredLoadouts(character, mode, original, draft, { wave, spellId, standing = fightView.value !== "circle", targets = groupSize } = {}) {
   let title = modes[mode];
   const f = battleFormulas;
   const playerId = profile.dataset.id;
@@ -2389,28 +2451,18 @@ function compareConfiguredLoadouts(character, mode, original, draft, { wave, spe
     const entries = ["fighter-one", "fighter-two"].map(slot => arenaEntries.get(slot));
     const own = entries.findIndex(entry => entry?.id === playerId);
     if (own >= 0 && entries.every(Boolean)) {
-      const games = arenaCount.validity.valid ? arenaCount.valueAsNumber : 3;
-      const shieldDelays = [0, 0];
-      if (arenaShieldDelay.validity.valid) shieldDelays[own] = arenaShieldDelay.valueAsNumber;
-      const pairs = builds.map(build => entries.map(({ character }, index) => index === own ? build : f.loadout(character, mode)));
-      if (spellId) {
-        const report = pair => {
-          const run = f.arenaFight(pair);
-          if (!run) return undefined;
-          const side = run.sides[own];
-          return { duration: run.duration, outcome: run.winner == null ? "timeout" : run.winner === own ? "victory" : "defeat",
-            damage: side.damage, hp: side.hp, mana: side.minMana };
-        };
-        return { title: "Арена · " + entries[1 - own].name, message: describeUpgradeBattle(...pairs.map(report)) };
+      if (!arenaCount.validity.valid || !arenaShieldDelay.validity.valid) {
+        return { title, message: "Проверь число боёв и задержку щита на вкладке «Симуляция»." };
       }
-      const choices = arenaTacticInputs.map(({ value }, index) => value === "all" ? Object.keys(f.arenaTactics)
-        : [value || f.arenaDefaultTactic(pairs[0][index])]);
-      const tactics = choices[0].flatMap(first => choices[1].map(second => [first, second]));
-      const samples = pairs.map(pair => tactics.map(option => f.arenaSample(pair, option, games, { seedOffset: arenaSeedOffset, shieldDelays })));
+      const pairs = builds.map(build => entries.map(({ character }, index) => index === own ? build : f.loadout(character, mode)));
+      const { count, options, tacticPairs } = arenaConditions(pairs[0], arenaHeroIndex(entries));
+      const samples = pairs.map(pair => tacticPairs.map(tactics => f.arenaSample(pair, tactics, count, options)));
       if (samples.flat().some(result => !result)) return { title, message: "В профилях не хватает данных для дуэли." };
       const wins = samples.map(runs => runs.reduce((sum, run) => sum + run.wins[own], 0));
-      return { title: "Арена · " + entries[1 - own].name, message: "Победы в серии " + wins.join(" → ") +
-        " из " + games * tactics.length + ". Для обеих сборок использованы условия Арены.",
+      const losses = samples.map(runs => runs.reduce((sum, run) => sum + run.wins[1 - own], 0));
+      const total = count * tacticPairs.length;
+      return { title: "Арена · " + entries[1 - own].name, message: "Победы " + wins.join(" → ") + " из " + total +
+        ". Поражения " + losses.join(" → ") + " из " + total + ". Взяты тактики, число боёв и задержка щита из «Симуляции».",
         suggest: async isCurrent => {
           const fighters = entries.map((entry, index) => index === own ? { ...entry, character: { ...character, magic: draft } } : entry);
           const choices = await buildAdvice.arenaAdvice(fighters, samples[1], own, isCurrent);
@@ -2451,7 +2503,7 @@ function compareConfiguredLoadouts(character, mode, original, draft, { wave, spe
   const settings = { ...base, ...selectedEncounters.get(mode) };
   const target = base.night ? f.nightTarget(settings) : base.clan ? f.clanTarget(settings) : f.adventureTarget(settings);
   const movement = selectedMovement.get(mode) ?? f.circleDefaults;
-  const time = target.titan ? f.titanRules.duration : target.frontier ? 480 : Number(durationsByMode.get(mode) ?? 60);
+  const time = analysisSeconds(mode, target);
   const count = target.frontier ? frontierGroupSize : battleFormulas.singleTargetMode(mode) ? 1 : targets;
   const suggest = (result, extra = {}) => isCurrent => buildAdvice.get("shortage", {
     character: { ...character, magic: draft },

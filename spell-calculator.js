@@ -506,7 +506,7 @@ const spellCalculator = (() => {
   }
 
   return {
-    find, setHomeLoadout,
+    find, setHomeLoadout, resetBattlePreview,
     setBattlePreview(preview) { battlePreview = preview; },
     open(entry) {
       if (!find(entry.id)) return;
