@@ -819,6 +819,7 @@ function syncScenario(calculation) {
   document.querySelector("#clan-options").hidden = !clan;
   document.querySelector("#clan-tower-fields").hidden = clan !== "tower";
   document.querySelector("#clan-boss-fields").hidden = clan !== "boss";
+  document.querySelector("#clan-boss-advanced").hidden = clan !== "boss";
   for (const [field, input] of Object.entries(clanTowerInputs)) {
     input.disabled = clan !== "tower";
     input.value = clan === "tower" ? calculation.target[field] ?? "" : "";
