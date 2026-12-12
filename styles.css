@@ -388,25 +388,12 @@ body:has(#profile:not([hidden])) #home .screen-heading p { display: none; }
   margin-block: .25rem;
 }
 
-.arena-slots {
-  display: grid;
-  gap: .22rem;
-  margin: .35rem 0;
+.arena-before {
+  display: block;
+  color: var(--muted);
 }
-.arena-slots > label {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: .22rem;
-}
-.arena-slots .compact-select {
-  min-width: 0;
-}
-.arena-slots .compact-select > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+.arena-trial-fields > label { min-width: 0; }
+.arena-trial-fields input { width: 100%; }
 .arena-tips > * {
   margin-top: .3rem;
 }

@@ -1240,6 +1240,7 @@ const battleFormulas = (() => {
     mana -= impact.burned;
     damage += impact.damage * (attack?.escalation ?? 1);
     const hasShield = fight.shield > 0;
+    const blockedBefore = fight.blocked;
     const absorbed = Math.min(damage, fight.shield / impact.shred);
     fight.shield = Math.max(0, fight.shield - absorbed * impact.shred);
     fight.blocked += absorbed;
@@ -1268,6 +1269,10 @@ const battleFormulas = (() => {
     fight.received += toHealth;
     const hpBefore = fight.hp;
     fight.hp = Math.max(0, hpBefore - toHealth);
+    if (fight.duel) {
+      fight.minDuelHp = Math.min(fight.minDuelHp, fight.hp);
+      if (!fight.hp) fight.noShieldAtDeath = !hasShield && fight.blocked === blockedBefore;
+    }
     if (!fight.hp) {
       fight.fatal = { time: now, health: hpBefore, hit: toHealth, source };
       return mana;
@@ -1468,6 +1473,9 @@ const battleFormulas = (() => {
           if (!spell.waiting) {
             firstDelay ??= { time: now, skill: spell.skill.id, needed: spell.mana - mana };
             spell.delays++;
+            if (duel?.journal && now < 10 && id === "magic-shield") {
+              duel.journal.push({ time: now, type: "mana", skill: id });
+            }
           }
           spell.waiting = true;
           continue;
@@ -1567,6 +1575,7 @@ const battleFormulas = (() => {
       const target = { ...targets[index], health: builds[1 - index].combat.maxHp, receivedHit: 1, attackInterval: 1 };
       const fight = makeFight(build, target);
       fight.duelHits = [];
+      fight.minDuelHp = fight.maxHp;
       const simulation = combatRun(build, target, arenaRules.duration, fight);
       return { build, target, fight, simulation, timeline: [] };
     });
@@ -1622,6 +1631,7 @@ const battleFormulas = (() => {
             if (record && (now < 10 || defender.fight.hp === 0)) attacker.fight.duel.journal.push({
               time: now, type: "hit", skill, effects, damage: Math.max(0, dealt),
               blocked: defender.fight.blocked - blocked, crit, fatal: defender.fight.hp === 0,
+              noShield: defender.fight.noShieldAtDeath,
             });
             if (weapon && attacker.fight.hp > 0) applyHealing(attacker.fight, dealt * nonnegative(attacker.build.combat.lifeStealRatio));
           }
@@ -1650,6 +1660,8 @@ const battleFormulas = (() => {
           return { hp: fight.hp, maxHp: fight.maxHp, mana: mana[index], minMana: Math.min(value.minimum, mana[index]),
             spent: value.spent + value.mana - mana[index], firstDelay: value.firstDelay, damage: fight.damageDealt,
             shield: fight.blocked, healed: fight.healed, timeline, usableMana: build.usableMana,
+            lowestHp: fight.minDuelHp / fight.maxHp, noShieldAtDeath: fight.noShieldAtDeath,
+            hasShieldSpell: build.skills.some(skill => skill.id === "magic-shield" || skill.id === "emergency-barrier"),
             journal: fight.duel.journal, casts: value.spells.reduce((sum, spell) => sum + spell.casts, 0) };
         });
       }
@@ -1670,6 +1682,11 @@ const battleFormulas = (() => {
     const wins = [0, 0];
     const examples = [null, null, null];
     const delays = [0, 0];
+    const closeWins = [0, 0];
+    const shieldDeaths = [0, 0];
+    const lowestHp = [0, 0];
+    const worst = [null, null];
+    const worstHp = [Infinity, Infinity];
     let margin = 0;
     for (let index = 0; index < count; index++) {
       const seed = arenaSeed(index);
@@ -1679,10 +1696,17 @@ const battleFormulas = (() => {
       examples[run.winner ?? 2] ??= seed;
       run.sides.forEach((side, position) => {
         if (side.firstDelay) delays[position]++;
+        if (side.lowestHp < worstHp[position]) {
+          worst[position] = seed;
+          worstHp[position] = side.lowestHp;
+        }
+        if (run.winner === position && side.lowestHp <= .2) closeWins[position]++;
+        if (run.winner === 1 - position && side.hasShieldSpell && side.noShieldAtDeath) shieldDeaths[position]++;
+        lowestHp[position] += side.lowestHp / count;
       });
       margin += run.sides[0].hp / run.sides[0].maxHp - run.sides[1].hp / run.sides[1].maxHp;
     }
-    return { tactics, wins, examples, delays, margin: margin / count, count };
+    return { tactics, wins, examples, delays, closeWins, shieldDeaths, lowestHp, worst, margin: margin / count, count };
   }
 
   function singleTargetMode(mode) {

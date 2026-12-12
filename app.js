@@ -1512,68 +1512,113 @@ function arenaSelect(title, options) {
   return { label, select };
 }
 
+const arenaHero = document.querySelector("#arena-hero");
+const arenaEditor = document.querySelector("#arena-editor");
+const arenaCount = document.querySelector("#arena-count");
+let arenaHeroChoice;
+
 function renderArenaEditor(entry) {
-  const magic = entry.trial ?? (Array.isArray(entry.character.magic) ? entry.character.magic : []);
-  const learned = magic.filter(spell => spell.level > 0 && spellCalculator.find(spell.id))
-    .sort((a, b) => spellTitle(a).localeCompare(spellTitle(b), "ru"));
-  const slots = makeElement("div", "", "arena-slots");
+  const identity = item => spellCalculator.find(item.id)?.id;
+  const fromGame = Array.isArray(entry.character.magic) ? entry.character.magic : [];
+  const magic = entry.trial ?? fromGame;
+  const byId = new Map(magic.filter(item => item.level > 0 && identity(item)).map(item => [identity(item), item]));
+  const known = new Set(fromGame.filter(item => item.level > 0).map(identity));
+  const equippedAt = slot => magic.find(item => item.pvpSlot === slot);
+  const position = arenaSelect("Слот", Array.from({ length: 10 }, (_, index) => {
+    const slot = index + 1;
+    const equipped = equippedAt(slot);
+    return [String(slot), slot + " · " + (equipped ? spellTitle(equipped) + " (ур. " + equipped.level + ")" : "Пусто")];
+  }));
+  const replacement = arenaSelect("Заклинание на замену", [["", "Пусто"], ...[...spellCatalog]
+    .sort((a, b) => Number(known.has(b.id)) - Number(known.has(a.id)) || a.name.localeCompare(b.name, "ru"))
+    .map(({ id, name }) => [id, name + (known.has(id) ? " · ур. " + byId.get(id)?.level : " · из каталога")])]);
+  const levelLabel = makeElement("label", "Уровень для примерки");
+  const level = document.createElement("input");
+  level.type = "number";
+  level.min = "1";
+  level.max = "20";
+  level.step = "1";
+  level.required = true;
+  levelLabel.append(level);
+  const apply = makeElement("button", "Примерить и сравнить", "primary");
+  apply.type = "button";
   const reset = makeElement("button", "Вернуть сборку из игры", "secondary");
   reset.type = "button";
   reset.disabled = !entry.trial;
-  reset.addEventListener("click", () => {
-    entry.trial = undefined;
-    renderArenaEditor(entry);
+  const currentSlot = () => Number(position.select.value);
+  position.select.value = String(entry.trialSlot ?? 1);
+  compactSelects.refresh(position.select);
+  function updateLevel() {
+    const value = replacement.select.value;
+    levelLabel.hidden = !value || known.has(value);
+    level.value = String(byId.get(value)?.level ?? 1);
+    updateAction();
+  }
+  function updateAction() {
+    const current = equippedAt(currentSlot());
+    apply.disabled = (identity(current ?? {}) ?? "") === replacement.select.value &&
+      (levelLabel.hidden || level.valueAsNumber === current?.level);
+  }
+  function showEquipped() {
+    replacement.select.value = identity(equippedAt(currentSlot()) ?? {}) ?? "";
+    compactSelects.refresh(replacement.select);
+    updateLevel();
+  }
+  showEquipped();
+  position.select.addEventListener("change", showEquipped);
+  replacement.select.addEventListener("change", updateLevel);
+  level.addEventListener("input", updateAction);
+  apply.addEventListener("click", () => {
+    if (!levelLabel.hidden && !level.reportValidity()) return;
+    const slot = currentSlot();
+    const old = equippedAt(slot);
+    const id = replacement.select.value;
+    const next = byId.get(id);
+    const nextLevel = levelLabel.hidden ? next?.level : level.valueAsNumber;
+    entry.trial = magic.filter(item => !id || identity(item) !== id || item === next).map(item => {
+      if (item === next) return { ...item, level: nextLevel, pvpSlot: slot };
+      if (item === old) return { ...item, pvpSlot: next?.pvpSlot ?? 0 };
+      return item;
+    });
+    if (id && !next) entry.trial.push({ id, level: nextLevel, pvpSlot: slot });
+    entry.trialSlot = slot;
     renderArenaComparison();
   });
-  const controls = [];
-  for (let slot = 1; slot <= 10; slot++) {
-    const { label, select } = arenaSelect("Слот " + slot, [
-      ["", "Пусто"], ...learned.map(spell => [spell.id, spellTitle(spell) + " · ур. " + spell.level]),
-    ]);
-    const equipped = learned.find(spell => spell.pvpSlot === slot);
-    select.value = equipped?.id ?? "";
-    compactSelects.refresh(select);
-    select.addEventListener("change", () => {
-      const current = entry.trial ?? magic;
-      const next = current.find(spell => spell.id === select.value);
-      const old = current.find(spell => spell.pvpSlot === slot);
-      entry.trial = current.map(spell => {
-        if (spell === next) return { ...spell, pvpSlot: slot };
-        if (spell === old) return { ...spell, pvpSlot: next?.pvpSlot ?? 0 };
-        return spell;
-      });
-      reset.disabled = false;
-      for (const [index, control] of controls.entries()) {
-        control.value = entry.trial.find(spell => spell.pvpSlot === index + 1)?.id ?? "";
-        compactSelects.refresh(control);
-      }
-      renderArenaComparison();
-    });
-    controls.push(select);
-    slots.append(label);
-  }
-  entry.editor.replaceChildren(slots, reset);
+  reset.addEventListener("click", () => {
+    entry.trial = undefined;
+    renderArenaComparison();
+  });
+  const fields = makeElement("div", "", "catalog-fields arena-trial-fields");
+  fields.append(position.label, replacement.label, levelLabel);
+  const actions = makeElement("div", "", "catalog-actions");
+  actions.append(apply, reset);
+  arenaEditor.replaceChildren(fields, actions);
 }
 
-function arenaComparisonTable(samples, original) {
+function arenaComparisonTable(samples, original, hero) {
   const table = makeElement("table", "", "arena-score");
   const header = table.createTHead().insertRow();
-  for (const title of ["Тактика игроков", ...(original ? ["Из игры"] : []), "Победы 1-го", "Победы 2-го", "Ничьи"]) {
+  for (const title of ["Тактика игроков", "Победы", "Поражения", "Ничьи"]) {
     const cell = makeElement("th", title);
     cell.scope = "col";
     header.append(cell);
   }
-  const tally = (wins, count) => wins + " / " + count + " · " + percent.format(wins / count);
+  const tally = (value, count) => value + " / " + count +
+    (value > 0 && value < count ? " · " + percent.format(value / count) : "");
   const body = table.createTBody();
   for (const [index, sample] of samples.entries()) {
     const row = body.insertRow();
     const label = makeElement("th", "");
     label.scope = "row";
-    sample.tactics.forEach((value, side) => label.append(makeElement("div", (side + 1) + ". " + battleFormulas.arenaTactics[value])));
+    sample.tactics.forEach((value, side) => label.append(makeElement("div", (side === hero ? "Ты" : "Соперник") +
+      " · " + battleFormulas.arenaTactics[value])));
     row.append(label);
-    if (original) row.append(makeElement("td", original[index].wins.join(" : ")));
-    row.append(...sample.wins.map(value => makeElement("td", tally(value, sample.count))),
-      makeElement("td", String(sample.count - sample.wins[0] - sample.wins[1])));
+    const values = item => [item.wins[hero], item.wins[1 - hero], item.count - item.wins[0] - item.wins[1]];
+    values(sample).forEach((value, column) => {
+      const cell = makeElement("td", tally(value, sample.count));
+      if (original) cell.append(makeElement("small", "Было " + values(original[index])[column], "arena-before"));
+      row.append(cell);
+    });
   }
   return table;
 }
@@ -1592,24 +1637,30 @@ function renderArenaJournal(replay, entries, duel) {
     const title = event.skill ? spellTitle({ id: event.skill }) : event.effects ?? "Ответный урон";
     const text = event.type === "cast" ? "применяет «" + title + "»"
       : event.type === "miss" ? "«" + title + "» промахивается"
+      : event.type === "mana" ? "«" + title + "» ждёт ману"
       : [title, event.crit ? "крит" : "", event.damage ? "−" + compactNumber.format(event.damage) + " HP" : "",
         event.blocked ? "щит поглотил " + compactNumber.format(event.blocked) : "",
-        event.fatal ? "решающий удар" : ""].filter(Boolean).join(" · ");
+        event.fatal ? "решающий удар" : "", event.noShield ? "цель без щита" : ""].filter(Boolean).join(" · ");
     list.append(makeElement("li", number.format(event.time) + " с · " + entries[event.index].name + " · " + text));
   }
   journal.append(list);
   replay.append(journal);
 }
 
-function renderArenaSeries(panel, entries, drafts, builds, samples, original, version) {
+function renderArenaSeries(panel, entries, drafts, builds, samples, original, version, hero) {
   const cases = [];
   for (const sample of samples) {
-    for (const index of [1, 0, 2]) {
+    for (const index of [1 - hero, hero, 2]) {
       const seed = sample.examples[index];
       if (seed === null) continue;
       const outcome = index === 2 ? "Ничья" : "Победа · " + entries[index].name;
       cases.push({ seed, tactics: sample.tactics,
         label: outcome + " · " + sample.tactics.map(tactic => battleFormulas.arenaTactics[tactic]).join(" / ") });
+    }
+    const worst = sample.worst[hero];
+    if (sample.examples[1 - hero] === null && worst !== null && worst !== sample.examples[hero]) {
+      cases.push({ seed: worst, tactics: sample.tactics, label: "Самый низкий HP · " +
+        sample.tactics.map(tactic => battleFormulas.arenaTactics[tactic]).join(" / ") });
     }
   }
   const examples = arenaSelect("Пример боя в модели", cases.map(({ label }, index) => [String(index), label]));
@@ -1619,60 +1670,65 @@ function renderArenaSeries(panel, entries, drafts, builds, samples, original, ve
     renderArenaDuel(example, battleFormulas.arenaFight(builds, { seed, tactics }), entries);
   };
   examples.select.addEventListener("change", renderExample);
-  const advice = makeElement("div", "", "arena");
-  for (const [index, { name }] of entries.entries()) {
-    const block = makeElement("div", "", "panel");
-    const button = makeElement("button", "Подобрать заклинания · " + name, "secondary");
-    button.type = "button";
-    const output = makeElement("div", "", "arena-tips");
-    output.setAttribute("role", "status");
-    button.addEventListener("click", async () => {
-      button.disabled = true;
-      output.textContent = "Проверяю замены, порядок и уровни…";
-      try {
-        const options = await buildAdvice.arenaAdvice(drafts, samples, index, () => arenaVersion === version);
-        if (arenaVersion !== version) return;
-        const cards = options.map(({ action, note, spells }) => {
-          const card = makeElement("div", "", "arena-tip");
-          const apply = makeElement("button", "Примерить", "secondary");
-          apply.type = "button";
-          apply.addEventListener("click", () => {
-            entries[index].trial = spells;
-            renderArenaEditor(entries[index]);
-            renderArenaComparison();
-          });
-          card.append(makeElement("p", action + " " + note), apply);
-          return card;
+  const block = makeElement("div", "", "panel");
+  const button = makeElement("button", "Подобрать для " + entries[hero].name, "secondary");
+  button.type = "button";
+  const output = makeElement("div", "", "arena-tips");
+  output.setAttribute("role", "status");
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    output.textContent = "Проверяю замены, порядок и уровни…";
+    try {
+      const options = await buildAdvice.arenaAdvice(drafts, samples, hero, () => arenaVersion === version);
+      if (arenaVersion !== version) return;
+      const cards = options.map(({ action, note, spells }) => {
+        const card = makeElement("div", "", "arena-tip");
+        const apply = makeElement("button", "Примерить", "secondary");
+        apply.type = "button";
+        apply.addEventListener("click", () => {
+          entries[hero].trial = spells;
+          renderArenaComparison();
         });
-        output.replaceChildren(...(cards.length ? cards : [makeElement("p", "Среди проверенных вариантов улучшений не нашлось.")]));
-      } catch (error) {
-        console.error(error);
-        output.textContent = "Не удалось закончить сравнение. Попробуй снова.";
-        button.disabled = false;
-      }
-    });
-    block.append(button, output);
-    advice.append(block);
-  }
-  const context = makeElement("p", entries.map(({ name }, index) => (index + 1) + ". " + name).join(" · "), "analysis-note");
-  const note = makeElement("p", "По " + battleFormulas.arenaSampleSize + " боёв на сочетание тактик. " +
-    "«Из игры» показывает число побед первого и второго игроков с исходными сборками.", "analysis-note");
-  if (!original) note.textContent = "По " + battleFormulas.arenaSampleSize + " боёв на сочетание тактик.";
+        card.append(makeElement("p", action + " " + note), apply);
+        return card;
+      });
+      output.replaceChildren(...(cards.length ? cards : [makeElement("p",
+        "Подбор не нашёл улучшений в этой серии. Любую замену можно проверить вручную в «Примерить заклинание».")]));
+    } catch (error) {
+      console.error(error);
+      output.textContent = "Не удалось закончить сравнение. Попробуй снова.";
+      button.disabled = false;
+    }
+  });
+  block.append(button, output);
+
+  const total = samples.reduce((sum, sample) => sum + sample.count, 0);
+  const sum = key => samples.reduce((value, sample) => value + sample[key][hero], 0);
+  const losses = samples.reduce((value, sample) => value + sample.wins[1 - hero], 0);
+  const lossText = losses
+    ? "Доля поражений в модели — " + percent.format(losses / total) + " (" + losses + " из " + total + "). "
+    : "В серии из " + total + " боёв поражений не выпало. В игре риск сохраняется. ";
+  const shieldText = sum("shieldDeaths") > 0
+    ? "Поражений со смертельным ударом при отсутствии щита: " + sum("shieldDeaths") + ". " : "";
+  const summary = makeElement("p", lossText + shieldText + "Побед, в которых HP опускалось до 20 % или ниже: " +
+    sum("closeWins") + ".", "analysis-note");
+  const note = makeElement("p", "По " + samples[0].count + " боёв на сочетание тактик." +
+    (original ? " «Было» показывает результаты с твоей сборкой из игры." : ""), "analysis-note");
   const tacticNotes = [];
-  if (new Set(samples.map(sample => sample.tactics[0])).size > 1) {
+  if (new Set(samples.map(sample => sample.tactics[hero])).size > 1) {
     const ranked = Object.keys(battleFormulas.arenaTactics).map(tactic => {
-      const matchups = samples.filter(sample => sample.tactics[0] === tactic);
-      return { tactic, minimum: Math.min(...matchups.map(sample => sample.wins[0])),
-        total: matchups.reduce((sum, sample) => sum + sample.wins[0], 0) };
+      const matchups = samples.filter(sample => sample.tactics[hero] === tactic);
+      return { tactic, minimum: Math.min(...matchups.map(sample => sample.wins[hero])),
+        total: matchups.reduce((sum, sample) => sum + sample.wins[hero], 0) };
     }).sort((a, b) => b.minimum - a.minimum || b.total - a.total);
     const [best, next] = ranked;
     if (best.minimum > next.minimum || best.total > next.total) {
-      tacticNotes.push(makeElement("p", "Для " + entries[0].name + " по этой серии лучше «" +
+      tacticNotes.push(makeElement("p", "У тебя в этой серии лучше работает «" +
         battleFormulas.arenaTactics[best.tactic] + "». В самом трудном сочетании " + best.minimum +
         " побед из " + samples[0].count + ".", "analysis-note"));
     }
   }
-  panel.replaceChildren(context, arenaComparisonTable(samples, original), note, ...tacticNotes, advice, examples.label, example);
+  panel.replaceChildren(arenaComparisonTable(samples, original, hero), summary, note, ...tacticNotes, block, examples.label, example);
   renderExample();
 }
 
@@ -1757,11 +1813,20 @@ async function renderArenaComparison() {
   if (panel.hidden) return;
   duel.append(makeElement("p", "Рассчитываю серию боёв…"));
   const mode = "pvpSlot";
-  const drafts = entries.map(entry => ({ ...entry, character: entry.trial
+  const hero = Math.max(0, entries.findIndex(entry => entry.id === (arenaHeroChoice ?? overviewProfile?.id)));
+  const selected = entries[hero];
+  if (arenaHero.options.length !== entries.length || entries.some(({ id, name }, index) =>
+    arenaHero.options[index]?.value !== id || arenaHero.options[index]?.text !== name)) {
+    arenaHero.replaceChildren(...entries.map(({ name, id }) => new Option(name, id)));
+  }
+  arenaHero.selectedIndex = hero;
+  compactSelects.refresh(arenaHero);
+  renderArenaEditor(selected);
+  const drafts = entries.map((entry, index) => ({ ...entry, character: index === hero && entry.trial
     ? { ...entry.character, magic: entry.trial } : entry.character }));
   const builds = drafts.map(({ character }) => battleFormulas.loadout(character, mode));
-  const originalBuilds = entries.some(entry => entry.trial)
-    ? entries.map(({ character }) => battleFormulas.loadout(character, mode)) : null;
+  const originalBuilds = selected.trial ? entries.map(({ character }) => battleFormulas.loadout(character, mode)) : null;
+  const count = Number(arenaCount.value);
   const choices = arenaTacticInputs.map(({ value }, index) => value === "all" ? Object.keys(battleFormulas.arenaTactics)
     : [value || battleFormulas.arenaDefaultTactic(builds[index])]);
   const tacticPairs = choices[0].flatMap(first => choices[1].map(second => [first, second]));
@@ -1771,15 +1836,15 @@ async function renderArenaComparison() {
     for (const tactics of tacticPairs) {
       await new Promise(resolve => setTimeout(resolve, 0));
       if (version !== arenaVersion) return;
-      const sample = battleFormulas.arenaSample(builds, tactics);
+      const sample = battleFormulas.arenaSample(builds, tactics, count);
       if (!sample) {
         duel.replaceChildren(makeElement("p", "В профилях не хватает боевых характеристик для расчёта."));
         return;
       }
       samples.push(sample);
-      if (original) original.push(battleFormulas.arenaSample(originalBuilds, tactics));
+      if (original) original.push(battleFormulas.arenaSample(originalBuilds, tactics, count));
     }
-    renderArenaSeries(duel, entries, drafts, builds, samples, original, version);
+    renderArenaSeries(duel, entries, drafts, builds, samples, original, version, hero);
   } catch (error) {
     console.error(error);
     duel.replaceChildren(makeElement("p", "Серия боёв не рассчиталась. Измени тактику или перезагрузи профили."));
@@ -1810,7 +1875,11 @@ async function renderArenaComparison() {
   }));
 }
 
-arenaTacticInputs.forEach(select => select.addEventListener("change", renderArenaComparison));
+[...arenaTacticInputs, arenaCount].forEach(select => select.addEventListener("change", renderArenaComparison));
+arenaHero.addEventListener("change", () => {
+  arenaHeroChoice = arenaHero.value;
+  renderArenaComparison();
+});
 
 for (const form of document.querySelectorAll("[data-fighter]")) {
   const input = form.querySelector("input");
@@ -1843,13 +1912,8 @@ for (const form of document.querySelectorAll("[data-fighter]")) {
       const metricsList = document.createElement("dl");
       metricsList.className = "metrics headline";
       metricsList.append(...metricCards({ cp: "Боевая мощь", maxHp: "Здоровье", maxMp: "Мана" }, character.combat));
-      const editorDetails = makeElement("details", "", "fold");
-      const editor = makeElement("div", "");
-      editorDetails.append(makeElement("summary", "Примерить заклинания"), editor);
-      const entry = { id, character, name, editor };
-      card.append(makeElement("h3", name), metricsList, editorDetails);
-      renderArenaEditor(entry);
-      arenaEntries.set(input.id, entry);
+      card.append(makeElement("h3", name), metricsList);
+      arenaEntries.set(input.id, { id, character, name });
       renderArenaComparison();
       message.textContent = "";
     } catch (error) {
