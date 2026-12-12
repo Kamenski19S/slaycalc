@@ -115,6 +115,7 @@ let telegramProfileId;
 let savedTelegramProfile;
 const lastProfileKey = "slaycalc-last-profile-id";
 const telegramProfileKey = () => lastProfileKey + ":telegram:" + telegramProfileId;
+const localProfileKey = () => telegramLaunch ? lastProfileKey + ":telegram" : lastProfileKey;
 
 const profileLaunchActions = document.querySelector("#profile-launch-actions");
 const profileLaunchSave = document.querySelector("#profile-launch-save");
@@ -1559,24 +1560,27 @@ function loadError(error) {
   return error.message;
 }
 
+function shouldResetTelegramProfile(id) {
+  return Boolean(savedTelegramProfile && (id === savedTelegramProfile || id === telegramProfileId));
+}
+
 function renderProfileLaunchAction() {
   const id = overviewProfile?.id;
-  profileLaunchActions.hidden = !telegramProfileId || !id || (id === telegramProfileId && !savedTelegramProfile);
-  profileLaunchSave.textContent = id === savedTelegramProfile || id === telegramProfileId
-    ? "Вернуть вход по Telegram" : "Запомнить для входа";
+  profileLaunchActions.hidden = !id;
+  profileLaunchSave.textContent = shouldResetTelegramProfile(id) ? "Вернуть вход по Telegram" : "Запомнить для входа";
 }
 
 profileLaunchSave.addEventListener("click", () => {
   const id = overviewProfile?.id;
-  if (!id || !telegramProfileId) return;
+  if (!id) return;
   try {
-    if (id === savedTelegramProfile || id === telegramProfileId) {
+    if (shouldResetTelegramProfile(id)) {
       localStorage.removeItem(telegramProfileKey());
       savedTelegramProfile = undefined;
       showStatus("При следующем входе загрузится профиль по ID Telegram.");
     } else {
-      localStorage.setItem(telegramProfileKey(), id);
-      savedTelegramProfile = id;
+      localStorage.setItem(telegramProfileId ? telegramProfileKey() : localProfileKey(), id);
+      if (telegramProfileId) savedTelegramProfile = id;
       showStatus("При следующем входе загрузится профиль " + id + ".");
     }
     renderProfileLaunchAction();
@@ -2436,7 +2440,7 @@ document.querySelector("#clear-profile").addEventListener("click", () => {
   beginLoad();
   try {
     if (telegramProfileId) localStorage.removeItem(telegramProfileKey());
-    else if (!telegramLaunch) localStorage.removeItem(lastProfileKey);
+    else localStorage.removeItem(localProfileKey());
   } catch { /* Optional storage. */ }
   savedTelegramProfile = undefined;
   profile.hidden = true;
@@ -2480,12 +2484,21 @@ const launchParams = new URLSearchParams(location.hash.slice(1));
 telegramLaunch = Boolean(window.Telegram?.WebApp?.initDataUnsafe?.user) ||
   launchParams.has("tgWebAppVersion") || launchParams.has("tgWebAppData");
 
+function loadSavedLocalProfile() {
+  let id;
+  try { id = localStorage.getItem(localProfileKey()); } catch { /* Optional storage. */ }
+  if (id) loadInitialProfile(id);
+}
+
 function connectTelegram() {
   const app = window.Telegram?.WebApp;
   app?.ready?.();
   app?.expand?.();
   const id = app?.initDataUnsafe?.user?.id;
-  if (!Number.isSafeInteger(id) || id <= 0) return;
+  if (!Number.isSafeInteger(id) || id <= 0) {
+    loadSavedLocalProfile();
+    return;
+  }
   telegramProfileId = String(id);
   try {
     const savedId = localStorage.getItem(telegramProfileKey());
@@ -2502,12 +2515,11 @@ if (telegramLaunch) {
     const bridge = document.createElement("script");
     bridge.src = "https://telegram.org/js/telegram-web-app.js";
     bridge.addEventListener("load", connectTelegram, { once: true });
+    bridge.addEventListener("error", loadSavedLocalProfile, { once: true });
     document.head.append(bridge);
   }
 } else {
-  let savedId;
-  try { savedId = localStorage.getItem(lastProfileKey); } catch { /* Optional storage. */ }
-  if (savedId) loadInitialProfile(savedId);
+  loadSavedLocalProfile();
 }
 
 function describeUpgradeBattle(before, after, duration, limited = false) {
