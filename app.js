@@ -630,11 +630,11 @@ function renderRotation(calculation) {
   }
   const estimate = battleFormulas.practiceRun(build, target, count);
   const casts = new Map(estimate?.spells.map(spell => [spell.skill.slot, spell]));
-  const total = estimate?.spells.reduce((sum, spell) => sum + spell.practiceDamage, 0);
+  const total = estimate?.totalDamage ?? estimate?.spells.reduce((sum, spell) => sum + spell.practiceDamage, 0);
   const delay = estimate?.firstDelay;
   const manaNote = delay ? "Маны не хватает с " + number.format(delay.time) + " с" : "Маны хватило на прогон";
-  const summary = estimate?.spells.length
-    ? manaNote + " · Расход " + compactNumber.format(estimate.spent) + " · Урон магии " + compactNumber.format(total)
+  const summary = estimate && (estimate.spells.length || target.clan === "boss")
+    ? manaNote + " · Расход " + compactNumber.format(estimate.spent) + (target.clan === "boss" ? " · Общий урон " : " · Урон магии ") + compactNumber.format(total)
     : estimate ? "В этом режиме нет активных заклинаний." : "Для расчёта минуты не хватает данных профиля.";
   rotationOutcome.textContent = summary;
   rotationSummary.dataset.shortage = String(Boolean(delay));
@@ -644,8 +644,10 @@ function renderRotation(calculation) {
     rotationMana.textContent = "Старт " + compactNumber.format(build.usableMana) +
       " · Восстановилось " + compactNumber.format(restored) + " · Осталось " + compactNumber.format(estimate.mana);
   }
-  rotationGroupNote.hidden = count === 1 && !target.frontier && !target.champions;
-  rotationGroupNote.textContent = target.champions
+  rotationGroupNote.hidden = count === 1 && !target.frontier && !target.champions && target.clan !== "boss";
+  rotationGroupNote.textContent = target.clan === "boss"
+    ? "Оценка за 60 с: обычные атаки и эффекты заклинаний включены. Без ответных ударов и ограничения по HP; урон обычных атак входит в итог, но не в строки заклинаний."
+    : target.champions
     ? "Тренировка урона по целям без сопротивления с базовым множителем 5 на 5. Командный расчёт ниже."
     : target.frontier
     ? "Выбери здесь, по скольким целям сравнивать сборки. Верхняя таблица показывает урон за минуту."
@@ -1041,7 +1043,7 @@ function renderFight(result, calculation, seconds, circling) {
       return;
     }
     const fight = result.fight;
-    const damage = fight?.damageDealt ?? result.spells.reduce((sum, spell) => sum + spell.practiceDamage, 0);
+    const damage = fight?.damageDealt ?? result.totalDamage ?? result.spells.reduce((sum, spell) => sum + spell.practiceDamage, 0);
     const attempts = Math.max(1, Math.min(9, Math.trunc(target.clanBossAttempts ?? 9)));
     const labels = tower ? { damage: "Урон за прогон", kills: "Этажей пройдено", last: "Текущий этаж" }
       : { damage: fight ? "Урон за попытку" : "Оценка урона за попытку", duration: "Длительность, с",
@@ -1053,7 +1055,7 @@ function renderFight(result, calculation, seconds, circling) {
       ? "Смертей за прогон: " + number.format(fight?.deaths ?? 0) + ". Щиты поглотили " + number.format(Math.round(fight?.blocked ?? 0)) + " урона."
       : fight
         ? (result.outcome === "victory" ? "Босс побеждён, попытка завершена. " : "") + "Один бой до 60 с; после убийства босс не возрождается. " + (attempts > 1 ? "Сумма — оценка для одинаковых независимых попыток." : "")
-        : "Оценка одного боя за 60 с без ограничения по HP. Укажи HP босса для расчёта досрочного завершения. " + (attempts > 1 ? "Сумма предполагает одинаковые независимые попытки." : "");
+        : "Оценка одного боя за 60 с без ограничения по HP, ответных ударов и бонусов за низкое HP цели. Укажи HP босса для расчёта досрочного завершения. " + (attempts > 1 ? "Сумма предполагает одинаковые независимые попытки." : "");
     limit.textContent = tower
       ? "Страж атакует физически каждые 0,5 с и магией каждые 3 с. После смерти герой возвращается через 10 с. Считается личный заход."
       : "Уровень — для обозначения сценария; автоматическая формула характеристик не подтверждена. " +
@@ -2521,7 +2523,7 @@ function compareConfiguredLoadouts(character, mode, original, draft, { wave, spe
   }, isCurrent);
   const report = run => run && ({
     duration: run.duration, outcome: run.outcome, hp: run.fight?.hp,
-    damage: run.fight?.damageDealt ?? run.spells.reduce((sum, spell) => sum + (spell.practiceDamage ?? 0), 0),
+    damage: run.fight?.damageDealt ?? run.totalDamage ?? run.spells.reduce((sum, spell) => sum + (spell.practiceDamage ?? 0), 0),
     mana: run.minimum, cleared: mode === "storySlot" ? run.fight?.storyCleared : undefined,
     kills: target.night ? run.fight?.nightKills : target.clan === "boss" ? run.fight?.clanKills : undefined,
     floors: target.clan === "tower" ? run.fight?.clanKills : undefined,
