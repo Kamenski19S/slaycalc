@@ -9,7 +9,7 @@
   <script defer src="./spell-data.js?v=spell-catalog"></script>
   <script defer src="./battle-formulas.js?v=arena-series"></script>
   <script defer src="./compact-select.js?v=compact-menus"></script>
-  <script defer src="./spell-calculator.js?v=upgrade-battle-preview"></script>
+  <script defer src="./spell-calculator.js?v=compare-profile-level"></script>
   <script defer src="./champions.js?v=mastery-effects"></script>
   <script defer src="./build-advice.js?v=arena-series"></script>
   <script defer src="./dungeon-simulator.js?v=mastery-effects"></script>
@@ -278,7 +278,7 @@
         <p id="spell-evolution-note"></p>
         <div class="spell-results">
           <table>
-            <thead><tr><th scope="col">Параметр</th><th scope="col">Без прокачки</th><th scope="col">С прокачкой</th></tr></thead>
+            <thead><tr><th scope="col">Параметр</th><th scope="col" id="spell-before-heading">В игре</th><th scope="col" id="spell-after-heading">Примерка</th></tr></thead>
             <tbody id="spell-results"></tbody>
           </table>
         </div>
@@ -288,7 +288,7 @@
             <label>Волна для сравнения <input id="spell-battle-wave" type="number" min="1" max="1000000" inputmode="numeric" placeholder="Из профиля"></label>
           </div>
           <button type="button" class="text-button" id="spell-battle-run">Сравнить до и после</button>
-          <p class="analysis-note" id="spell-battle-status" role="status">Возьмём текущие сборки из загруженного профиля.</p>
+          <p class="analysis-note" id="spell-battle-status" role="status">Загрузи профиль, чтобы сравнить сборки.</p>
           <ul class="spell-notes" id="spell-battle-results"></ul>
         </details>
         <details class="fold">

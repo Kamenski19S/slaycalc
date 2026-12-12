@@ -131,28 +131,44 @@ const spellCalculator = (() => {
   let battlePreview;
   let battleRequest = 0;
 
+  function comparison() {
+    const known = profileSpells.find(entry => find(entry.id)?.id === spell.id && entry.level > 0);
+    const original = known && battleFormulas.normalize(known);
+    const level = Number(levelSelect.value);
+    const evolution = level === 20 ? Number(evolutionSelect.value) : -1;
+    const same = original?.level === level && (level < 20 || original.evolution === evolution) &&
+      ranks.every((rank, index) => rank === original.ranks[index]);
+    const title = original
+      ? spell.name + " · уровень " + original.level + " → " + level + ". "
+      : "";
+    return { original, level, evolution, same, title };
+  }
+
   function resetBattlePreview() {
     battleRequest++;
     battleResults.replaceChildren();
-    battleStatus.textContent = "Возьмём текущие сборки из загруженного профиля.";
-    battleButton.disabled = !calculation;
+    const { title, original, same } = comparison();
+    battleStatus.textContent = !calculation ? "Загрузи профиль, чтобы сравнить сборки."
+      : !original ? "Это заклинание ещё не изучено в загруженном профиле."
+      : title + (same ? "Выбери другой уровень, ветку мастерства или эволюцию." : "Готово к сравнению.");
+    battleButton.disabled = !calculation || !original || same;
   }
 
   battleWave.addEventListener("input", resetBattlePreview);
   battleButton.addEventListener("click", async () => {
     if (!battlePreview || !battleWave.reportValidity()) return;
-    if (ranks.reduce((sum, rank) => sum + rank, 0) > Math.floor(Number(levelSelect.value) / 4)) {
-      battleStatus.textContent = "Для выбранных веток не хватает очков мастерства на этом уровне.";
+    const { title, level, evolution, original, same } = comparison();
+    if (!original || same) return;
+    if (ranks.reduce((sum, rank) => sum + rank, 0) > Math.floor(level / 4)) {
+      battleStatus.textContent = title + "Для выбранных веток не хватает очков мастерства на этом уровне.";
       return;
     }
     const request = ++battleRequest;
-    const level = Number(levelSelect.value);
-    const evolution = level === 20 ? Number(evolutionSelect.value) : -1;
     const selection = { id: spell.id, level, mastery: [...ranks], evolution: evolution < 0 ? undefined : "e" + (evolution + 1) };
     const wave = battleWave.valueAsNumber;
     battleButton.disabled = true;
     battleResults.replaceChildren();
-    battleStatus.textContent = "Сравниваю сборки по режимам…";
+    battleStatus.textContent = title + "Сравниваю сборки по режимам…";
     try {
       const rows = await battlePreview(selection, wave, () => request === battleRequest);
       if (request !== battleRequest) return;
@@ -161,11 +177,7 @@ const spellCalculator = (() => {
         row.append(element("strong", title), element("div", message));
         return row;
       }));
-      const current = profileSpells.find(entry => find(entry.id)?.id === selection.id);
-      battleStatus.textContent = current?.level > 0
-        ? spell.name + " · уровень " + current.level + " → " + selection.level +
-          ". Сравнение в модели с выбранными ветками и эволюцией."
-        : "Сравнение использует изученные заклинания из загруженного профиля.";
+      battleStatus.textContent = title + "Сравнение в модели с выбранными ветками и эволюцией.";
     } catch (error) {
       console.error(error);
       if (request === battleRequest) battleStatus.textContent = "Не удалось закончить сравнение. Попробуй ещё раз.";
@@ -182,15 +194,19 @@ const spellCalculator = (() => {
 
   function renderResults() {
     resetBattlePreview();
-    const level = Number(levelSelect.value);
-    const evolution = Number(evolutionSelect.value);
+    const { original, level, evolution } = comparison();
     const used = ranks.reduce((sum, rank) => sum + rank, 0);
     const budget = Math.floor(level / 4);
     points.textContent = "Очки мастерства · " + used + " / " + budget +
       (used > budget ? ". Для этой комбинации нужно ещё " + (used - budget) + " очк." : "");
     points.dataset.exceeded = String(used > budget);
     evolutionNote.textContent = level === 20 ? spell.evolutions[evolution]?.description ?? "" : "";
-    const baseline = evaluate(spell, level, zero, -1);
+    const fromProfile = calculation && original;
+    document.querySelector("#spell-before-heading").textContent = fromProfile
+      ? "В игре · ур. " + original.level : "Без мастерства · ур. " + level;
+    document.querySelector("#spell-after-heading").textContent = "Примерка · ур. " + level;
+    const baseline = fromProfile ? evaluate(spell, original.level, original.ranks, original.evolution)
+      : evaluate(spell, level, zero, -1);
     const result = evaluate(spell, level, ranks, evolution);
     const keys = new Set([...Object.keys(result), ...Object.keys(baseline)]);
     const rows = [...keys].filter(key => result[key] != null || baseline[key] != null).map(key => {
@@ -290,7 +306,7 @@ const spellCalculator = (() => {
     }
     const levels = calculation ? Array.from({ length: 20 }, (_, index) => index + 1)
       : [...new Set([spell.level, ...(spell.next ? [spell.level + 1] : []), 20])];
-    levelSelect.replaceChildren(...levels.map(level => new Option("Уровень " + level, level)));
+    levelSelect.replaceChildren(...levels.map(level => new Option(String(level), level)));
     levelSelect.value = String(levels.includes(known?.level) ? known.level : spell.level);
     evolutionSelect.replaceChildren(new Option("Обычная версия", "-1"),
       ...spell.evolutions.map((item, index) => new Option(item.name, index)));
