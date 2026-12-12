@@ -15,7 +15,9 @@ const compactSelects = (() => {
   function refresh(select) {
     const control = controls.get(select);
     if (!control) return;
-    control.label.textContent = select.selectedOptions[0]?.label ?? "—";
+    const selected = select.selectedOptions[0];
+    control.label.textContent = selected?.label ?? "—";
+    control.label.toggleAttribute("data-equipped", Boolean(selected?.hasAttribute("data-equipped")));
     control.button.disabled = select.matches(":disabled") || !select.options.length;
     if (openControl === control) close();
   }
@@ -75,12 +77,17 @@ const compactSelects = (() => {
       row.className = "compact-option";
       row.textContent = option.label;
       row.dataset.index = option.index;
+      if (option.hasAttribute("data-equipped")) {
+        row.dataset.equipped = "";
+        row.setAttribute("aria-description", "В сборке");
+      }
       row.setAttribute("role", "option");
       row.setAttribute("aria-selected", String(option.selected));
       if (option.matches(":disabled")) row.setAttribute("aria-disabled", "true");
       return row;
     });
     list.setAttribute("aria-label", button.getAttribute("aria-label"));
+    list.toggleAttribute("data-spell-catalog", select.id === "spell-select");
     list.replaceChildren(...rows);
     list.hidden = false;
     list.style.maxHeight = "";

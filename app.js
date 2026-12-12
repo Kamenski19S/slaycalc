@@ -91,6 +91,7 @@ const playerIdInput = document.querySelector("#player-id");
 const profile = document.querySelector("#profile");
 const status = document.querySelector("#lookup-status");
 const mode = document.querySelector("#mode");
+const spellMode = document.querySelector("#spell-mode");
 const spells = document.querySelector("#spells");
 const matrixView = document.querySelector("#matrix-view");
 const matrixScroll = document.querySelector(".matrix-scroll");
@@ -111,6 +112,7 @@ let activeLookup;
 
 for (const [key, label] of Object.entries(modes)) {
   mode.add(new Option(label, key));
+  spellMode.add(new Option(label, key));
 }
 
 function makeElement(tag, text, className) {
@@ -537,6 +539,8 @@ function renderSpells(reveal = false) {
   emptySpells.hidden = assigned.length > 0;
   renderMatrixView(reveal);
   const calculation = getCalculation();
+  spellMode.value = key;
+  compactSelects.refresh(spellMode);
   spellCalculator.setCalculation(calculation);
   syncScenario(calculation);
   renderRotation(calculation);
@@ -2284,6 +2288,11 @@ document.querySelector("#spell-select").addEventListener("spell-profile", event 
 renderShardPlan();
 
 mode.addEventListener("change", () => renderSpells(true));
+spellMode.addEventListener("change", () => {
+  mode.value = spellMode.value;
+  compactSelects.refresh(mode);
+  renderSpells(true);
+});
 matrixView.addEventListener("change", () => renderMatrixView(true));
 document.querySelector("#clear-profile").addEventListener("click", () => {
   beginLoad();

@@ -130,6 +130,8 @@ input, select, .compact-select { background: var(--bg); color: var(--text); bord
 .compact-option:last-child { border-bottom: 0; }
 .compact-option[data-active], .compact-option:hover { background: var(--surface); }
 .compact-option[aria-selected="true"] { color: var(--accent); font-weight: 650; }
+.compact-options[data-spell-catalog] .compact-option[aria-selected="true"]:not([data-equipped]) { color: var(--text); }
+.compact-option[data-equipped], .compact-select span[data-equipped] { color: #e5c4ff; font-weight: 650; }
 .compact-option[aria-selected="true"]::after { content: "✓"; flex: none; }
 .compact-option[aria-disabled="true"] { opacity: .55; cursor: default; }
 .mode-slots { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.7rem), 1fr)); gap: .23rem; margin-top: .32rem; }
@@ -172,6 +174,10 @@ input, select, .compact-select { background: var(--bg); color: var(--text); bord
 .catalog > .catalog-fields { grid-template-columns: minmax(0, 1.35fr) minmax(0, .83fr) minmax(0, 1.05fr); }
 .catalog-fields label, .mastery-grid label { display: grid; align-content: space-between; gap: .12rem; min-width: 0; color: var(--muted); font-size: .85rem; }
 .catalog-fields :is(select, input, .compact-select), .mastery-grid :is(select, .compact-select) { width: 100%; font-size: .97rem; }
+.catalog-loadout { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .6rem; }
+.catalog-loadout label { display: flex; align-items: center; gap: .3rem; }
+.catalog-loadout .compact-select { max-width: min(13rem, 66vw); }
+.catalog-loadout small { color: #e5c4ff; }
 .catalog-actions { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .35rem; }
 .mastery-grid fieldset { display: grid; align-content: start; gap: .22rem; min-width: 0; margin: 0; padding: .22rem .3rem; border: 1px solid var(--border); border-radius: .38rem; }
 .mastery-grid legend, .spell-notes, #spell-context, #spell-points, #spell-evolution-note, #shard-result { color: var(--muted); font-size: .85rem; }

@@ -107,6 +107,7 @@ const spellCalculator = (() => {
   }
 
   const select = document.querySelector("#spell-select");
+  const loadout = document.querySelector("#spell-loadout");
   const levelSelect = document.querySelector("#spell-level");
   const evolutionSelect = document.querySelector("#spell-evolution");
   const mastery = document.querySelector("#spell-mastery");
@@ -276,6 +277,15 @@ const spellCalculator = (() => {
   function updateLevel() {
     evolutionSelect.disabled = Number(levelSelect.value) !== 20;
     renderResults();
+  }
+
+  function renderLoadout() {
+    loadout.hidden = !calculation;
+    const equipped = new Set(calculation?.build.skills.map(skill => find(skill.id)?.id));
+    for (const option of select.options) {
+      option.toggleAttribute("data-equipped", equipped.has(option.value));
+    }
+    compactSelects.refresh(select);
   }
 
   function renderContext() {
@@ -506,10 +516,12 @@ const spellCalculator = (() => {
     setProfile(spells, currentCalculation) {
       profileSpells = spells.filter(entry => entry && typeof entry.id === "string");
       calculation = currentCalculation;
+      renderLoadout();
       activate(select.value);
     },
     setCalculation(currentCalculation) {
       calculation = currentCalculation;
+      renderLoadout();
       renderContext();
       renderResults();
     },
