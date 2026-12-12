@@ -109,6 +109,9 @@ const selectedMovement = new Map();
 let overviewProfile;
 let lookupVersion = 0;
 let activeLookup;
+let profileIdEdited = false;
+let telegramLaunch = false;
+const lastProfileKey = "slaycalc-last-profile-id";
 
 for (const [key, label] of Object.entries(modes)) {
   mode.add(new Option(label, key));
@@ -1531,6 +1534,7 @@ async function fetchProfile(id, controller) {
     const response = await fetch("https://slaycalc-api-test.onrender.com/profile/" + id, {
       signal: controller.signal,
       credentials: "omit",
+      cache: "no-store",
     });
     if (!response.ok) throw new Error(lookupError(response.status));
     const data = await response.json();
@@ -1549,10 +1553,8 @@ function loadError(error) {
   return error.message;
 }
 
-lookup.addEventListener("submit", async event => {
-  event.preventDefault();
+async function loadOverviewProfile(playerId) {
   const version = beginLoad();
-  const playerId = playerIdInput.value.trim();
   if (!validId.test(playerId)) {
     showLoadError("Введи игровой ID цифрами.");
     return;
@@ -1565,12 +1567,21 @@ lookup.addEventListener("submit", async event => {
     if (version !== lookupVersion) return;
     renderProfile(data, playerId);
     overviewProfile = { id: playerId, data, loadedAt: Date.now() };
+    if (!telegramLaunch) {
+      try { localStorage.setItem(lastProfileKey, playerId); } catch { /* Optional storage. */ }
+    }
     showStatus("Профиль загружен из SlayLands.");
   } catch (error) {
     if (version === lookupVersion) showLoadError(loadError(error));
   } finally {
     if (activeLookup === controller) activeLookup = undefined;
   }
+}
+
+playerIdInput.addEventListener("input", () => { profileIdEdited = true; });
+lookup.addEventListener("submit", event => {
+  event.preventDefault();
+  loadOverviewProfile(playerIdInput.value.trim());
 });
 
 const arenaEntries = new Map();
@@ -2390,6 +2401,9 @@ spellMode.addEventListener("change", () => {
 matrixView.addEventListener("change", () => renderMatrixView(true));
 document.querySelector("#clear-profile").addEventListener("click", () => {
   beginLoad();
+  if (!telegramLaunch) {
+    try { localStorage.removeItem(lastProfileKey); } catch { /* Optional storage. */ }
+  }
   profile.hidden = true;
   overviewProfile = undefined;
   delete profile.dataset.id;
@@ -2419,17 +2433,38 @@ document.querySelector("#clear-profile").addEventListener("click", () => {
   playerIdInput.focus();
 });
 
-// Telegram puts its launch parameters in the URL fragment. The standalone
-// page can run offline and does not need the Telegram bridge.
+function loadInitialProfile(id) {
+  if (!validId.test(id) || profileIdEdited || lookupVersion !== 0 || playerIdInput.value) return;
+  playerIdInput.value = id;
+  loadOverviewProfile(id);
+}
+
+// Telegram user data only prefills the existing public profile lookup.
 const launchParams = new URLSearchParams(location.hash.slice(1));
-if (launchParams.has("tgWebAppVersion") || launchParams.has("tgWebAppData")) {
-  const bridge = document.createElement("script");
-  bridge.src = "https://telegram.org/js/telegram-web-app.js";
-  bridge.onload = () => {
-    window.Telegram?.WebApp?.ready();
-    window.Telegram?.WebApp?.expand();
-  };
-  document.head.append(bridge);
+telegramLaunch = Boolean(window.Telegram?.WebApp?.initDataUnsafe?.user) ||
+  launchParams.has("tgWebAppVersion") || launchParams.has("tgWebAppData");
+
+function connectTelegram() {
+  const app = window.Telegram?.WebApp;
+  app?.ready?.();
+  app?.expand?.();
+  const id = app?.initDataUnsafe?.user?.id;
+  if (Number.isSafeInteger(id) && id > 0) loadInitialProfile(String(id));
+}
+
+if (telegramLaunch) {
+  if (window.Telegram?.WebApp) {
+    connectTelegram();
+  } else {
+    const bridge = document.createElement("script");
+    bridge.src = "https://telegram.org/js/telegram-web-app.js";
+    bridge.addEventListener("load", connectTelegram, { once: true });
+    document.head.append(bridge);
+  }
+} else {
+  let savedId;
+  try { savedId = localStorage.getItem(lastProfileKey); } catch { /* Optional storage. */ }
+  if (savedId) loadInitialProfile(savedId);
 }
 
 function describeUpgradeBattle(before, after, duration, limited = false) {
