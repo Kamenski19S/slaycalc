@@ -463,3 +463,9 @@ body:has(#profile:not([hidden])) #home .screen-heading p { display: none; }
 }
 .arena-tip h4 { margin: .25rem 0; font-size: .92rem; }
 .arena-example-details { margin-top: .55rem; }
+
+#home-trial-editor .loadout-trial-fields {
+  grid-template-columns: minmax(0, .9fr) minmax(0, 1.25fr) minmax(3.2rem, .45fr);
+}
+#home-trial-count { margin-top: .4rem; }
+#home-trial-changes thead th:first-child { width: 3.2rem; }

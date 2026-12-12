@@ -1335,7 +1335,7 @@ scenarioForm.addEventListener("submit", event => {
   syncScenario(calculation);
   renderRotation(calculation);
   renderAnalysis(calculation);
-  if (homeTrialEntries.get(key)?.trial) compareHomeTrial(false);
+  if (!homeTrialCurrent.disabled) compareHomeTrial(false);
   const result = adviceContext?.result;
   scenarioStatus.textContent = result?.fight ? "Расчёт боя обновлён."
     : result ? "Проверка маны обновлена." : "В профиле не хватает данных для расчёта.";
@@ -1584,7 +1584,7 @@ function renderArenaProfiles(entries, builds, hero) {
   document.getElementById("arena-build-name").textContent = "Примерка · " + entries[hero].name;
 }
 
-function renderLoadoutEditor(container, entry, modeKey, onChange) {
+function renderLoadoutEditor(container, entry, modeKey, onChange, applyLabel = "Примерить и сравнить") {
   const identity = item => spellCalculator.find(item.id)?.id;
   const fromGame = Array.isArray(entry.character.magic) ? entry.character.magic : [];
   const magic = entry.trial ?? fromGame;
@@ -1607,7 +1607,7 @@ function renderLoadoutEditor(container, entry, modeKey, onChange) {
   level.step = "1";
   level.required = true;
   levelLabel.append(level);
-  const apply = makeElement("button", "Примерить и сравнить", "primary");
+  const apply = makeElement("button", applyLabel, "primary");
   apply.type = "button";
   const reset = makeElement("button", "Вернуть сборку из игры", "secondary");
   reset.type = "button";
@@ -1673,6 +1673,9 @@ function renderArenaEditor(entry) {
 const homeTrialEntries = new Map();
 const homeTrialEditor = document.querySelector("#home-trial-editor");
 const homeTrialCompare = document.querySelector("#home-trial-all");
+const homeTrialCurrent = document.querySelector("#home-trial-current");
+const homeTrialChanges = document.querySelector("#home-trial-changes");
+const homeTrialCount = document.querySelector("#home-trial-count");
 const homeTrialResults = document.querySelector("#home-trial-results");
 const homeTrialStatus = document.querySelector("#home-trial-status");
 let homeTrialVersion = 0;
@@ -1691,13 +1694,24 @@ function renderHomeTrial() {
     entry = { profile: combatCharacter, character: { ...combatCharacter, magic: profileMagicForMode(combatCharacter, key) } };
     homeTrialEntries.set(key, entry);
   }
-  homeTrialCompare.disabled = !entry.trial;
-  document.querySelector("#home-trial-current").disabled = !entry.trial;
-  renderLoadoutEditor(homeTrialEditor, entry, key, applied => {
-    renderHomeTrial();
-    if (applied) compareHomeTrial(false);
-  });
-  if (entry.trial) homeTrialStatus.textContent = "Примерка · " + modes[key];
+  const previous = new Map(assignedTo(entry.character.magic, key).map(spell => [spell[key], spell]));
+  const next = new Map(assignedTo(entry.trial ?? entry.character.magic, key).map(spell => [spell[key], spell]));
+  const slotNumbers = [...new Set([...previous.keys(), ...next.keys()])].sort((a, b) => a - b);
+  const changes = slotNumbers.map(slot => [slot, previous.get(slot), next.get(slot)]).filter(([, before, after]) =>
+    before?.level !== after?.level || before?.id !== after?.id);
+  homeTrialCompare.disabled = homeTrialCurrent.disabled = changes.length === 0;
+  homeTrialChanges.hidden = changes.length === 0;
+  const spellLabel = spell => spell ? spellTitle(spell) + " · ур. " + spell.level : "Пусто";
+  homeTrialChanges.querySelector("tbody").replaceChildren(...changes.map(([slot, before, after]) => {
+    const row = makeElement("tr", "");
+    const number = makeElement("th", slot);
+    number.scope = "row";
+    row.append(number, makeElement("td", spellLabel(before)), makeElement("td", spellLabel(after)));
+    return row;
+  }));
+  homeTrialCount.textContent = changes.length ? modes[key] + " · изменено слотов " + changes.length
+    : "Выбери слот и добавь замену. Можно изменить несколько слотов перед сравнением.";
+  renderLoadoutEditor(homeTrialEditor, entry, key, () => renderHomeTrial(), "Добавить замену");
 }
 
 async function compareHomeTrial(all) {
@@ -1748,7 +1762,7 @@ function copyTrialToMode(original, previewSlots, from, to) {
 }
 
 homeTrialCompare.addEventListener("click", () => compareHomeTrial(true));
-document.querySelector("#home-trial-current").addEventListener("click", () => compareHomeTrial(false));
+homeTrialCurrent.addEventListener("click", () => compareHomeTrial(false));
 
 function arenaComparisonTable(samples, original, hero) {
   const table = makeElement("table", "", "arena-score");
