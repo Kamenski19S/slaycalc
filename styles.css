@@ -210,7 +210,7 @@ input, select, .compact-select { background: var(--bg); color: var(--text); bord
 /* The two plates show the same artwork, clipped at the centerline. */
 .splash {
   position: fixed; z-index: 9; inset: 0; overflow: hidden; pointer-events: none;
-  background: #070608; animation: splash-out .35s 1.94s both;
+  background: #070608; animation: splash-out .35s 2.65s both;
 }
 .splash-frame { position: relative; width: min(100%, 56dvh); height: 100%; margin: auto; }
 .splash-plate { position: absolute; inset: 0; animation: splash-join .72s cubic-bezier(.57,.05,.79,.64) both; }
