@@ -164,7 +164,9 @@ const battleFormulas = (() => {
       combat, skills, auras, overflow, mode,
       luck: combat.luck ?? (Number.isFinite(character?.baseStats?.luck) ? 3 * character.baseStats.luck : undefined),
       maxMana, usableMana: Math.max(1, Math.round(maxMana * freeShare)),
-      freeShare, regen: combat.manaPerSecond * freeShare * multiply("manaRegen"),
+      // SlayLands tower rules (Uc -> Hc): reserveReducesManaRegen = false.
+      // Auras still reserve the usable mana pool, but not regeneration in the tower.
+      freeShare, regen: combat.manaPerSecond * (mode === "clanTowerSlot" ? 1 : freeShare) * multiply("manaRegen"),
       cooldown: Math.min(.6, cooldownBeforeCap),
       excessCooldown: Math.max(0, cooldownBeforeCap - .6),
       attackDelay: Math.max(.1, combat.attackDelayMs / 1000 / multiply("attackSpeed")),
