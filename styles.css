@@ -1,15 +1,21 @@
 :root {
   color-scheme: dark;
-  --bg: #120e12;
-  --panel: #21171c;
-  --surface: #2b2026;
-  --border: #715240;
-  --line: #453339;
-  --text: #fff1e0;
-  --muted: #d3bdb3;
-  --accent: #ffcd92;
-  --warm: #ad6d47;
-  --glow: #5b3328;
+  --bg: #160e12;
+  --panel: #211418;
+  --surface: #2b1b20;
+  --border: #8e6868;
+  --line: #453136;
+  --text: #fff0eb;
+  --muted: #d7bec1;
+  --accent: #ffb7af;
+  --warm: #ad6d69;
+  --glow: #5b292e;
+  --gothic-metal: linear-gradient(145deg, #f8ded5, #806a70 38%, #d7a29c 72%, #63444d);
+  --gothic-corner: polygon(0 0, 100% 0, 58% 17%, 45% 28%, 48% 39%, 30% 31%, 28% 57%, 16% 58%, 0 100%);
+  --gothic-cut: .55rem;
+  --gothic-button: #452029;
+  --gothic-active: #8b3540;
+  --gothic-help: #ffd1c9;
   --mana: #7bc8fe;
   --damage: #f48990;
   --heal: #92d8b0;
@@ -35,16 +41,26 @@ body::before {
     url("./gothic-castle-mist.webp") center 12% / cover no-repeat;
 }
 body[data-screen="settings"] {
-  --bg: #100e1a; --panel: #211b2c; --surface: #2a223a;
-  --border: #695581; --line: #453758; --accent: #e5c4ff; --warm: #926eb2; --glow: #3e2865;
-}
-body[data-screen="simulation"] {
-  --bg: #171116; --panel: #241923; --surface: #33212d;
-  --border: #7e4861; --line: #543750; --accent: #ffb8a6; --warm: #a95d76; --glow: #612837;
+  --bg: #121022; --panel: #1d182d; --surface: #28213d;
+  --border: #8272aa; --line: #473b62; --accent: #e5c4ff; --warm: #926eb2; --glow: #3e2865;
+  --text: #f4eaff; --muted: #cfc0e2;
+  --gothic-metal: linear-gradient(145deg, #f9eeff, #b69fdb 27%, #554b79 52%, #cfbeee 72%, #63558a);
+  --gothic-corner: polygon(0 45%, 45% 0, 100% 0, 56% 13%, 24% 46%, 14% 82%, 0 100%);
+  --gothic-cut: .82rem;
+  --gothic-button: #33284f;
+  --gothic-active: #554077;
+  --gothic-help: #e5ccff;
 }
 body[data-screen="dungeons"] {
-  --bg: #11170f; --panel: #20291b; --surface: #2a3623;
-  --border: #687b4d; --line: #455536; --accent: #d7e7a5; --warm: #91a85e; --glow: #344a25;
+  --bg: #18110d; --panel: #241a13; --surface: #312419;
+  --border: #967448; --line: #523c2a; --accent: #f3cd94; --warm: #a77a4f; --glow: #543922;
+  --text: #fff0d9; --muted: #d9c4a8;
+  --gothic-metal: linear-gradient(145deg, #fff0b8, #c19758 24%, #6b4628 50%, #eac88c 73%, #594121);
+  --gothic-corner: polygon(0 30%, 30% 0, 100% 0, 73% 10%, 55% 22%, 72% 34%, 48% 31%, 34% 50%, 35% 74%, 23% 60%, 9% 79%, 0 100%);
+  --gothic-cut: .4rem;
+  --gothic-button: #4a351e;
+  --gothic-active: #77542a;
+  --gothic-help: #ffe0ac;
 }
 h1, h2, h3, p, dl, dd, ul { margin: 0; }
 h1, h2, h3 { font-family: var(--title); font-weight: 700; }
@@ -55,11 +71,15 @@ p { color: var(--muted); }
 button, select, input { font: inherit; }
 button, summary, select { cursor: pointer; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-.shell { width: min(100% - 1rem, 80rem); margin: auto; padding: .4rem 0 calc(3.55rem + env(safe-area-inset-bottom)); }
+.shell { position: relative; width: min(100% - 1rem, 80rem); margin: auto; padding: .4rem 0 calc(3.55rem + env(safe-area-inset-bottom)); }
+.shell::before {
+  content: ""; position: absolute; inset: .13rem -.28rem 0; pointer-events: none;
+  border: 1px solid var(--border); border-radius: .26rem .26rem 0 0; opacity: .65;
+}
 .topbar, .section-head { display: flex; align-items: center; justify-content: space-between; gap: .45rem; }
 .topbar { padding: .1rem .12rem .35rem; border-bottom: 1px solid var(--border); }
-.wordmark { display: inline-flex; gap: .42rem; align-items: center; border: 0; background: transparent; padding: 0; color: var(--text); font: 700 1.5rem/1 var(--title); }
-.crest { display: inline-grid; place-items: center; width: 1.55rem; aspect-ratio: 1; background: linear-gradient(130deg, #f8d3ac, #ac7052 52%, #ffbd7d); outline: 1px solid #e8ad7b; outline-offset: -2px; position: relative; }
+.wordmark { display: inline-flex; gap: .42rem; align-items: center; border: 0; background: transparent; padding: 0; color: var(--accent); font: 700 1.5rem/1 var(--title); }
+.crest { display: inline-grid; place-items: center; width: 1.55rem; aspect-ratio: 1; background: var(--gothic-metal); outline: 1px solid var(--accent); outline-offset: -2px; position: relative; }
 .crest::after { content: "✦"; color: #28151b; font-size: 1.35em; }
 .crest { clip-path: polygon(50% 0, 100% 24%, 87% 72%, 50% 100%, 13% 72%, 0 24%); }
 .game { color: var(--muted); font: .9rem var(--title); }
@@ -68,17 +88,18 @@ button, summary, select { cursor: pointer; }
 .panel {
   position: relative; min-width: 0;
   border: 1px solid var(--border);
-  border-radius: .48rem;
+  border-radius: .23rem;
   background: linear-gradient(145deg, var(--surface), var(--panel) 42%, var(--bg));
   padding: .5rem .55rem;
-  box-shadow: inset 0 0 0 3px #100a123d, 0 8px 26px #0005;
+  box-shadow: inset 0 0 0 2px var(--bg), inset 0 0 0 3px var(--line), 0 8px 26px #0005;
 }
 .panel::before, .panel::after {
-  content: ""; pointer-events: none; position: absolute; width: .42rem; height: .42rem;
-  background: var(--accent); opacity: .75; clip-path: polygon(0 0, 100% 0, 0 100%);
+  content: ""; pointer-events: none; position: absolute; width: 1.12rem; height: 1.12rem;
+  background: var(--gothic-metal); clip-path: var(--gothic-corner);
 }
-.panel::before { top: 3px; left: 3px; }
-.panel::after { bottom: 3px; right: 3px; transform: rotate(180deg); }
+.panel::before { top: 0; left: 0; }
+.panel::after { bottom: 0; right: 0; transform: rotate(180deg); }
+body[data-screen="dungeons"] .panel { border-radius: .5rem; }
 .lookup label { display: block; font-weight: 700; margin-bottom: .22rem; }
 #profile-lookup { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: .42rem; }
 #profile-lookup label { margin: 0; }
@@ -87,9 +108,9 @@ button, summary, select { cursor: pointer; }
 .lookup-controls input { flex: 1 1 0; width: 0; }
 input, select, .compact-select, .primary, .text-button { min-width: 0; min-height: 2.25rem; border-radius: .32rem; padding: .17rem .4rem; }
 input, select, .compact-select { background: var(--bg); color: var(--text); border: 1px solid var(--border); }
-.primary { padding-inline: .5rem; background: linear-gradient(160deg, #ffe2b7, var(--accent) 50%, #be8364); color: #231217; border: 1px solid #f6d2a7; font-weight: 750; }
+.primary { padding-inline: .65rem; font-weight: 750; }
 .primary:hover { filter: brightness(1.09); }
-.text-button { border: 1px solid var(--border); background: linear-gradient(155deg, var(--surface), var(--bg)); color: var(--accent); }
+.text-button { padding-inline: .53rem; }
 .text-button:hover, .slot-card:hover { border-color: var(--accent); }
 .status { margin-top: .25rem; font-size: .85rem; overflow-wrap: anywhere; }
 .status:empty { display: none; }
@@ -202,9 +223,9 @@ input, select, .compact-select { background: var(--bg); color: var(--text); bord
 .fighter-card li { padding-left: .1rem; }
 #arena-matches thead th { font-size: .78rem; }
 #arena-matches thead th:nth-child(2) { width: 34%; }
-.bottom-nav { z-index: 4; position: fixed; bottom: 0; left: 0; right: 0; padding: .25rem .5rem calc(.25rem + env(safe-area-inset-bottom)); background: #120c13f7; border-top: 1px solid var(--border); box-shadow: 0 -7px 22px #0007; }
+.bottom-nav { z-index: 4; position: fixed; bottom: 0; left: 0; right: 0; padding: .25rem .5rem calc(.25rem + env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--border); box-shadow: 0 -7px 22px #0007; }
 .nav-inner { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .25rem; max-width: 40rem; margin: auto; }
-.bottom-nav button { display: flex; align-items: center; justify-content: center; gap: .2rem; min-height: 2.45rem; padding: .12rem .12rem; background: linear-gradient(150deg, #291e29, #180f19); color: var(--muted); border: 1px solid var(--line); border-radius: .32rem; font-size: clamp(.7rem, 3.1vw, .88rem); white-space: nowrap; }
+.bottom-nav button { display: flex; align-items: center; justify-content: center; gap: .2rem; min-height: 2.45rem; padding: .12rem .12rem; background: linear-gradient(150deg, var(--surface), var(--panel)); color: var(--muted); border: 1px solid var(--line); border-radius: .32rem; font-size: clamp(.7rem, 3.1vw, .88rem); white-space: nowrap; }
 .bottom-nav button span { font-size: 1.05rem; line-height: 1; }
 .bottom-nav button[aria-current="page"] { color: var(--accent); background: linear-gradient(148deg, var(--glow), var(--panel)); border-color: var(--accent); }
 /* The two plates show the same artwork, clipped at the centerline. */
@@ -336,10 +357,6 @@ body:has(#profile:not([hidden])) #home .screen-heading p { display: none; }
 
 .build-switch, #rotation-targets { display: flex; flex-wrap: wrap; align-items: center; gap: .28rem; }
 .build-switch { margin-top: .35rem; }
-.build-switch button[aria-pressed="true"], #rotation-targets button[aria-pressed="true"] {
-  border-color: var(--accent);
-  background: linear-gradient(148deg, var(--glow), var(--panel));
-}
 .build-targets { margin-top: .3rem; color: var(--muted); font-size: .88rem; }
 #rotation-targets button { min-width: 1.8rem; }
 #rotation-targets button:disabled { display: none; }
@@ -465,16 +482,7 @@ body:has(#profile:not([hidden])) #home .screen-heading p { display: none; }
 .arena-tabs button {
   min-width: 0;
   min-height: 2rem;
-  background: var(--surface);
-  color: var(--muted);
-  border: 1px solid var(--line);
-  border-radius: .32rem;
   padding: .18rem .22rem;
-}
-.arena-tabs button[aria-selected="true"] {
-  border-color: var(--accent);
-  color: var(--accent);
-  background: var(--bg);
 }
 .arena-controls { margin-bottom: .5rem; }
 #arena-duel h3 { margin-top: .55rem; }
@@ -534,13 +542,12 @@ body:has(#profile:not([hidden])) #home .screen-heading p { display: none; }
 .screen-help-button {
   flex: 0 0 auto; display: grid; place-items: center;
   width: 3.4rem; height: 3.4rem; padding: 0;
-  color: #172551; background: linear-gradient(155deg, #ddf5ff, #8ac8ff);
-  border: 1px solid #d5eeff; border-radius: 50%;
-  box-shadow: 0 0 0 3px #7bb7f329, 0 0 14px #7bb7f352;
+  color: var(--bg); background: linear-gradient(155deg, #fff8f1, var(--gothic-help));
+  border: 1px solid var(--gothic-help); border-radius: 50%;
+  box-shadow: inset 0 0 0 2px var(--glow), 0 0 0 2px var(--glow);
   font: 800 1.65rem/1 system-ui, sans-serif;
 }
-.screen-help-button:hover { background: #e4f6ff; }
-.screen-help-button:focus-visible { outline-color: #b8e4ff; }
+.screen-help-button:hover { filter: brightness(1.1); }
 .screen-help {
   width: min(36rem, calc(100% - 1.4rem)); max-height: 84dvh;
   padding: 0; color: var(--text); overflow: hidden;
@@ -556,3 +563,31 @@ body:has(#profile:not([hidden])) #home .screen-heading p { display: none; }
 .screen-help-modes dt { font-weight: 700; }
 .screen-help-modes dd { color: var(--muted); margin: 0 0 .4rem; }
 .screen-help-modes dd:last-child { margin-bottom: 0; }
+
+
+/* Angled metal edges leave the button's hit area and focus outline intact. */
+:is(button.primary, button.text-button, button.secondary, .bottom-nav button[aria-current="page"]) {
+  position: relative; isolation: isolate;
+  border-color: transparent; background: none; color: var(--text);
+  --gothic-fill: linear-gradient(180deg, var(--gothic-button), var(--bg));
+  --gothic-bevel: polygon(var(--gothic-cut) 0, calc(100% - var(--gothic-cut)) 0, 100% 50%,
+    calc(100% - var(--gothic-cut)) 100%, var(--gothic-cut) 100%, 0 50%);
+}
+:is(button.primary, button.text-button, button.secondary, .bottom-nav button[aria-current="page"])::before,
+:is(button.primary, button.text-button, button.secondary, .bottom-nav button[aria-current="page"])::after {
+  content: ""; position: absolute; pointer-events: none; z-index: -1;
+  clip-path: var(--gothic-bevel);
+}
+:is(button.primary, button.text-button, button.secondary, .bottom-nav button[aria-current="page"])::before {
+  inset: -1px; background: var(--gothic-metal);
+}
+:is(button.primary, button.text-button, button.secondary, .bottom-nav button[aria-current="page"])::after {
+  inset: 1px; background: var(--gothic-fill);
+}
+:is(button.primary, button.text-button[aria-pressed="true"], button.secondary[aria-selected="true"], .bottom-nav button[aria-current="page"]) {
+  --gothic-fill: linear-gradient(180deg, var(--gothic-active), var(--gothic-button) 70%, var(--bg));
+}
+:is(button.primary, button.text-button, button.secondary):disabled {
+  --gothic-fill: linear-gradient(180deg, var(--surface), var(--bg));
+  opacity: .55; cursor: default;
+}
