@@ -538,7 +538,6 @@ function renderSpells(reveal = false) {
   renderMatrixView(reveal);
   const calculation = getCalculation();
   spellCalculator.setCalculation(calculation);
-  spellCalculator.setHomeLoadout(assigned, key);
   syncScenario(calculation);
   renderRotation(calculation);
   renderAnalysis(calculation);
@@ -1331,7 +1330,6 @@ scenarioForm.addEventListener("submit", event => {
   }
   const calculation = getCalculation();
   spellCalculator.setCalculation(calculation);
-  spellCalculator.setHomeLoadout(assignedTo(magic, key), key);
   syncScenario(calculation);
   renderRotation(calculation);
   renderAnalysis(calculation);
@@ -1751,11 +1749,16 @@ function renderHomeTrial() {
     for (const { slot, row, select, level, originalName } of rows) {
       const item = equipped.get(slot);
       const old = before.get(slot);
-      const changed = identity(item) !== identity(old) || item?.level !== old?.level;
+      const beforeMastery = old && battleFormulas.normalize(old);
+      const afterMastery = item && battleFormulas.normalize(item);
+      const masteryChanged = beforeMastery && afterMastery && (beforeMastery.evolution !== afterMastery.evolution ||
+        beforeMastery.ranks.some((rank, index) => rank !== afterMastery.ranks[index]));
+      const changed = identity(item) !== identity(old) || item?.level !== old?.level || Boolean(masteryChanged);
       changes += Number(changed);
       row.dataset.changed = String(changed);
       originalName.hidden = !changed;
-      originalName.textContent = old ? "В игре · " + spellTitle(old) + " · ур. " + old.level : "В игре · пусто";
+      originalName.textContent = identity(item) === identity(old) && masteryChanged ? "Изменены ветки или эволюция"
+        : old ? "В игре · " + spellTitle(old) + " · ур. " + old.level : "В игре · пусто";
       select.value = identity(item) ?? "";
       for (const [index, option] of [...select.options].entries()) {
         const owner = owners.get(option.value);
@@ -1775,12 +1778,26 @@ function renderHomeTrial() {
       homeTrialResults.replaceChildren();
       homeTrialStatus.textContent = "";
       clearHomeTrialAdvice();
+      spellCalculator.setHomeLoadout([...equipped.values()], key);
     }
   }
 
   homeTrialSlots.replaceChildren(...rows.map(({ row }) => row));
   refresh();
 }
+
+document.querySelector("#home-mastery-spell").addEventListener("home-mastery-apply", ({ detail }) => {
+  const key = mode.value;
+  const entry = homeTrialEntries.get(key);
+  if (!entry || entry.profile !== combatCharacter) return;
+  const magic = entry.trial ?? entry.character.magic;
+  const spell = magic.find(item => isAssigned(item, key) && battleFormulas.normalize(item).id === detail.id);
+  if (!spell || spell.level !== detail.level) return;
+  entry.trial = magic.map(item => item === spell ? { ...spell, mastery: detail.mastery, evolution: detail.evolution } : item);
+  renderHomeTrial();
+  homeTrialStatus.textContent = "Ветки добавлены в примерку.";
+  document.querySelector("#home-mastery-context").textContent += " · применено к примерке";
+});
 
 homeTrialReset.addEventListener("click", () => {
   const entry = homeTrialEntries.get(mode.value);

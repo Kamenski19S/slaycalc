@@ -342,17 +342,23 @@ const spellCalculator = (() => {
   const homeContext = document.querySelector("#home-mastery-context");
   const homeEffects = document.querySelector("#home-mastery-effects");
   let homeMode;
+  let homeEquipped = new Map();
 
   function renderHomeMastery() {
     const entry = find(homeSelect.value);
+    const openGroups = new Set([...homeEffects.querySelectorAll("details[open]")].map(group => group.dataset.masteryGroup));
     homeEffects.replaceChildren();
     if (!entry || !calculation) return;
+    const equipped = homeEquipped.get(entry.id);
     const known = profileSpells.find(skill => find(skill.id) === entry && skill.level > 0);
-    const level = known?.level ?? 1;
-    const ranks = battleFormulas.normalize(known ?? { id: entry.id, level }).ranks;
-    const evolution = level === 20 && known ? battleFormulas.normalize(known).evolution : -1;
-    homeContext.textContent = (known ? "Уровень в профиле " + level : "Предпросмотр на уровне 1") +
-      " · " + calculation.label + ". Эволюции сравниваются на уровне 20.";
+    const current = battleFormulas.normalize(equipped ?? known ?? { id: entry.id, level: 1 });
+    const { level } = current;
+    const ranks = [...current.ranks];
+    const currentEvolution = level === 20 ? current.evolution : -1;
+    let evolution = currentEvolution;
+
+    homeContext.textContent = equipped ? "Слот " + equipped[homeMode] + " · уровень " + level
+      : "Для настройки веток сначала поставь заклинание в «Примерить сборку».";
     const formatter = (key, value) => value == null ? "—" :
       typeof value === "number" ? number.format(value) + (labels.get(key)?.unit ?? "") : value;
     function appendChange(parent, title, description, before, after) {
@@ -364,43 +370,122 @@ const spellCalculator = (() => {
         labels.get(key).title + " " + formatter(key, before[key]) + " → " + formatter(key, value)).join(" · ")));
       parent.append(row);
     }
-    function group(title) {
+    function group(title, key) {
       const details = element("details");
       details.className = "fold";
+      details.dataset.masteryGroup = key;
+      details.open = openGroups.has(key);
+      const summary = element("summary", title);
       const items = element("ul");
       items.className = "analysis-note";
-      details.append(element("summary", title), items);
+      details.append(summary, items);
       homeEffects.append(details);
-      return items;
+      return { details, summary, items };
     }
+    const rankInputs = [];
+    const branchSummaries = [];
+    const points = element("p");
+    points.className = "analysis-note";
+    points.setAttribute("role", "status");
+    points.id = "home-mastery-points";
+    const apply = element("button", "Применить к примерке");
+    apply.type = "button";
+    apply.className = "primary";
+    const cancel = element("button", "Отменить");
+    cancel.type = "button";
+    cancel.className = "text-button";
+    const budget = Math.floor(level / 4);
+
+    function refresh() {
+      const used = ranks.reduce((sum, rank) => sum + rank, 0);
+      const changed = evolution !== currentEvolution || ranks.some((rank, index) => rank !== current.ranks[index]);
+      points.textContent = "Очки мастерства " + used + " / " + budget +
+        (used > budget ? " · освободи " + (used - budget) + " очк." : "");
+      for (const [index, summary] of branchSummaries.entries()) {
+        summary.textContent = "Ветка " + branchNames[index] + " · " +
+          (ranks[index * 2] > 0 ? "активна" : "неактивна");
+      }
+      rankInputs.forEach((input, index) => {
+        input.disabled = index % 2 === 1 && ranks[index - 1] < 2;
+        input.value = String(ranks[index]);
+        compactSelects.refresh(input);
+      });
+      apply.disabled = !changed || used > budget;
+      cancel.disabled = !changed;
+    }
+
+    if (equipped) homeEffects.append(points);
     for (const [index, branch] of entry.mastery.entries()) {
-      const items = group("Ветка " + branchNames[index]);
+      const { details, summary, items } = group("Ветка " + branchNames[index], "branch-" + index);
+      branchSummaries.push(summary);
       branch.forEach((node, slot) => {
         const offset = index * 2 + slot;
+        if (equipped) {
+          const label = element("label", node.name);
+          const input = element("select");
+          input.add(new Option("Неактивен", "0"));
+          for (let rank = 1; rank <= (slot === 0 ? 2 : 1); rank++) input.add(new Option("Ранг " + rank, rank));
+          input.addEventListener("change", () => {
+            ranks[offset] = Number(input.value);
+            if (slot === 0 && ranks[offset] < 2) ranks[offset + 1] = 0;
+            refresh();
+          });
+          const field = element("div");
+          field.className = "home-mastery-rank";
+          label.append(input);
+          field.append(label, element("small", node.description + (slot === 1 ? " Требуется ранг 2 первого таланта." : "")));
+          details.insertBefore(field, items);
+          compactSelects.enhance(input);
+          rankInputs.push(input);
+        }
         const baseline = [...ranks];
         baseline[offset] = 0;
         if (slot) baseline[offset - 1] = 2;
         else baseline[offset + 1] = 0;
-        const variants = slot ? [1] : [1, 2];
-        for (const rank of variants) {
+        for (const rank of slot ? [1] : [1, 2]) {
           const preview = [...baseline];
           preview[offset] = rank;
-          appendChange(items, node.name + " · ранг " + rank + (ranks[offset] >= rank ? " ✓" : ""), node.description,
-            evaluate(entry, level, baseline, evolution), evaluate(entry, level, preview, evolution));
+          appendChange(items, node.name + " · ранг " + rank, node.description,
+            evaluate(entry, level, baseline, currentEvolution), evaluate(entry, level, preview, currentEvolution));
         }
       });
     }
-    const evolutions = group("Эволюции · уровень 20");
-    const baseline = evaluate(entry, 20, ranks, -1);
+    const evolutions = group("Эволюции · уровень 20", "evolutions");
+    if (equipped && level === 20) {
+      const label = element("label", "Эволюция");
+      const input = element("select");
+      input.add(new Option("Без эволюции", "-1"));
+      entry.evolutions.forEach((node, index) => input.add(new Option(node.name, index)));
+      input.value = String(evolution);
+      label.append(input);
+      evolutions.details.insertBefore(label, evolutions.items);
+      compactSelects.enhance(input);
+      input.addEventListener("change", () => { evolution = Number(input.value); refresh(); });
+    }
+    const baseline = evaluate(entry, 20, current.ranks, -1);
     entry.evolutions.forEach((node, index) =>
-      appendChange(evolutions, node.name + (evolution === index ? " ✓" : ""), node.description,
-        baseline, evaluate(entry, 20, ranks, index)));
+      appendChange(evolutions.items, node.name + (currentEvolution === index ? " ✓" : ""), node.description,
+        baseline, evaluate(entry, 20, current.ranks, index)));
+    if (equipped) {
+      const actions = element("div");
+      actions.className = "catalog-actions";
+      actions.append(apply, cancel);
+      homeEffects.append(actions);
+      apply.addEventListener("click", () => {
+        homeSelect.dispatchEvent(new CustomEvent("home-mastery-apply", {
+          detail: { id: entry.id, level, mastery: [...ranks], evolution: evolution < 0 ? undefined : "e" + (evolution + 1) },
+        }));
+      });
+      cancel.addEventListener("click", renderHomeMastery);
+    }
+    refresh();
   }
 
   homeSelect.addEventListener("change", renderHomeMastery);
   function setHomeLoadout(assigned, mode) {
     const current = homeMode === mode ? homeSelect.value : "";
-    const equipped = new Set(assigned.map(skill => find(skill.id)?.id));
+    homeEquipped = new Map(assigned.map(skill => [find(skill.id)?.id, skill]));
+    const equipped = homeEquipped;
     homeSelect.replaceChildren(...[...spellCatalog].sort((a, b) =>
       Number(equipped.has(b.id)) - Number(equipped.has(a.id)) || a.name.localeCompare(b.name, "ru"))
       .map(entry => new Option(entry.name + (equipped.has(entry.id) ? " · в сборке" : ""), entry.id)));

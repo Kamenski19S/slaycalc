@@ -488,3 +488,7 @@ body:has(#profile:not([hidden])) #home .screen-heading p { display: none; }
   color: var(--muted);
 }
 #home-trial-tips p { margin: .25rem 0; }
+
+.home-mastery-rank { margin: .3rem 0; }
+.home-mastery-rank label { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .4rem; }
+.home-mastery-rank small { display: block; color: var(--muted); line-height: 1.35; }
