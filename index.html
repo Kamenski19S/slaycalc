@@ -7,13 +7,13 @@
   <title>SlayCalc — калькулятор SlayLands</title>
   <link rel="stylesheet" href="./styles.css?v=shared-scenarios">
   <script defer src="./spell-data.js?v=spell-catalog"></script>
-  <script defer src="./battle-formulas.js?v=tower-mana-fix-20261212"></script>
+  <script defer src="./battle-formulas.js?v=clan-boss-attempts-20261212"></script>
   <script defer src="./compact-select.js?v=equipped-spells"></script>
   <script defer src="./spell-calculator.js?v=shared-scenarios"></script>
   <script defer src="./champions.js?v=mastery-effects"></script>
-  <script defer src="./build-advice.js?v=clan-boss-level-20261212"></script>
+  <script defer src="./build-advice.js?v=clan-boss-attempts-20261212"></script>
   <script defer src="./dungeon-simulator.js?v=mastery-effects"></script>
-  <script defer src="./app.js?v=clan-boss-level-20261212"></script>
+  <script defer src="./app.js?v=clan-boss-attempts-20261212"></script>
 </head>
 <body data-screen="home">
   <div class="splash" id="splash" aria-hidden="true" hidden>
@@ -197,8 +197,9 @@
                   <label>Защита босса <input id="clan-boss-defense" type="number" min="0" step="any" inputmode="decimal" placeholder="Если известна" disabled></label>
                   <label>Сопротивление магии <input id="clan-boss-mres" type="number" min="0" step="any" inputmode="decimal" placeholder="Если известно" disabled></label>
                   <p class="analysis-note">Уровень отмечает сценарий. Характеристики босса пока вводятся вручную: формула по уровню не подтверждена.</p>
-                  <label>HP босса после возрождения <input id="clan-boss-hp" type="number" min="1" max="4000000000000000000" step="any" inputmode="decimal" placeholder="Если известны" disabled></label>
-                  <label>Пауза возрождения, с <input id="clan-respawn-delay" type="number" min="0" max="120" step="any" inputmode="decimal" disabled></label>
+                  <label>HP босса в начале попытки <input id="clan-boss-hp" type="number" min="1" max="4000000000000000000" step="any" inputmode="decimal" placeholder="Если известны" disabled></label>
+                  <label>Количество попыток (1–9) <input id="clan-boss-attempts" type="number" min="1" max="9" step="1" inputmode="numeric" value="9" required disabled></label>
+                  <p class="analysis-note">Одна попытка — до 60 секунд. Босс не возрождается внутри боя. Суммарный урон — оценка при одинаковых условиях каждой попытки.</p>
                 </div>
               </div>
               <details class="fold" id="analysis-overrides">
