@@ -736,6 +736,7 @@ const buildAdvice = (() => {
       advice.push("Магический щит сохранён в кандидатах, пока нет данных об ответных ударах.");
     }
     if (!result.fight) advice.push("Расчёт урона магии идёт по непрерывной цели. Для серии добиваний нужны HP босса и пауза возрождения.");
+    if (target.clan === "boss" && (!Number.isFinite(target.defense) || !Number.isFinite(target.mres))) advice.push("Защита и сопротивление босса не заданы: урон оценочный. Сам уровень пока не определяет характеристики автоматически.");
     if (target.clanBuff) advice.push(target.clan === "tower" ? "Учтён «Штурм» · +20% урона." : "Учтён «Натиск» · +20% урона.");
     return advice;
   }
