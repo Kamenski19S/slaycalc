@@ -877,7 +877,18 @@ const battleFormulas = (() => {
       }
       damage *= 1 - fight.pillars.absorption;
     }
+    // Spell events already carry the target debuffs. Other sources (weapon,
+    // reflection and shield burst) need the same target vulnerability here.
+    if (fight.clan === "boss" && !spell) {
+      damage *= fight.time < fight.vulnerableUntil ? fight.vulnerability : 1;
+      if (fight.time < fight.blackHoleUntil) damage *= fight.blackHoleVulnerability;
+      if (fight.time < fight.curseUntil) {
+        const aura = fight.auraVulnerability ?? 1;
+        damage *= Math.max(fight.curseMultiplier, aura) / aura;
+      }
+    }
     const applied = Math.min(fight.bossHp, damage * fight.clanDamage);
+    if (fight.clan === "boss" && spell) spell.practiceDamage += applied;
     fight.bossHp -= applied;
     if (fight.clan && applied > 0 && !fight.bossHp) {
       fight.clanKills++;
@@ -1348,6 +1359,7 @@ const battleFormulas = (() => {
     const spells = build.skills.filter(skill => Object.hasOwn(active, skill.id)).map(skill => {
       const spell = { skill, ...calculate(skill, build, target), nextAt: skill.id === "magic-shield" ? (fight?.duel?.shieldDelay ?? 0) : 0, casts: 0, delays: 0, waiting: false, auraVulnerability };
       if (fight) {
+        if (target.clan === "boss") spell.practiceDamage = 0;
         if (target.night) spell.nightPlan = nightSpellPlan(spell, target);
         else spell.plan = hitPlan(spell);
         if (target.storyChampion) {
@@ -1368,7 +1380,10 @@ const battleFormulas = (() => {
     const weapon = normalize({ id: "cleave-splash", level: 1 });
     let battleTarget = target;
     let weaponHit = fight ? hitValue(weapon, build, target, 1) : 0;
-    if (fight) fight.echo = echoStats(build);
+    if (fight) {
+      fight.echo = echoStats(build);
+      if (target.clan === "boss") fight.auraVulnerability = auraVulnerability;
+    }
     const practiceEcho = practiceTargets ? echoStats(build) : undefined;
     const echoState = {};
     const defensePassive = build.skills.find(skill => skill.id === "emergency-barrier");
@@ -1732,6 +1747,21 @@ const battleFormulas = (() => {
   }
 
   function practiceRun(build, target, targets, duration = 60) {
+    if (target.clan === "boss") {
+      // Continuous-target estimate: no fabricated HP, no assumed enemy attacks.
+      // Use the full event engine so debuffs, echo, weapon hits and mana agree.
+      const enemy = { ...target, health: 1, receivedHit: undefined };
+      const fight = makeFight(build, enemy);
+      if (!fight) return null;
+      enemy.health = fight.bossHp = fight.enemyMaxHp = Infinity;
+      const result = run(build, enemy, duration, fight);
+      if (!result) return null;
+      const { fight: simulated, outcome, ...estimate } = result;
+      // Do not present an unlimited target as a real opponent or a victory.
+      for (const spell of estimate.spells) spell.plan = spell.plan.map(event =>
+        ({ ...event, damage: event.damage * clanDamageMultiplier(enemy) }));
+      return { ...estimate, totalDamage: simulated.damageDealt };
+    }
     const enemy = build.mode === "pvpSlot" ? { ...target, pvp: true } : target;
     const count = singleTargetMode(build.mode) ? 1 : targets;
     return run(build, enemy, duration, undefined, still, count);
