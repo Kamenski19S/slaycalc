@@ -707,11 +707,11 @@ const buildAdvice = (() => {
 
   async function clanAdvice(context, simulate, isCurrent) {
     const { character: { magic }, calculation: { build: { mode }, target }, result } = context;
-    const damage = run => run.fight?.damageDealt ?? practiceDamage(run);
+    const damage = run => run.fight?.damageDealt ?? run.totalDamage ?? practiceDamage(run);
     // Tower advice prioritizes actual damage, not zero mana delays at any cost.
     const score = run => target.clan === "tower"
       ? [damage(run), -(run.fight?.deaths ?? 0), -waits(run), run.minimum]
-      : [-waits(run), damage(run), run.minimum];
+      : [Number(run.outcome !== "defeat"), damage(run), -waits(run), run.minimum];
     const compare = (a, b) => compareScores(score(b.run), score(a.run));
     const start = { magic, run: result };
     const locked = magic.filter(spell => spell[mode] > 0 && (
@@ -726,7 +726,8 @@ const buildAdvice = (() => {
     if (target.clan === "tower") advice.push("Одиночная модель: урон и ауры союзников не учтены. Сравнение условное; укажи фактический этаж и баф.");
     const improved = target.clan === "tower"
       ? damage(best.run) > damage(result) + .01 || (damage(best.run) >= damage(result) && waits(best.run) < waits(result))
-      : waits(best.run) < waits(result) || damage(best.run) > damage(result) + .01;
+      : (best.run.outcome !== "defeat" && result.outcome === "defeat") ||
+        damage(best.run) > damage(result) + .01 || (damage(best.run) >= damage(result) && waits(best.run) < waits(result));
     if (best !== start && improved) {
       advice.push((target.clan === "tower" ? "С кандидатом в одиночной модели · " : "С проверенной сборкой в модели · ") + describe(best.run), ...slotNotes(magic, best.magic, mode));
     } else {
@@ -737,7 +738,7 @@ const buildAdvice = (() => {
     }
     if (target.clan === "boss") {
       advice.push("Подбор для одной попытки до 60 с. Убитый босс не возрождается внутри боя.");
-      if (!result.fight) advice.push("Без HP босса рассчитан потенциальный урон по непрерывной цели за одну попытку.");
+      if (!result.fight) advice.push("Без HP босса рассчитан потенциальный общий урон за 60 с: обычные атаки, заморозка и проклятие учтены; ответные удары и бонусы за низкое HP цели не учтены.");
     }
     if (target.clan === "boss" && (!Number.isFinite(target.defense) || !Number.isFinite(target.mres))) advice.push("Защита и сопротивление босса не заданы: урон оценочный. Сам уровень пока не определяет характеристики автоматически.");
     if (target.clanBuff) advice.push(target.clan === "tower" ? "Учтён «Штурм» · +20% урона." : "Учтён «Натиск» · +20% урона.");
