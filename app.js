@@ -393,6 +393,18 @@ for (const button of document.querySelectorAll("[data-go]")) {
   button.addEventListener("click", () => openScreen(button.dataset.go));
 }
 
+const screenHelp = document.querySelector("#screen-help");
+const screenHelpTitle = document.querySelector("#screen-help-title");
+const screenHelpBody = screenHelp.querySelector(".screen-help-body");
+for (const button of document.querySelectorAll("[data-screen-help]")) {
+  button.addEventListener("click", () => {
+    screenHelpTitle.textContent = button.getAttribute("aria-label");
+    for (const page of screenHelpBody.children) page.hidden = page.dataset.helpPage !== button.dataset.screenHelp;
+    screenHelp.showModal();
+    screenHelpBody.scrollTop = 0;
+  });
+}
+
 const splash = document.querySelector("#splash");
 if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
   let seen = false;

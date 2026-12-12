@@ -498,3 +498,29 @@ body:has(#profile:not([hidden])) #home .screen-heading p { display: none; }
 .home-mastery-rank { margin: .3rem 0; }
 .home-mastery-rank label { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .4rem; }
 .home-mastery-rank small { display: block; color: var(--muted); line-height: 1.35; }
+
+.screen-help-button {
+  flex: 0 0 auto; display: grid; place-items: center;
+  width: 3.4rem; height: 3.4rem; padding: 0;
+  color: #172551; background: linear-gradient(155deg, #ddf5ff, #8ac8ff);
+  border: 1px solid #d5eeff; border-radius: 50%;
+  box-shadow: 0 0 0 3px #7bb7f329, 0 0 14px #7bb7f352;
+  font: 800 1.65rem/1 system-ui, sans-serif;
+}
+.screen-help-button:hover { background: #e4f6ff; }
+.screen-help-button:focus-visible { outline-color: #b8e4ff; }
+.screen-help {
+  width: min(36rem, calc(100% - 1.4rem)); max-height: 84dvh;
+  padding: 0; color: var(--text); overflow: hidden;
+}
+.screen-help[open] { display: flex; flex-direction: column; }
+.screen-help::backdrop { background: #0c0811c9; }
+.screen-help-header { padding: .8rem 1rem; border-bottom: 1px solid var(--border); }
+.screen-help-body { padding: .9rem 1rem 1rem; overflow: auto; overscroll-behavior: contain; line-height: 1.55; }
+.screen-help-body section + section { margin-top: .9rem; padding-top: .8rem; border-top: 1px solid var(--line); }
+.screen-help-body h3 { color: var(--accent); margin-bottom: .28rem; }
+.screen-help-body p + p { margin-top: .4rem; }
+.screen-help-body strong, .screen-help-modes dt { color: var(--text); }
+.screen-help-modes dt { font-weight: 700; }
+.screen-help-modes dd { color: var(--muted); margin: 0 0 .4rem; }
+.screen-help-modes dd:last-child { margin-bottom: 0; }
