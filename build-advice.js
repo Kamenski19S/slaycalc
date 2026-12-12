@@ -294,34 +294,55 @@ const buildAdvice = (() => {
     return [current, preview].filter(Boolean).map(option => option.action + " " + fieldOutcome(option.run, result, target));
   }
 
-  async function arenaAdvice(entries, original, index, isCurrent) {
+  async function arenaAdvice(entries, scenarios, index, isCurrent) {
     const { character } = entries[index];
     const mode = "pvpSlot";
+    const magic = Array.isArray(character.magic) ? character.magic : [];
     const builds = entries.map(({ character }) => battleFormulas.loadout(character, mode));
-    const simulate = magic => battleFormulas.arenaFight(builds.map((build, position) =>
-      position === index ? battleFormulas.loadout({ ...character, magic }, mode) : build));
-    function score(run) {
-      const player = run.sides[index], rival = run.sides[1 - index];
-      const outcome = run.winner === index ? 2 : run.winner === null ? 1 : 0;
-      const hpLead = player.hp / player.maxHp - rival.hp / rival.maxHp;
-      return outcome === 2 ? [outcome, hpLead, -run.duration] :
-        [outcome, run.duration, hpLead];
+    const total = samples => samples.reduce((sum, sample) => sum + sample.count, 0);
+    const wins = samples => samples.reduce((sum, sample) => sum + sample.wins[index], 0);
+    const manaDelays = samples => samples.reduce((sum, sample) => sum + sample.delays[index], 0);
+    const score = samples => [
+      wins(samples),
+      -manaDelays(samples),
+      samples.reduce((sum, sample) => sum + sample.margin * (index === 0 ? 1 : -1), 0),
+    ];
+    const estimate = (updated, count) => scenarios.map(({ tactics }) => battleFormulas.arenaSample(updated, tactics, count));
+    const baseline = score(scenarios);
+    const shortlist = [];
+    let checked = 0;
+    for (const change of currentChanges(magic, mode)) {
+      if (++checked % 2 === 0) await new Promise(resolve => setTimeout(resolve, 0));
+      if (!isCurrent()) return [];
+      const updated = builds.map((build, position) => position === index
+        ? battleFormulas.loadout({ ...character, magic: change.spells }, mode) : build);
+      const rank = score(estimate(updated, 2));
+      shortlist.push({ ...change, updated, rank });
+      shortlist.sort((first, second) => compareScores(second.rank, first.rank));
+      if (shortlist.length > 10) shortlist.pop();
     }
-    const base = score(original);
-    if (base[0] === 2 && base[1] >= 1 && original.duration === 0) {
-      return ["С текущей сборкой герой в модели выиграл сразу и сохранил всё здоровье."];
+    const verified = [];
+    for (const change of shortlist) {
+      const samples = [];
+      for (const { tactics } of scenarios) {
+        await new Promise(resolve => setTimeout(resolve, 0));
+        if (!isCurrent()) return [];
+        samples.push(battleFormulas.arenaSample(change.updated, tactics));
+      }
+      const rank = score(samples);
+      if (compareScores(rank, baseline) <= 0) continue;
+      const chance = wins(samples) / total(samples);
+      const oldChance = wins(scenarios) / total(scenarios);
+      const format = value => number.format(value * 100) + " %";
+      verified.push({
+        ...change, rank,
+        note: "Победы в модели " + wins(scenarios) + " → " + wins(samples) + " из " + total(samples) +
+          " (" + format(oldChance) + " → " + format(chance) + "). Прогонов с ожиданием маны " +
+          manaDelays(scenarios) + " → " + manaDelays(samples) + "." +
+          (chance === oldChance && rank[1] === baseline[1] ? " В среднем разница по оставшемуся здоровью улучшилась." : ""),
+      });
     }
-    const current = await findImprovement(currentChanges(character.magic, mode), simulate, base, score, isCurrent);
-    const preview = await catalogueImprovement(character.magic, mode, simulate, base, score, isCurrent);
-    const describe = ({ action, run }) => {
-      const side = run.sides[index], opponent = run.sides[1 - index];
-      const result = run.winner === index ? "Победа" : run.winner === null ? "Ничья" : "Поражение";
-      return action + " " + result + " в модели за " + sec(run.duration) +
-        " (было " + sec(original.duration) + "). У героя осталось " + number.format(Math.round(side.hp)) +
-        " HP, у соперника — " + number.format(Math.round(opponent.hp)) + " HP.";
-    };
-    return current || preview ? [current, preview].filter(Boolean).map(describe) :
-      ["Проверенные варианты не улучшили исход дуэли при этих условиях."];
+    return verified.sort((first, second) => compareScores(second.rank, first.rank)).slice(0, 3);
   }
 
   async function nightSurvivalAdvice(context, simulate, isCurrent) {

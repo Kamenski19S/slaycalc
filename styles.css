@@ -387,3 +387,46 @@ body:has(#profile:not([hidden])) #home .screen-heading p { display: none; }
 #champions-advice {
   margin-block: .25rem;
 }
+
+.arena-slots {
+  display: grid;
+  gap: .22rem;
+  margin: .35rem 0;
+}
+.arena-slots > label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: .22rem;
+}
+.arena-slots .compact-select {
+  min-width: 0;
+}
+.arena-slots .compact-select > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.arena-tips > * {
+  margin-top: .3rem;
+}
+.arena-tip {
+  padding-top: .25rem;
+  border-top: 1px solid var(--line);
+}
+.duel-replay > details { grid-column: 1 / -1; }
+.arena-journal {
+  max-height: 13rem;
+  overflow: auto;
+  padding-inline-start: 1.15rem;
+}
+.arena-journal li {
+  margin-block: .2rem;
+}
+.arena-example {
+  margin-top: .4rem;
+}
+#arena-analysis label > .compact-select {
+  width: 100%;
+  max-width: 100%;
+}

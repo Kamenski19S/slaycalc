@@ -355,6 +355,16 @@ const battleFormulas = (() => {
     };
   }
 
+  function criticalStats(build, target) {
+    const { combat } = build;
+    const critChance = Number.isFinite(build.luck) && Number.isFinite(target.luck)
+      ? .05 + .45 * build.luck / Math.max(1, build.luck + 3 * target.luck) : 0;
+    const crushing = nonnegative(combat.crushing);
+    const criticalResistance = nonnegative(target.criticalResistance);
+    const critMultiplier = clamp(2 + (crushing - criticalResistance) / (crushing + criticalResistance + 75), 1, 3);
+    return { critChance, critMultiplier };
+  }
+
   function hitValue(skill, build, target, coefficient) {
     if (!Number.isFinite(coefficient)) return undefined;
     const combat = build.combat;
@@ -370,11 +380,7 @@ const battleFormulas = (() => {
     const defense = nonnegative(physical ? target.defense : target.mres) *
       product(physical ? "defenseLoss" : "resistLoss", true) * (1 - penetration);
     const mitigation = .95 * defense / Math.max(1, defense + Math.max(1, power));
-    const critChance = Number.isFinite(build.luck) && Number.isFinite(target.luck)
-      ? .05 + .45 * build.luck / Math.max(1, build.luck + 3 * target.luck) : 0;
-    const crushing = nonnegative(combat.crushing);
-    const criticalResistance = nonnegative(target.criticalResistance);
-    const critMultiplier = clamp(2 + (crushing - criticalResistance) / (crushing + criticalResistance + 75), 1, 3);
+    const { critChance, critMultiplier } = criticalStats(build, target);
     const boss = target.boss ? (combat.bossDamageMultiplier ?? 1) * build.boss : 1;
     const versus = target.pvp ? .025 * (target.champions
       ? (skill.id === "reflection" ? .8 : 1) : (duelCoefficients[skill.id] ?? 1)) : 1;
@@ -836,7 +842,7 @@ const battleFormulas = (() => {
     return skill ? utility(skill, build.combat) : undefined;
   }
 
-  function damageTarget(fight, damage, directBoss = false, targetIndex = 0, magical = false) {
+  function damageTarget(fight, damage, directBoss = false, targetIndex = 0, magical = false, spell) {
     if (fight.nightMobs) {
       const mob = fight.nightMobs[targetIndex];
       if (!mob?.hp) return;
@@ -858,7 +864,8 @@ const battleFormulas = (() => {
       return;
     }
     if (fight.duelHits) {
-      fight.duelHits.push({ damage, canReflect: !directBoss, magical });
+      fight.duelHits.push({ damage, canReflect: !directBoss, magical,
+        skill: spell?.skill.id, hitShare: spell ? (spell.hitChance ?? 100) / 100 : 1 });
       return;
     }
     if (fight.pillarHealth > 0) {
@@ -1004,7 +1011,7 @@ const battleFormulas = (() => {
         multiplier *= 1 + spell.stunnedBonus / 100;
       }
       damageTarget(fight, event.damage * multiplier, false, mob ? fight.nightMobs.indexOf(mob) : 0,
-        !weaponSpells.has(spell.skill.id));
+        !weaponSpells.has(spell.skill.id), spell);
       if (!fight.nightMobs && fight.bossHp <= 0) return;
       const stun = target.boss ? spell.stunBoss : spell.stun;
       if (stun && !event.echo) fight.disabledUntil = Math.max(fight.disabledUntil, now + stun);
@@ -1299,12 +1306,14 @@ const battleFormulas = (() => {
       const speed = nonnegative(build.combat.speed) || 4.4 * (build.combat.moveSpeedMultiplier || 1);
       const ward = now < fight.berserkUntil ? fight.berserk.movement / 100 : 0;
       const step = speed * (1 + ward) * (1 - (fight.duelSlow ?? 0)) / 60;
-      const { weaponRange, nextAttackAt, kites } = fight.duel;
+      const { weaponRange, nextAttackAt, tactic } = fight.duel;
+      const kites = tactic === "HIT_AND_RUN";
       if (kites && now < nextAttackAt) {
         return spacing.distance < weaponRange * 1.3 ? sum + step : sum;
       }
-      if (build.combat.rangedAttack && spacing.distance < weaponRange * .75) return sum + step;
-      if (spacing.distance > weaponRange * .65) return sum - step;
+      const desiredRange = weaponRange * (tactic === "APPROACH" ? .65 : .98);
+      if (tactic === "KEEP_DISTANCE" && spacing.distance < desiredRange) return sum + step * .8;
+      if (spacing.distance > desiredRange) return sum - step;
       return sum;
     }, 0);
     spacing.distance = Math.max(.85, spacing.distance + delta);
@@ -1412,7 +1421,8 @@ const battleFormulas = (() => {
           const weaponChance = 1 - .5 * dodge / Math.max(1, dodge + 1.5 * nonnegative(build.combat.hitRating));
           const damage = weaponHit * weaponChance * (1 + nonnegative(build.combat.doubleStrikeChance));
           if (fight.duelHits) {
-            fight.duelHits.push({ damage, canReflect: true, weapon: true });
+            fight.duelHits.push({ damage, canReflect: true, weapon: true, hitShare: weaponChance,
+              effects: "Обычная атака" });
           } else {
             const dealt = fight.damageDealt;
             const focus = fight.nightMobs?.findIndex(mob => mob.hp > 0) ?? 0;
@@ -1446,6 +1456,7 @@ const battleFormulas = (() => {
         spell.casts++;
         spell.waiting = false;
         if (fight) castAtTarget(fight, spell, now, step, interval, mana / build.usableMana, build, battleTarget);
+        if (duel?.journal && now < 10) duel.journal.push({ time: now, type: "cast", skill: id });
         if (practiceTargets && spell.plan.length) {
           const boost = overflowMultiplier(build.overflow, mana / build.usableMana);
           const impacts = [{ delay: 0, share: 1 }, ...echoPackets(practiceEcho, echoState, id, now)];
@@ -1501,10 +1512,35 @@ const battleFormulas = (() => {
     return { spells, mana, minimum, spent, firstDelay, trace, duration: elapsed, outcome, fight };
   }
 
-  function arenaFight(builds) {
+  const arenaTactics = {
+    KEEP_DISTANCE: "Держать дистанцию", APPROACH: "Сближаться", HIT_AND_RUN: "Бей и убегай",
+  };
+
+  function arenaDefaultTactic(build) {
+    if (build.combat.isMagician ?? build.combat.magicPower > build.combat.damage) return "HIT_AND_RUN";
+    return build.combat.rangedAttack ? "KEEP_DISTANCE" : "APPROACH";
+  }
+
+  // Reuse a battle's random rolls when comparing two loadouts.
+  function arenaRandom(seed) {
+    const counters = new Map();
+    return channel => {
+      const count = (counters.get(channel) ?? 0) + 1;
+      counters.set(channel, count);
+      let value = seed ^ Math.imul(count, 0x9e3779b9);
+      for (const char of channel) value = Math.imul(value ^ char.charCodeAt(0), 0x01000193);
+      value = Math.imul(value ^ (value >>> 16), 0x85ebca6b);
+      value = Math.imul(value ^ (value >>> 13), 0xc2b2ae35);
+      return ((value ^ (value >>> 16)) >>> 0) / 4294967296;
+    };
+  }
+
+  function arenaFight(builds, { tactics, seed, record = true } = {}) {
     if (builds.length !== 2 || builds.some(({ combat, usableMana, regen, attackDelay }) =>
       ![combat.maxHp, usableMana, regen, attackDelay, combat.damage, combat.magicPower].every(Number.isFinite) || combat.maxHp <= 0)) return null;
     const targets = builds.map((build, index) => arenaTarget(builds[1 - index], build));
+    const random = seed === undefined ? null : arenaRandom(seed);
+    const critical = builds.map((build, index) => criticalStats(build, targets[index]));
 
     const fighters = builds.map((build, index) => {
       const target = { ...targets[index], health: builds[1 - index].combat.maxHp, receivedHit: 1, attackInterval: 1 };
@@ -1516,14 +1552,18 @@ const battleFormulas = (() => {
     const spacing = { distance: Math.hypot(6, 6) };
     fighters.forEach(({ build, fight }, index) => {
       fight.duel = { spacing, foe: fighters[1 - index].fight,
-        kites: build.combat.isMagician ?? build.combat.magicPower > build.combat.damage,
+        tactic: tactics?.[index] ?? arenaDefaultTactic(build),
+        journal: record ? [] : null,
         nextAttackAt: 0, weaponRange: 4.2 * (build.combat.attackRangeMultiplier || 1) * (build.combat.rangedAttack ? 1 : 1.1) };
     });
     let frames = fighters.map(({ simulation }) => simulation.next());
     let duration = 0;
     let summary;
+    let closeAt;
+    const sharedRange = Math.min(...fighters.map(({ fight }) => fight.duel.weaponRange));
     while (frames.every(frame => !frame.done)) {
       const now = frames[0].value.now;
+      if (closeAt === undefined && spacing.distance <= sharedRange) closeAt = now;
       const stage = Math.floor(now / arenaRules.step);
       const escalation = arenaRules.damage ** stage;
       const packets = fighters.map(({ fight }) => fight.duelHits.splice(0));
@@ -1533,16 +1573,35 @@ const battleFormulas = (() => {
         for (const [index, hits] of hitsByFighter.entries()) {
           const attacker = fighters[index];
           const defender = fighters[1 - index];
-          for (const { damage, canReflect, weapon, magical } of hits) {
+          for (const { damage, canReflect, weapon, magical, skill, hitShare, effects } of hits) {
             if (!(defender.fight.hp > 0)) break;
             const before = defender.fight.hp;
             const weaken = now < attacker.fight.weakenedUntil ? attacker.fight.weakenedShare : 1;
-            const hit = damage * weaken * (counter ? 1 : escalation);
+            let scaledDamage = damage;
+            let crit = false;
+            const channel = index + ":" + (skill ?? (weapon ? "weapon" : "counter"));
+            if (random && (weapon || skill)) {
+              if (hitShare < 1 && random(channel + ":hit") >= hitShare) {
+                if (record && now < 10) attacker.fight.duel.journal.push({ time: now, type: "miss", skill, effects });
+                continue;
+              }
+              const { critChance, critMultiplier } = critical[index];
+              crit = random(channel + ":crit") < critChance;
+              scaledDamage *= (crit ? critMultiplier : 1) / ((hitShare || 1) * (1 + critChance * (critMultiplier - 1)));
+              const doubleChance = weapon ? nonnegative(attacker.build.combat.doubleStrikeChance) : 0;
+              if (doubleChance) scaledDamage *= (random(channel + ":double") < doubleChance ? 2 : 1) / (1 + doubleChance);
+            }
+            const hit = scaledDamage * weaken * (counter ? 1 : escalation);
+            const blocked = defender.fight.blocked;
             mana[1 - index] = resolveEnemyHit(defender.fight, defender.build, defender.target, now,
               mana[1 - index], hit, undefined, canReflect && !counter, false,
               { magical, escalation, berserk: weapon && now < attacker.fight.berserkUntil ? attacker.fight.berserk : undefined });
             const dealt = before - defender.fight.hp;
             attacker.fight.damageDealt += dealt;
+            if (record && (now < 10 || defender.fight.hp === 0)) attacker.fight.duel.journal.push({
+              time: now, type: "hit", skill, effects, damage: Math.max(0, dealt),
+              blocked: defender.fight.blocked - blocked, crit, fatal: defender.fight.hp === 0,
+            });
             if (weapon && attacker.fight.hp > 0) applyHealing(attacker.fight, dealt * nonnegative(attacker.build.combat.lifeStealRatio));
           }
         }
@@ -1561,15 +1620,17 @@ const battleFormulas = (() => {
       });
       const ended = fighters.some(({ fight }) => fight.hp === 0);
       duration = ended ? now : Math.min(arenaRules.duration, next);
-      summary = frames.map(({ value }, index) => {
-        const { fight, build, timeline } = fighters[index];
-        return { hp: fight.hp, maxHp: fight.maxHp, mana: mana[index], minMana: Math.min(value.minimum, mana[index]),
-          spent: value.spent + value.mana - mana[index], firstDelay: value.firstDelay, damage: fight.damageDealt,
-          shield: fight.blocked, healed: fight.healed, timeline, usableMana: build.usableMana,
-          casts: value.spells.reduce((sum, spell) => sum + spell.casts, 0) };
-      });
-      if (ended || duration + 1e-8 >= arenaRules.duration || Math.round(now * 60) % 60 === 0) {
-        summary.forEach(side => side.timeline.push({ time: duration, hp: side.hp / side.maxHp }));
+      if (record && (ended || duration + 1e-8 >= arenaRules.duration || Math.round(now * 60) % 60 === 0)) {
+        fighters.forEach(({ fight, timeline }) => timeline.push({ time: duration, hp: fight.hp / fight.maxHp }));
+      }
+      if (ended || duration + 1e-8 >= arenaRules.duration) {
+        summary = frames.map(({ value }, index) => {
+          const { fight, build, timeline } = fighters[index];
+          return { hp: fight.hp, maxHp: fight.maxHp, mana: mana[index], minMana: Math.min(value.minimum, mana[index]),
+            spent: value.spent + value.mana - mana[index], firstDelay: value.firstDelay, damage: fight.damageDealt,
+            shield: fight.blocked, healed: fight.healed, timeline, usableMana: build.usableMana,
+            journal: fight.duel.journal, casts: value.spells.reduce((sum, spell) => sum + spell.casts, 0) };
+        });
       }
       if (ended) break;
       advanceDuelSpacing(fighters, spacing, next);
@@ -1578,7 +1639,29 @@ const battleFormulas = (() => {
     if (!summary) return null;
     const remaining = summary.map(side => side.hp / side.maxHp);
     const winner = Math.abs(remaining[0] - remaining[1]) < 1e-8 ? null : remaining[0] > remaining[1] ? 0 : 1;
-    return { duration, winner, timedOut: summary.every(side => side.hp > 0), sides: summary };
+    return { duration, winner, closeAt, timedOut: summary.every(side => side.hp > 0), sides: summary };
+  }
+
+  const arenaSampleSize = 24;
+  const arenaSeed = index => Math.imul(index + 1, 0x517cc1b7);
+
+  function arenaSample(builds, tactics, count = arenaSampleSize) {
+    const wins = [0, 0];
+    const examples = [null, null, null];
+    const delays = [0, 0];
+    let margin = 0;
+    for (let index = 0; index < count; index++) {
+      const seed = arenaSeed(index);
+      const run = arenaFight(builds, { tactics, seed, record: false });
+      if (!run) return null;
+      if (run.winner !== null) wins[run.winner]++;
+      examples[run.winner ?? 2] ??= seed;
+      run.sides.forEach((side, position) => {
+        if (side.firstDelay) delays[position]++;
+      });
+      margin += run.sides[0].hp / run.sides[0].maxHp - run.sides[1].hp / run.sides[1].maxHp;
+    }
+    return { tactics, wins, examples, delays, margin: margin / count, count };
   }
 
   function singleTargetMode(mode) {
@@ -1646,5 +1729,5 @@ const battleFormulas = (() => {
     return result;
   }
 
-  return { normalize, loadout, berserkImpact, echoStats, echoPackets, isPhysicalSpell: id => weaponSpells.has(id), storyTargets, storyApproach, storyIncoming, pvpHealthScale, targetForMode, adventureTarget, arenaTarget, arenaFight, calculate, dungeonSpell, dungeonWeapon, incomingHit, healAmount, overflowMultiplier, singleTargetMode, practiceRun, manaRun, stationaryRun, circlingRun, winScenarios, titanRules, nightRules, nightTarget, clanTarget, clanBuffPercent, clanDamageMultiplier, circleDefaults };
+  return { normalize, loadout, berserkImpact, echoStats, echoPackets, isPhysicalSpell: id => weaponSpells.has(id), storyTargets, storyApproach, storyIncoming, pvpHealthScale, targetForMode, adventureTarget, arenaTarget, arenaFight, arenaTactics, arenaDefaultTactic, arenaSample, arenaSampleSize, calculate, dungeonSpell, dungeonWeapon, incomingHit, healAmount, overflowMultiplier, singleTargetMode, practiceRun, manaRun, stationaryRun, circlingRun, winScenarios, titanRules, nightRules, nightTarget, clanTarget, clanBuffPercent, clanDamageMultiplier, circleDefaults };
 })();

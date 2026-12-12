@@ -5,15 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#171015">
   <title>SlayCalc — калькулятор SlayLands</title>
-  <link rel="stylesheet" href="./styles.css?v=clan-champions">
+  <link rel="stylesheet" href="./styles.css?v=arena-series">
   <script defer src="./spell-data.js?v=spell-catalog"></script>
-  <script defer src="./battle-formulas.js?v=arena-opening"></script>
+  <script defer src="./battle-formulas.js?v=arena-series"></script>
   <script defer src="./compact-select.js?v=compact-menus"></script>
   <script defer src="./spell-calculator.js?v=upgrade-battle-preview"></script>
   <script defer src="./champions.js?v=mastery-effects"></script>
-  <script defer src="./build-advice.js?v=story-advice"></script>
+  <script defer src="./build-advice.js?v=arena-series"></script>
   <script defer src="./dungeon-simulator.js?v=mastery-effects"></script>
-  <script defer src="./app.js?v=upgrade-battle-preview"></script>
+  <script defer src="./app.js?v=arena-series"></script>
 </head>
 <body data-screen="home">
   <div class="splash" id="splash" aria-hidden="true" hidden>
@@ -440,9 +440,29 @@
           </form>
         </div>
         <section class="panel spell-panel" id="arena-analysis" aria-labelledby="arena-analysis-title" hidden>
-          <h2 id="arena-analysis-title">Результат дуэли</h2>
+          <h2 id="arena-analysis-title">Серия боёв</h2>
+          <div class="arena">
+            <label>Тактика первого игрока
+              <select id="arena-first-tactic">
+                <option value="">По классу героя</option>
+                <option value="KEEP_DISTANCE">Держать дистанцию</option>
+                <option value="APPROACH">Сближаться</option>
+                <option value="HIT_AND_RUN">Бей и убегай</option>
+                <option value="all">Сравнить три тактики</option>
+              </select>
+            </label>
+            <label>Тактика второго игрока
+              <select id="arena-second-tactic">
+                <option value="all">Сравнить три тактики</option>
+                <option value="KEEP_DISTANCE">Держать дистанцию</option>
+                <option value="APPROACH">Сближаться</option>
+                <option value="HIT_AND_RUN">Бей и убегай</option>
+                <option value="">По классу героя</option>
+              </select>
+            </label>
+          </div>
           <div id="arena-duel" aria-live="polite"></div>
-          <p class="analysis-note">Дистанция и сближение в бою приближённые. Модель использует средний урон и характеристики из доступных профилей. Каждые 10 с урон растёт, лечение слабеет. При лимите 120 с решает доля оставшегося HP.</p>
+          <p class="analysis-note">Доля побед рассчитана по модели SlayCalc. Дистанция, сближение и срабатывания заклинаний оценочные. Каждые 10 с урон растёт, лечение слабеет. При лимите 120 с решает доля оставшегося HP.</p>
           <details class="fold">
             <summary>Урон отдельных заклинаний на старте</summary>
             <div class="arena" id="arena-matches"></div>
