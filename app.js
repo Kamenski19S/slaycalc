@@ -542,6 +542,7 @@ function renderSpells(reveal = false) {
   syncScenario(calculation);
   renderRotation(calculation);
   renderAnalysis(calculation);
+  renderHomeTrial();
 }
 
 const analysisDuration = document.querySelector("#analysis-duration");
@@ -1334,6 +1335,7 @@ scenarioForm.addEventListener("submit", event => {
   syncScenario(calculation);
   renderRotation(calculation);
   renderAnalysis(calculation);
+  if (homeTrialEntries.get(key)?.trial) compareHomeTrial(false);
   const result = adviceContext?.result;
   scenarioStatus.textContent = result?.fight ? "Расчёт боя обновлён."
     : result ? "Проверка маны обновлена." : "В профиле не хватает данных для расчёта.";
@@ -1411,6 +1413,7 @@ function renderProfile(exported, playerId) {
   combat = character.combat ?? {};
   championsMatch = undefined;
   championsReplay.value = "";
+  homeTrialEntries.clear();
   combatCharacter = character;
   const headline = metricCards({ cp: "Боевая мощь", maxHp: "Здоровье", maxMp: "Мана" }, combat);
   document.querySelector("#headline-metrics").replaceChildren(...headline);
@@ -1581,13 +1584,13 @@ function renderArenaProfiles(entries, builds, hero) {
   document.getElementById("arena-build-name").textContent = "Примерка · " + entries[hero].name;
 }
 
-function renderArenaEditor(entry) {
+function renderLoadoutEditor(container, entry, modeKey, onChange) {
   const identity = item => spellCalculator.find(item.id)?.id;
   const fromGame = Array.isArray(entry.character.magic) ? entry.character.magic : [];
   const magic = entry.trial ?? fromGame;
   const byId = new Map(magic.filter(item => item.level > 0 && identity(item)).map(item => [identity(item), item]));
   const known = new Set(fromGame.filter(item => item.level > 0).map(identity));
-  const equippedAt = slot => magic.find(item => item.pvpSlot === slot);
+  const equippedAt = slot => magic.find(item => item[modeKey] === slot);
   const position = arenaSelect("Слот", Array.from({ length: 10 }, (_, index) => {
     const slot = index + 1;
     const equipped = equippedAt(slot);
@@ -1641,25 +1644,111 @@ function renderArenaEditor(entry) {
     const next = byId.get(id);
     const nextLevel = levelLabel.hidden ? next?.level : level.valueAsNumber;
     entry.trial = magic.filter(item => !id || identity(item) !== id || item === next).map(item => {
-      if (item === next) return { ...item, level: nextLevel, pvpSlot: slot };
-      if (item === old) return { ...item, pvpSlot: next?.pvpSlot ?? 0 };
+      if (item === next) return { ...item, level: nextLevel, [modeKey]: slot };
+      if (item === old) return { ...item, [modeKey]: next?.[modeKey] ?? 0 };
       return item;
     });
-    if (id && !next) entry.trial.push({ id, level: nextLevel, pvpSlot: slot });
+    if (id && !next) entry.trial.push({ id, level: nextLevel, [modeKey]: slot });
     entry.trialSlot = slot;
-    showArenaPane(arenaTabs[0]);
-    renderArenaComparison();
+    onChange(true);
   });
   reset.addEventListener("click", () => {
     entry.trial = undefined;
-    renderArenaComparison();
+    onChange(false);
   });
-  const fields = makeElement("div", "", "catalog-fields arena-trial-fields");
+  const fields = makeElement("div", "", "catalog-fields loadout-trial-fields");
   fields.append(position.label, replacement.label, levelLabel);
   const actions = makeElement("div", "", "catalog-actions");
   actions.append(apply, reset);
-  arenaEditor.replaceChildren(fields, actions);
+  container.replaceChildren(fields, actions);
 }
+
+function renderArenaEditor(entry) {
+  renderLoadoutEditor(arenaEditor, entry, "pvpSlot", applied => {
+    if (applied) showArenaPane(arenaTabs[0]);
+    renderArenaComparison();
+  });
+}
+
+const homeTrialEntries = new Map();
+const homeTrialEditor = document.querySelector("#home-trial-editor");
+const homeTrialCompare = document.querySelector("#home-trial-all");
+const homeTrialResults = document.querySelector("#home-trial-results");
+const homeTrialStatus = document.querySelector("#home-trial-status");
+let homeTrialVersion = 0;
+
+function profileMagicForMode(character, key) {
+  return key === clanChampions.mode ? clanChampions.profilePreset(character) : (character.magic ?? []).filter(spell => typeof spell?.id === "string");
+}
+
+function renderHomeTrial() {
+  homeTrialVersion++;
+  homeTrialResults.replaceChildren();
+  homeTrialStatus.textContent = "";
+  const key = mode.value;
+  let entry = homeTrialEntries.get(key);
+  if (!entry || entry.profile !== combatCharacter) {
+    entry = { profile: combatCharacter, character: { ...combatCharacter, magic: profileMagicForMode(combatCharacter, key) } };
+    homeTrialEntries.set(key, entry);
+  }
+  homeTrialCompare.disabled = !entry.trial;
+  document.querySelector("#home-trial-current").disabled = !entry.trial;
+  renderLoadoutEditor(homeTrialEditor, entry, key, applied => {
+    renderHomeTrial();
+    if (applied) compareHomeTrial(false);
+  });
+  if (entry.trial) homeTrialStatus.textContent = "Примерка · " + modes[key];
+}
+
+async function compareHomeTrial(all) {
+  const key = mode.value;
+  const entry = homeTrialEntries.get(key);
+  if (!entry?.trial || entry.profile !== combatCharacter) return;
+  const version = ++homeTrialVersion;
+  const draft = entry.trial;
+  const character = entry.profile;
+  const previewSlots = new Map(assignedTo(draft, key).map(spell => [battleFormulas.normalize(spell).id, spell]));
+  const keys = all ? Object.keys(modes) : [key];
+  const wave = ["slot", "bossSlot"].includes(key) && waveInput.validity.valid ? waveInput.valueAsNumber : undefined;
+  homeTrialResults.replaceChildren();
+  homeTrialStatus.textContent = "Сравниваю игровую сборку и примерку…";
+  try {
+    for (const comparisonMode of keys) {
+      await new Promise(resolve => setTimeout(resolve, 0));
+      if (version !== homeTrialVersion || character !== combatCharacter) return;
+      const before = profileMagicForMode(character, comparisonMode);
+      const after = comparisonMode === key ? draft : copyTrialToMode(before, previewSlots, key, comparisonMode);
+      const { title, message } = compareConfiguredLoadouts(character, comparisonMode, before, after, {
+        wave: comparisonMode === key ? wave : undefined, targets: groupSize, standing: comparisonMode === key && fightView.value !== "circle",
+      });
+      const row = makeElement("li", "");
+      row.append(makeElement("strong", title), makeElement("div", message));
+      homeTrialResults.append(row);
+    }
+    homeTrialStatus.textContent = all ? "Примерка слотов из режима «" + modes[key] + "» сверена с игровой сборкой каждого режима."
+      : "Примерка · " + modes[key];
+  } catch (error) {
+    console.error(error);
+    if (version === homeTrialVersion) homeTrialStatus.textContent = "Сравнение прервалось. Попробуй ещё раз.";
+  }
+}
+
+function copyTrialToMode(original, previewSlots, from, to) {
+  const candidates = new Map(previewSlots);
+  const updated = original.map(spell => {
+    const id = battleFormulas.normalize(spell).id;
+    const trial = candidates.get(id);
+    if (trial) {
+      candidates.delete(id);
+      return { ...spell, ...trial, [to]: trial[from] };
+    }
+    return isAssigned(spell, to) ? { ...spell, [to]: 0 } : spell;
+  });
+  return updated.concat([...candidates.values()].map(spell => ({ ...spell, [to]: spell[from] })));
+}
+
+homeTrialCompare.addEventListener("click", () => compareHomeTrial(true));
+document.querySelector("#home-trial-current").addEventListener("click", () => compareHomeTrial(false));
 
 function arenaComparisonTable(samples, original, hero) {
   const table = makeElement("table", "", "arena-score");
@@ -2074,6 +2163,8 @@ document.querySelector("#clear-profile").addEventListener("click", () => {
   championsMatch = undefined;
   championsReplay.value = "";
   combatCharacter = undefined;
+  homeTrialEntries.clear();
+  homeTrialVersion++;
   syncDungeonWave(undefined);
   selectedWaves.clear();
   selectedEncounters.clear();
@@ -2139,99 +2230,111 @@ function describeUpgradeBattle(before, after, duration, limited = false) {
   return prefix + (parts.join(" ") || "В этом сценарии измеренные показатели совпали.");
 }
 
-spellCalculator.setBattlePreview(async (selection, wave, isCurrent) => {
-  const character = combatCharacter;
-  const source = magic;
-  const id = profile.dataset.id;
-  const entries = ["fighter-one", "fighter-two"].map(slot => arenaEntries.get(slot));
-  const ownIndex = entries.findIndex(entry => entry?.id === id);
-  const match = championsMatch?.id === id ? championsMatch : undefined;
-  const story = Object.fromEntries(Object.entries(storyFields).map(([field, input]) => [field, input.valueAsNumber || Number(input.value)]));
-  story.champion = storyFields.champion.checked;
-  const canonical = entry => battleFormulas.normalize(entry).id;
-  const learned = source.find(entry => canonical(entry) === selection.id && entry.level > 0);
-  const results = [];
+function compareConfiguredLoadouts(character, mode, original, draft, { wave, spellId, standing = false, targets = 1 } = {}) {
+  let title = modes[mode];
   const f = battleFormulas;
-
-  function compareMode(mode) {
-    let title = modes[mode];
-    if (!character) return { title, message: "Загрузи профиль, чтобы сравнить сборки." };
-    if (!learned) return { title, message: "Заклинание ещё не изучено в загруженном профиле." };
-    const entriesForMode = mode === clanChampions.mode ? clanChampions.profilePreset(character) : source;
-    const profileEntry = entriesForMode.find(entry => canonical(entry) === selection.id && isAssigned(entry, mode));
-    if (mode === "pvpSlot") {
-      if (!entries.every(Boolean) || ownIndex < 0) return { title, message: profileEntry
-        ? "Загрузи своего героя и соперника во вкладке «Симуляция»."
-        : "Заклинание не стоит в сборке Арены." };
-      if (!assignedTo(entries[ownIndex].character.magic ?? [], mode).some(entry => canonical(entry) === selection.id)) {
-        return { title, message: "Заклинание не стоит в загруженной сборке Арены." };
+  const playerId = profile.dataset.id;
+  const story = Object.fromEntries(Object.entries(storyFields).map(([field, input]) => [field, Number(input.value)]));
+  story.champion = storyFields.champion.checked;
+  const builds = [original, draft].map(magic => f.loadout({ ...character, magic }, mode));
+  if (mode === "pvpSlot") {
+    const entries = ["fighter-one", "fighter-two"].map(slot => arenaEntries.get(slot));
+    const own = entries.findIndex(entry => entry?.id === playerId);
+    if (own >= 0 && entries.every(Boolean)) {
+      const games = arenaCount.validity.valid ? arenaCount.valueAsNumber : 3;
+      const shieldDelays = [0, 0];
+      if (arenaShieldDelay.validity.valid) shieldDelays[own] = arenaShieldDelay.valueAsNumber;
+      const pairs = builds.map(build => entries.map(({ character }, index) => index === own ? build : f.loadout(character, mode)));
+      if (spellId) {
+        const report = pair => {
+          const run = f.arenaFight(pair);
+          if (!run) return undefined;
+          const side = run.sides[own];
+          return { duration: run.duration, outcome: run.winner == null ? "timeout" : run.winner === own ? "victory" : "defeat",
+            damage: side.damage, hp: side.hp, mana: side.minMana };
+        };
+        return { title: "Арена · " + entries[1 - own].name, message: describeUpgradeBattle(...pairs.map(report)) };
       }
-      const simulate = upgraded => {
-        const builds = entries.map(({ character: fighter }, index) => {
-          if (index !== ownIndex || !upgraded) return f.loadout(fighter, mode);
-          return f.loadout({ ...fighter, magic: (fighter.magic ?? []).map(entry =>
-            canonical(entry) === selection.id && isAssigned(entry, mode) ? { ...entry, ...selection } : entry) }, mode);
-        });
-        const run = f.arenaFight(builds);
-        if (!run) return undefined;
-        const side = run.sides[ownIndex];
-        return { duration: run.duration, outcome: run.winner == null ? "timeout" : run.winner === ownIndex ? "victory" : "defeat",
-          damage: side.damage, hp: side.hp, mana: side.minMana };
-      };
-      return { title: "Арена · " + entries[1 - ownIndex].name, message: describeUpgradeBattle(simulate(false), simulate(true)) };
+      const choices = arenaTacticInputs.map(({ value }, index) => value === "all" ? Object.keys(f.arenaTactics)
+        : [value || f.arenaDefaultTactic(pairs[0][index])]);
+      const tactics = choices[0].flatMap(first => choices[1].map(second => [first, second]));
+      const samples = pairs.map(pair => tactics.map(option => f.arenaSample(pair, option, games, { seedOffset: arenaSeedOffset, shieldDelays })));
+      if (samples.flat().some(result => !result)) return { title, message: "В профилях не хватает данных для дуэли." };
+      const wins = samples.map(runs => runs.reduce((sum, run) => sum + run.wins[own], 0));
+      return { title: "Арена · " + entries[1 - own].name, message: "Победы в серии " + wins.join(" → ") +
+        " из " + games * tactics.length + ". Для обеих сборок использованы условия Арены." };
     }
-    if (mode === clanChampions.mode) {
-      if (!match) return { title, message: profileEntry ? "Сначала рассчитай матч 5 на 5 на «Главной»." : "Заклинание не стоит в сборке режима." };
-      const side = match.scenario.teams.findIndex(team => team.some(hero => hero.id === id));
-      const hero = match.scenario.teams[side]?.find(entry => entry.id === id);
-      if (!hero?.character.magic.some(entry => isAssigned(entry, mode) && canonical(entry) === selection.id)) {
+    if (spellId) return { title, message: "Загрузи своего героя и соперника во вкладке «Симуляция»." };
+  }
+  if (mode === clanChampions.mode) {
+    const match = championsMatch?.id === playerId ? championsMatch : undefined;
+    if (match) {
+      const side = match.scenario.teams.findIndex(team => team.some(hero => hero.id === playerId));
+      const report = run => ({ teamScore: [run.wins[side], run.wins[1 - side]].join(" : "), damage: run.damage, mana: run.minMana });
+      const hero = match.scenario.teams[side]?.find(entry => entry.id === playerId);
+      const change = spellId && draft.find(entry => battleFormulas.normalize(entry).id === spellId && isAssigned(entry, mode));
+      if (spellId && !hero?.character.magic.some(entry => isAssigned(entry, mode) && battleFormulas.normalize(entry).id === spellId)) {
         return { title, message: "Заклинание не стоит в сборке этого матча." };
       }
-      const after = clanChampions.simulate(match.scenario, id, hero.character.magic.map(entry =>
-        canonical(entry) === selection.id && isAssigned(entry, mode) ? { ...entry, ...selection } : entry));
-      const report = run => ({ teamScore: [run.wins[side], run.wins[1 - side]].join(" : "), damage: run.damage, mana: run.minMana });
-      return { title: title + (match.scenario.practice ? " · тренировка" : " · из реплея"), message: describeUpgradeBattle(report(match.run), report(after)) };
+      const alternative = spellId ? hero.character.magic.map(entry => isAssigned(entry, mode) &&
+        battleFormulas.normalize(entry).id === spellId ? { ...entry, ...change, [mode]: entry[mode] } : entry) : draft;
+      const before = spellId ? match.run : clanChampions.simulate(match.scenario, playerId, original);
+      const after = clanChampions.simulate(match.scenario, playerId, alternative);
+      return { title: title + (match.scenario.practice ? " · тренировка 5 на 5" : " · из реплея"), message: describeUpgradeBattle(report(before), report(after)) };
     }
-    if (!profileEntry) return { title, message: "Заклинание не стоит в сборке этого режима." };
-    const builds = [entriesForMode, entriesForMode.map(entry => entry === profileEntry ? { ...entry, ...selection } : entry)]
-      .map(magic => f.loadout({ ...character, magic }, mode));
-    const waveMode = mode === "slot" || mode === "bossSlot";
-    const scenarioWave = waveMode && Number.isInteger(wave) ? wave : selectedWaves.get(mode);
-    const base = f.targetForMode(character, mode, scenarioWave);
-    const settings = { ...base, ...selectedEncounters.get(mode) };
-    const target = base.night ? f.nightTarget(settings) : base.clan ? f.clanTarget(settings) : f.adventureTarget(settings);
-    const movement = selectedMovement.get(mode) ?? f.circleDefaults;
-    const time = target.titan ? f.titanRules.duration : target.frontier ? 480 : Number(durationsByMode.get(mode) ?? 60);
-    const report = run => run && ({
-      duration: run.duration, outcome: run.outcome, hp: run.fight?.hp,
-      damage: run.fight?.damageDealt ?? run.spells.reduce((sum, spell) => sum + (spell.practiceDamage ?? 0), 0),
-      mana: run.minimum, cleared: mode === "storySlot" ? run.fight?.storyCleared : undefined,
-      kills: target.night ? run.fight?.nightKills : target.clan === "boss" ? run.fight?.clanKills : undefined,
-      floors: target.clan === "tower" ? run.fight?.clanKills : undefined,
-      hits: run.fight?.enemyHits, casts: run.spells.find(spell => spell.skill.id === selection.id)?.casts,
-      delays: run.spells.reduce((sum, spell) => sum + spell.delays, 0),
-    });
-    if (mode === "storySlot") {
-      const { mob, boss, wave } = f.storyTargets(story.chapter, story.circle);
-      const approach = builds.map(build => report(f.storyApproach(build, mob, story.time || 22, story.count || 20,
-        story.packs || 3, movement, story.champion)));
-      const bossRuns = builds.map(build => report(f.stationaryRun(build, boss, 120)));
-      return { title: title + " · волна " + number.format(wave),
-        message: "Подход. " + describeUpgradeBattle(...approach) + " Отдельный бой с боссом. " + describeUpgradeBattle(...bossRuns) };
-    }
-    if (target.wave) title += " · волна " + number.format(target.wave);
-    if (target.night) title += " · волна " + number.format(target.nightWave);
-    const fights = builds.map(build => f.circlingRun(build, target, time, movement) ?? f.stationaryRun(build, target, time));
-    if (fights.every(Boolean)) return { title, message: describeUpgradeBattle(...fights.map(report)) };
-    const count = target.frontier ? frontierGroupSize : 1;
-    const practice = builds.map(build => report(f.practiceRun(build, target, count, time)));
-    return { title, message: describeUpgradeBattle(...practice, time, true) };
+    if (spellId) return { title, message: "Сначала рассчитай матч 5 на 5 на «Главной»." };
   }
+  const waveMode = mode === "slot" || mode === "bossSlot";
+  const scenarioWave = waveMode && Number.isInteger(wave) ? wave : selectedWaves.get(mode);
+  const base = f.targetForMode(character, mode, scenarioWave);
+  const settings = { ...base, ...selectedEncounters.get(mode) };
+  const target = base.night ? f.nightTarget(settings) : base.clan ? f.clanTarget(settings) : f.adventureTarget(settings);
+  const movement = selectedMovement.get(mode) ?? f.circleDefaults;
+  const time = target.titan ? f.titanRules.duration : target.frontier ? 480 : Number(durationsByMode.get(mode) ?? 60);
+  const report = run => run && ({
+    duration: run.duration, outcome: run.outcome, hp: run.fight?.hp,
+    damage: run.fight?.damageDealt ?? run.spells.reduce((sum, spell) => sum + (spell.practiceDamage ?? 0), 0),
+    mana: run.minimum, cleared: mode === "storySlot" ? run.fight?.storyCleared : undefined,
+    kills: target.night ? run.fight?.nightKills : target.clan === "boss" ? run.fight?.clanKills : undefined,
+    floors: target.clan === "tower" ? run.fight?.clanKills : undefined,
+    hits: run.fight?.enemyHits, casts: run.spells.find(spell => spell.skill.id === spellId)?.casts,
+    delays: run.spells.reduce((sum, spell) => sum + spell.delays, 0),
+  });
+  if (mode === "storySlot") {
+    const { mob, boss, wave } = f.storyTargets(story.chapter, story.circle);
+    const approach = builds.map(build => report(f.storyApproach(build, mob, story.time || 22, story.count || 20,
+      story.packs || 3, standing ? undefined : movement, story.champion)));
+    const bossRuns = builds.map(build => report(f.stationaryRun(build, boss, 120)));
+    return { title: title + " · волна " + number.format(wave),
+      message: "Подход. " + describeUpgradeBattle(...approach) + " Отдельный бой с боссом. " + describeUpgradeBattle(...bossRuns) };
+  }
+  if (target.clan === "tower") title += " · этаж " + number.format(target.clanFloor);
+  if (target.wave) title += " · волна " + number.format(target.wave);
+  if (target.night) title += " · волна " + number.format(target.nightWave);
+  const fights = builds.map(build =>
+    (!standing && f.circlingRun(build, target, time, movement)) || f.stationaryRun(build, target, time));
+  if (fights.every(Boolean)) return { title, message: describeUpgradeBattle(...fights.map(report)) };
+  const count = target.frontier ? frontierGroupSize : battleFormulas.singleTargetMode(mode) ? 1 : targets;
+  const practice = builds.map(build => report(f.practiceRun(build, target, count, time)));
+  return { title, message: describeUpgradeBattle(...practice, time, true) };
+}
 
+spellCalculator.setBattlePreview(async (selection, wave, isCurrent) => {
+  const character = combatCharacter;
+  const results = [];
+  if (!character) return results;
+  const canonical = entry => battleFormulas.normalize(entry).id;
   for (const mode of Object.keys(modes)) {
     await new Promise(resolve => setTimeout(resolve, 0));
     if (!isCurrent() || character !== combatCharacter) return [];
-    results.push(compareMode(mode));
+    const source = profileMagicForMode(character, mode);
+    const chosen = source.find(entry => canonical(entry) === selection.id && isAssigned(entry, mode));
+    if (!chosen) {
+      results.push({ title: modes[mode], message: "Заклинание не стоит в сборке этого режима." });
+      continue;
+    }
+    const after = source.map(entry => entry === chosen ? { ...entry, ...selection } : entry);
+    results.push(compareConfiguredLoadouts(character, mode, source, after, { wave, spellId: selection.id }));
   }
   return results;
 });

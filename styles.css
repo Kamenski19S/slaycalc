@@ -392,8 +392,8 @@ body:has(#profile:not([hidden])) #home .screen-heading p { display: none; }
   display: block;
   color: var(--muted);
 }
-.arena-trial-fields > label { min-width: 0; }
-.arena-trial-fields input { width: 100%; }
+.loadout-trial-fields > label { min-width: 0; }
+.loadout-trial-fields input { width: 100%; }
 .arena-tips > * {
   margin-top: .3rem;
 }
