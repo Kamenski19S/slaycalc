@@ -708,7 +708,10 @@ const buildAdvice = (() => {
   async function clanAdvice(context, simulate, isCurrent) {
     const { character: { magic }, calculation: { build: { mode }, target }, result } = context;
     const damage = run => run.fight?.damageDealt ?? practiceDamage(run);
-    const score = run => [-waits(run), damage(run), run.minimum];
+    // Tower advice prioritizes actual damage, not zero mana delays at any cost.
+    const score = run => target.clan === "tower"
+      ? [damage(run), -(run.fight?.deaths ?? 0), -waits(run), run.minimum]
+      : [-waits(run), damage(run), run.minimum];
     const compare = (a, b) => compareScores(score(b.run), score(a.run));
     const start = { magic, run: result };
     const locked = magic.filter(spell => spell[mode] > 0 && (
@@ -720,8 +723,12 @@ const buildAdvice = (() => {
     const describe = run => names.format(damage(run)) + " урона за " + sec(run.duration) +
       ", задержек маны " + waits(run) + ", минимум маны " + number.format(Math.round(run.minimum)) + ".";
     const advice = ["Текущая сборка · " + describe(result)];
-    if (best !== start && (waits(best.run) < waits(result) || damage(best.run) > damage(result) + .01)) {
-      advice.push("С проверенной сборкой в модели · " + describe(best.run), ...slotNotes(magic, best.magic, mode));
+    if (target.clan === "tower") advice.push("Одиночная модель: урон и ауры союзников не учтены. Сравнение условное; укажи фактический этаж и баф.");
+    const improved = target.clan === "tower"
+      ? damage(best.run) > damage(result) + .01 || (damage(best.run) >= damage(result) && waits(best.run) < waits(result))
+      : waits(best.run) < waits(result) || damage(best.run) > damage(result) + .01;
+    if (best !== start && improved) {
+      advice.push((target.clan === "tower" ? "С кандидатом в одиночной модели · " : "С проверенной сборкой в модели · ") + describe(best.run), ...slotNotes(magic, best.magic, mode));
     } else {
       advice.push("Среди проверенных замен и перестановок изученных заклинаний выигрыш по урону или мане не найден.");
     }
