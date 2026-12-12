@@ -344,13 +344,17 @@ const buildAdvice = (() => {
       const beforeLow = sumForPlayer(scenarios, "lowestHp") / scenarios.length;
       const afterLow = sumForPlayer(samples, "lowestHp") / samples.length;
       const format = value => number.format(value * 100) + " %";
-      verified.push({
-        ...change, rank, improved,
-        note: "Победы в серии " + wins(scenarios) + " → " + wins(samples) + " из " + total(samples) +
-          ". Побед с падением до 20 % HP или ниже " + sumForPlayer(scenarios, "closeWins") + " → " +
-          sumForPlayer(samples, "closeWins") + ". Средний минимум HP " + format(beforeLow) + " → " + format(afterLow) +
-          ". Бои с ожиданием маны " + manaDelays(scenarios) + " → " + manaDelays(samples) + ".",
-      });
+      const metrics = [
+        ["Победы в серии", wins(scenarios) + " → " + wins(samples) + " из " + total(samples)],
+        ["Средний минимум HP", format(beforeLow) + " → " + format(afterLow)],
+      ];
+      const closeBefore = sumForPlayer(scenarios, "closeWins");
+      const closeAfter = sumForPlayer(samples, "closeWins");
+      if (closeBefore || closeAfter) metrics.push(["Победы с HP ≤ 20 %", closeBefore + " → " + closeAfter]);
+      if (manaDelays(scenarios) || manaDelays(samples)) metrics.push([
+        "Ожидание маны", manaDelays(scenarios) + " → " + manaDelays(samples),
+      ]);
+      verified.push({ ...change, rank, improved, metrics });
     }
     verified.sort(sortRanked);
     const improvements = verified.filter(option => option.improved);

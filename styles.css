@@ -417,3 +417,49 @@ body:has(#profile:not([hidden])) #home .screen-heading p { display: none; }
   width: 100%;
   max-width: 100%;
 }
+
+.arena-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .28rem;
+  margin-bottom: .48rem;
+}
+.arena-tabs button {
+  min-width: 0;
+  min-height: 2rem;
+  background: var(--surface);
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: .32rem;
+  padding: .18rem .22rem;
+}
+.arena-tabs button[aria-selected="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--bg);
+}
+.arena-controls { margin-bottom: .5rem; }
+#arena-duel h3 { margin-top: .55rem; }
+.arena-score {
+  border-collapse: collapse;
+  font-size: .88rem;
+  font-variant-numeric: tabular-nums;
+}
+.arena-score :is(th, td) {
+  text-align: left;
+  padding: .25rem .22rem;
+  border-bottom: 1px solid var(--line);
+}
+.arena-score th:first-child { width: 43%; }
+.arena-score thead { background: var(--surface); }
+.arena-detail tbody th { color: var(--muted); font-weight: 500; }
+.arena-build-head { margin: .55rem 0 .2rem; }
+#arena-recommendations { margin-top: .55rem; }
+.arena-advice-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .25rem;
+  margin: .25rem 0;
+}
+.arena-tip h4 { margin: .25rem 0; font-size: .92rem; }
+.arena-example-details { margin-top: .55rem; }

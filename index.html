@@ -5,15 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#171015">
   <title>SlayCalc — калькулятор SlayLands</title>
-  <link rel="stylesheet" href="./styles.css?v=arena-short-series">
+  <link rel="stylesheet" href="./styles.css?v=arena-panels">
   <script defer src="./spell-data.js?v=spell-catalog"></script>
   <script defer src="./battle-formulas.js?v=arena-short-series"></script>
   <script defer src="./compact-select.js?v=compact-menus"></script>
   <script defer src="./spell-calculator.js?v=compare-profile-level"></script>
   <script defer src="./champions.js?v=mastery-effects"></script>
-  <script defer src="./build-advice.js?v=arena-short-series"></script>
+  <script defer src="./build-advice.js?v=arena-panels"></script>
   <script defer src="./dungeon-simulator.js?v=mastery-effects"></script>
-  <script defer src="./app.js?v=arena-short-series"></script>
+  <script defer src="./app.js?v=arena-panels"></script>
 </head>
 <body data-screen="home">
   <div class="splash" id="splash" aria-hidden="true" hidden>
@@ -439,8 +439,15 @@
             <div class="fighter-card"></div>
           </form>
         </div>
-        <section class="panel spell-panel" id="arena-analysis" aria-labelledby="arena-analysis-title" hidden>
-          <h2 id="arena-analysis-title">Серия боёв</h2>
+        <section class="panel spell-panel" id="arena-analysis" aria-label="Разбор Арены" hidden>
+          <div class="arena-tabs" role="tablist" aria-label="Разделы Арены">
+            <button type="button" class="secondary" role="tab" id="arena-tab-fight" aria-selected="true" aria-controls="arena-pane-fight">Бои</button>
+            <button type="button" class="secondary" role="tab" id="arena-tab-heroes" aria-selected="false" aria-controls="arena-pane-heroes" tabindex="-1">Герои</button>
+            <button type="button" class="secondary" role="tab" id="arena-tab-build" aria-selected="false" aria-controls="arena-pane-build" tabindex="-1">Моя сборка</button>
+          </div>
+          <section id="arena-pane-fight" role="tabpanel" aria-labelledby="arena-tab-fight" tabindex="0">
+          <details class="fold arena-controls" open>
+            <summary>Условия боя</summary>
           <div class="arena">
             <label>Тактика первого игрока
               <select id="arena-first-tactic">
@@ -473,16 +480,27 @@
             </label>
             <button type="button" class="secondary" id="arena-rerun">Новая серия</button>
           </div>
-          <details class="fold" id="arena-try" open>
-            <summary>Примерить заклинание</summary>
-            <div id="arena-editor"></div>
           </details>
           <div id="arena-duel" aria-live="polite"></div>
-          <p class="analysis-note">Серия показывает исходы модели SlayCalc. Тактика, расстояние и срабатывания заклинаний в игре могут отличаться. Каждые 10 с урон растёт, лечение слабеет. При лимите 120 с решает доля оставшегося HP.</p>
-          <details class="fold">
-            <summary>Урон отдельных заклинаний на старте</summary>
-            <div class="arena" id="arena-matches"></div>
-          </details>
+          </section>
+          <section id="arena-pane-heroes" role="tabpanel" aria-labelledby="arena-tab-heroes" tabindex="0" hidden>
+            <div class="spell-results" id="arena-profile-stats"></div>
+            <details class="fold">
+              <summary>Заклинания по слотам</summary>
+              <div class="spell-results" id="arena-loadouts"></div>
+            </details>
+            <details class="fold">
+              <summary>Расчёт урона и маны заклинаний на старте</summary>
+              <div class="arena" id="arena-matches"></div>
+            </details>
+          </section>
+          <section id="arena-pane-build" role="tabpanel" aria-labelledby="arena-tab-build" tabindex="0" hidden>
+            <div class="arena-build-head">
+              <h3 id="arena-build-name">Примерка заклинаний</h3>
+            </div>
+            <div id="arena-editor"></div>
+            <div id="arena-recommendations"></div>
+          </section>
         </section>
       </section>
     </main>
