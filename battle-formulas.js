@@ -283,7 +283,7 @@ const battleFormulas = (() => {
   }
 
   function clanTarget(settings) {
-    if (settings.clan === "boss") return { ...settings, attackInterval: settings.attackInterval ?? 1 };
+    if (settings.clan === "boss") return { ...settings, attackInterval: settings.attackInterval ?? 1, respawnDelay: Infinity };
     const clanFloor = clamp(Math.trunc(settings.clanFloor ?? 1), 1, 1_000_000);
     const towerWave = 50 + 3 * (clanFloor - 1);
     const { wave, ...stats } = waveTarget(towerWave, true);
@@ -304,7 +304,7 @@ const battleFormulas = (() => {
     if (mode === "clanChampionsSlot") return { champions: true, pvp: true };
     if (mode === "frontierSlot") return { frontier: true, boss: false };
     if (mode === "clanTowerSlot") return clanTarget({ clan: "tower", clanFloor: 1 });
-    if (mode === "clanBossSlot") return clanTarget({ clan: "boss", boss: true, respawnDelay: 0 });
+    if (mode === "clanBossSlot") return clanTarget({ clan: "boss", boss: true });
     if (mode === "titanSlot") {
       return {
         titan: true, boss: true, health: Infinity, attackInterval: 1, cursePercent: titanRules.baseCursePercent,
@@ -881,7 +881,7 @@ const battleFormulas = (() => {
     fight.bossHp -= applied;
     if (fight.clan && applied > 0 && !fight.bossHp) {
       fight.clanKills++;
-      fight.nextClanBoss = fight.time + fight.clanRespawnDelay;
+      if (fight.clan === "tower") fight.nextClanBoss = fight.time + fight.clanRespawnDelay;
     }
     fight.damageDealt += applied;
   }
@@ -1404,7 +1404,7 @@ const battleFormulas = (() => {
           spell.waiting = false;
         }
       }
-      if (fight && target.clan) {
+      if (fight && target.clan === "tower") {
         clanRespawn(fight, target, now);
         if (fight.towerEnemy && battleTarget !== fight.towerEnemy) {
           battleTarget = fight.towerEnemy;
@@ -1469,7 +1469,7 @@ const battleFormulas = (() => {
       const freezeTargets = fight?.nightMobs;
       for (const spell of spells) {
         const id = spell.skill.id;
-        if (!canAct || (!target.night && !target.clan && fight?.bossHp === 0) || now + 1e-8 < spell.nextAt ||
+        if (!canAct || (target.clan === "boss" && fight?.bossHp === 0) || (!target.night && !target.clan && fight?.bossHp === 0) || now + 1e-8 < spell.nextAt ||
           (!hasTarget && !selfCasts.has(id)) ||
           (!inRange && !selfCasts.has(id)) ||
           (duel && !duelSpellReady(duel, spell.skill, now)) ||
@@ -1538,9 +1538,9 @@ const battleFormulas = (() => {
       }
       minimum = Math.min(minimum, mana);
       if (step % 60 === 0) trace.push({ time: now, mana });
-      if (fight && target.clan !== "tower" && (!fight.hp || (!target.clan && !target.night && !fight.bossHp))) break;
+      if (fight && target.clan !== "tower" && (!fight.hp || (!target.night && !fight.bossHp))) break;
     }
-    if (!fight || target.clan === "tower" || (fight.hp > 0 && (target.clan || target.night || fight.bossHp > 0))) {
+    if (!fight || target.clan === "tower" || (fight.hp > 0 && (target.night || fight.bossHp > 0))) {
       if (!fight || fight.hp > 0) mana = Math.min(build.usableMana, mana + manaRecovery());
       if (fight) {
         fight.time = duration;
