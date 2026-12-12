@@ -7,7 +7,7 @@
   <title>SlayCalc — калькулятор SlayLands</title>
   <link rel="stylesheet" href="./styles.css?v=clan-champions">
   <script defer src="./spell-data.js?v=spell-catalog"></script>
-  <script defer src="./battle-formulas.js?v=mastery-effects"></script>
+  <script defer src="./battle-formulas.js?v=arena-opening"></script>
   <script defer src="./compact-select.js?v=compact-menus"></script>
   <script defer src="./spell-calculator.js?v=upgrade-battle-preview"></script>
   <script defer src="./champions.js?v=mastery-effects"></script>
@@ -442,7 +442,7 @@
         <section class="panel spell-panel" id="arena-analysis" aria-labelledby="arena-analysis-title" hidden>
           <h2 id="arena-analysis-title">Результат дуэли</h2>
           <div id="arena-duel" aria-live="polite"></div>
-          <p class="analysis-note">Бой идёт в радиусе удара. Модель использует средний урон и характеристики из доступных профилей. Каждые 10 с урон растёт, лечение слабеет. При лимите 120 с решает доля оставшегося HP.</p>
+          <p class="analysis-note">Дистанция и сближение в бою приближённые. Модель использует средний урон и характеристики из доступных профилей. Каждые 10 с урон растёт, лечение слабеет. При лимите 120 с решает доля оставшегося HP.</p>
           <details class="fold">
             <summary>Урон отдельных заклинаний на старте</summary>
             <div class="arena" id="arena-matches"></div>

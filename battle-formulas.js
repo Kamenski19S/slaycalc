@@ -919,14 +919,28 @@ const battleFormulas = (() => {
       if (ranks[2]) for (let tick = 1; tick <= 3; tick++) enqueue(tick, { healing: heal * .08 * ranks[2] });
       if (evolution === 2) for (let tick = 1; tick <= 5; tick++) enqueue(tick, { healing: heal * .24 });
     } else if (id === "freeze") {
-      fight.disabledUntil = Math.max(fight.disabledUntil, now + (target.boss ? spell.freezeBoss : spell.freeze));
-      fight.vulnerableUntil = now + spell.vulnDuration;
+      const freeze = target.boss ? spell.freezeBoss : spell.freeze;
+      if (fight.duel) {
+        const foe = fight.duel.foe;
+        foe.rootedUntil = now + freeze;
+        foe.freezeImmuneUntil = foe.rootedUntil + 1;
+      } else {
+        fight.disabledUntil = Math.max(fight.disabledUntil, now + freeze);
+      }
+      fight.vulnerableUntil = now + spell.vulnDuration + (fight.duel ? freeze : 0);
       fight.vulnerability = 1 + (target.boss ? spell.vulnBoss : spell.vuln) / 100;
     } else if (id === "time-warp") {
       fight.slowUntil = now + spell.duration;
-      fight.slow = (target.boss ? spell.slowBoss : spell.slow) / 100;
+      fight.slow = (target.boss || fight.duel ? spell.slowBoss : spell.slow) / 100;
       fight.vulnerableUntil = now + spell.duration;
-      fight.vulnerability = 1 + (target.boss ? spell.vulnBoss : spell.vuln) / 100;
+      fight.vulnerability = 1 + (target.boss || fight.duel ? spell.vulnBoss : spell.vuln) / 100;
+      if (fight.duel) {
+        fight.duel.foe.weakenedUntil = now + spell.duration;
+        fight.duel.foe.weakenedShare = 1 - fight.slow * .9;
+      }
+    } else if (id === "blink-strike" && fight.duel && evolution !== 0) {
+      // The jump still works while the hero is rooted. The first evolution sends images.
+      fight.duel.spacing.distance = .85;
     } else if (id === "berserk") {
       fight.berserkUntil = now + spell.duration;
       fight.berserk = spell;
@@ -1268,6 +1282,34 @@ const battleFormulas = (() => {
     return combatRun(build, target, duration, fight, movement, practiceTargets).next().value;
   }
 
+  function duelSpellReady(duel, skill, now) {
+    if (selfCasts.has(skill.id)) return true;
+    const distance = duel.spacing.distance;
+    if (skill.id === "freeze") return distance <= 36 && now >= (duel.foe.freezeImmuneUntil ?? 0);
+    if (skill.id === "time-warp") return distance <= 36;
+    if (skill.id === "echo-stomp") return distance <= (skill.evolution === 2 ? 10 : 8);
+    if (skill.id === "arcane-beam") return distance <= 8;
+    if (skill.id === "cleave-splash") return true;
+    return distance <= 10;
+  }
+
+  function advanceDuelSpacing(fighters, spacing, now) {
+    const delta = fighters.reduce((sum, { build, fight }) => {
+      if (now < Math.max(fight.rootedUntil ?? 0, fight.heroDisabledUntil) || fight.duel.windupUntil > now) return sum;
+      const speed = nonnegative(build.combat.speed) || 4.4 * (build.combat.moveSpeedMultiplier || 1);
+      const ward = now < fight.berserkUntil ? fight.berserk.movement / 100 : 0;
+      const step = speed * (1 + ward) * (1 - (fight.duelSlow ?? 0)) / 60;
+      const { weaponRange, nextAttackAt, kites } = fight.duel;
+      if (kites && now < nextAttackAt) {
+        return spacing.distance < weaponRange * 1.3 ? sum + step : sum;
+      }
+      if (build.combat.rangedAttack && spacing.distance < weaponRange * .75) return sum + step;
+      if (spacing.distance > weaponRange * .65) return sum - step;
+      return sum;
+    }, 0);
+    spacing.distance = Math.max(.85, spacing.distance + delta);
+  }
+
   function* combatRun(build, target, duration, fight, movement = still, practiceTargets = 0) {
     if (!Number.isFinite(build.usableMana) || !Number.isFinite(build.regen)) return null;
     const interval = 1 / 60;
@@ -1304,7 +1346,7 @@ const battleFormulas = (() => {
     let minimum = mana;
     let spent = 0;
     let firstDelay;
-    let nextWeapon = build.attackDelay;
+    let nextWeapon = fight?.duel ? 0 : build.attackDelay;
     const manaRecovery = () => build.regen * (mana >= build.usableMana / 2 && build.overflow?.ranks[3] ? 1.2 : 1) * interval;
     const steps = Math.round(duration / interval);
     for (let step = 0; step < steps; step++) {
@@ -1336,12 +1378,29 @@ const battleFormulas = (() => {
       if (target.night && fight) prepareNightPack(fight, build, target, now);
       const oldKills = fight?.nightKills;
       const hasTarget = !fight || (target.night ? fight.nightMobs.some(mob => mob.hp > 0) : fight.bossHp > 0);
-      const weaponReady = canAct && hasTarget && inRange && now + 1e-8 >= nextWeapon;
-      if (weaponReady) {
-        const speed = fight && now < fight.berserkUntil ? fight.berserkAttackSpeed : 0;
-        const slow = fight?.duelSlow ?? 0;
-        nextWeapon = now + Math.max(.1, build.attackDelay / ((1 + speed) * Math.max(.05, 1 - slow)));
+      const duel = fight?.duel;
+      if (duel) {
+        const extension = (fight.duelSlow ?? 0) * interval;
+        if (nextWeapon > now - interval) nextWeapon += extension;
+        for (const spell of spells) if (spell.nextAt > now - interval) spell.nextAt += extension;
+        duel.nextAttackAt = nextWeapon;
       }
+      const inWeaponRange = !duel || duel.spacing.distance <= duel.weaponRange;
+      let weaponReady = canAct && hasTarget && inRange && now + 1e-8 >= nextWeapon;
+      if (duel?.windupUntil !== undefined) {
+        if (!canAct || now + 1e-8 >= duel.windupUntil) {
+          weaponReady = canAct && inWeaponRange;
+          duel.windupUntil = undefined;
+        } else weaponReady = false;
+      } else if (weaponReady && inWeaponRange) {
+        const speed = fight && now < fight.berserkUntil ? fight.berserkAttackSpeed : 0;
+        const cooldown = Math.max(.1, build.attackDelay / (1 + speed));
+        nextWeapon = now + cooldown;
+        if (duel) {
+          duel.windupUntil = now + (build.combat.rangedAttack ? .375 : Math.min(.25, cooldown / 2));
+          weaponReady = false;
+        }
+      } else weaponReady = false;
       if (fight) {
         fight.time = now;
         if (target.adventure) updatePillars(fight, now);
@@ -1365,9 +1424,10 @@ const battleFormulas = (() => {
       }
       for (const spell of spells) {
         const id = spell.skill.id;
-        if (!canAct || (!target.night && !target.clan && fight?.bossHp === 0) || now + 1e-8 < spell.nextAt ||
+        if ((duel ? fight.hp <= 0 : !canAct) || (!target.night && !target.clan && fight?.bossHp === 0) || now + 1e-8 < spell.nextAt ||
           (!hasTarget && !selfCasts.has(id)) ||
           (!inRange && !selfCasts.has(id)) ||
+          (duel && !duelSpellReady(duel, spell.skill, now)) ||
           (!practiceTargets && id === "minor-heal" && (!fight || fight.hp >= .86 * fight.maxHp)) ||
           (id === "cleave-splash" && !weaponReady) ||
           (!practiceTargets && (id === "freeze" || id === "time-warp") && !target.boss && !target.pvp && !target.night &&
@@ -1453,6 +1513,12 @@ const battleFormulas = (() => {
       const simulation = combatRun(build, target, arenaRules.duration, fight);
       return { build, target, fight, simulation, timeline: [] };
     });
+    const spacing = { distance: Math.hypot(6, 6) };
+    fighters.forEach(({ build, fight }, index) => {
+      fight.duel = { spacing, foe: fighters[1 - index].fight,
+        kites: build.combat.isMagician ?? build.combat.magicPower > build.combat.damage,
+        nextAttackAt: 0, weaponRange: 4.2 * (build.combat.attackRangeMultiplier || 1) * (build.combat.rangedAttack ? 1 : 1.1) };
+    });
     let frames = fighters.map(({ simulation }) => simulation.next());
     let duration = 0;
     let summary;
@@ -1470,7 +1536,8 @@ const battleFormulas = (() => {
           for (const { damage, canReflect, weapon, magical } of hits) {
             if (!(defender.fight.hp > 0)) break;
             const before = defender.fight.hp;
-            const hit = damage * (counter ? 1 : escalation);
+            const weaken = now < attacker.fight.weakenedUntil ? attacker.fight.weakenedShare : 1;
+            const hit = damage * weaken * (counter ? 1 : escalation);
             mana[1 - index] = resolveEnemyHit(defender.fight, defender.build, defender.target, now,
               mana[1 - index], hit, undefined, canReflect && !counter, false,
               { magical, escalation, berserk: weapon && now < attacker.fight.berserkUntil ? attacker.fight.berserk : undefined });
@@ -1505,6 +1572,7 @@ const battleFormulas = (() => {
         summary.forEach(side => side.timeline.push({ time: duration, hp: side.hp / side.maxHp }));
       }
       if (ended) break;
+      advanceDuelSpacing(fighters, spacing, next);
       frames = fighters.map(({ simulation }, index) => simulation.next(mana[index]));
     }
     if (!summary) return null;
