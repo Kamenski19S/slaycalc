@@ -1342,7 +1342,7 @@ const battleFormulas = (() => {
     const interval = 1 / 60;
     const auraVulnerability = build.auras.reduce((value, aura) => value * (1 + (aura[target.boss ? "vulnBoss" : "vuln"] ?? 0)), 1);
     const spells = build.skills.filter(skill => Object.hasOwn(active, skill.id)).map(skill => {
-      const spell = { skill, ...calculate(skill, build, target), nextAt: 0, casts: 0, delays: 0, waiting: false, auraVulnerability };
+      const spell = { skill, ...calculate(skill, build, target), nextAt: skill.id === "magic-shield" ? (fight?.duel?.shieldDelay ?? 0) : 0, casts: 0, delays: 0, waiting: false, auraVulnerability };
       if (fight) {
         if (target.night) spell.nightPlan = nightSpellPlan(spell, target);
         else spell.plan = hitPlan(spell);
@@ -1453,7 +1453,7 @@ const battleFormulas = (() => {
       const freezeTargets = fight?.nightMobs;
       for (const spell of spells) {
         const id = spell.skill.id;
-        if ((duel ? fight.hp <= 0 : !canAct) || (!target.night && !target.clan && fight?.bossHp === 0) || now + 1e-8 < spell.nextAt ||
+        if (!canAct || (!target.night && !target.clan && fight?.bossHp === 0) || now + 1e-8 < spell.nextAt ||
           (!hasTarget && !selfCasts.has(id)) ||
           (!inRange && !selfCasts.has(id)) ||
           (duel && !duelSpellReady(duel, spell.skill, now)) ||
@@ -1564,7 +1564,7 @@ const battleFormulas = (() => {
     };
   }
 
-  function arenaFight(builds, { tactics, seed, record = true } = {}) {
+  function arenaFight(builds, { tactics, seed, record = true, shieldDelays } = {}) {
     if (builds.length !== 2 || builds.some(({ combat, usableMana, regen, attackDelay }) =>
       ![combat.maxHp, usableMana, regen, attackDelay, combat.damage, combat.magicPower].every(Number.isFinite) || combat.maxHp <= 0)) return null;
     const targets = builds.map((build, index) => arenaTarget(builds[1 - index], build));
@@ -1583,6 +1583,7 @@ const battleFormulas = (() => {
     fighters.forEach(({ build, fight }, index) => {
       fight.duel = { spacing, foe: fighters[1 - index].fight,
         tactic: tactics?.[index] ?? arenaDefaultTactic(build),
+        shieldDelay: shieldDelays?.[index] ?? 0,
         journal: record ? [] : null,
         nextAttackAt: 0, weaponRange: 4.2 * (build.combat.attackRangeMultiplier || 1) * (build.combat.rangedAttack ? 1 : 1.1) };
     });
@@ -1675,10 +1676,10 @@ const battleFormulas = (() => {
     return { duration, winner, closeAt, timedOut: summary.every(side => side.hp > 0), sides: summary };
   }
 
-  const arenaSampleSize = 24;
+  const arenaSampleSize = 3;
   const arenaSeed = index => Math.imul(index + 1, 0x517cc1b7);
 
-  function arenaSample(builds, tactics, count = arenaSampleSize) {
+  function arenaSample(builds, tactics, count = arenaSampleSize, { seedOffset = 0, shieldDelays } = {}) {
     const wins = [0, 0];
     const examples = [null, null, null];
     const delays = [0, 0];
@@ -1689,8 +1690,8 @@ const battleFormulas = (() => {
     const worstHp = [Infinity, Infinity];
     let margin = 0;
     for (let index = 0; index < count; index++) {
-      const seed = arenaSeed(index);
-      const run = arenaFight(builds, { tactics, seed, record: false });
+      const seed = arenaSeed(seedOffset + index);
+      const run = arenaFight(builds, { tactics, seed, record: false, shieldDelays });
       if (!run) return null;
       if (run.winner !== null) wins[run.winner]++;
       examples[run.winner ?? 2] ??= seed;
@@ -1706,7 +1707,7 @@ const battleFormulas = (() => {
       });
       margin += run.sides[0].hp / run.sides[0].maxHp - run.sides[1].hp / run.sides[1].maxHp;
     }
-    return { tactics, wins, examples, delays, closeWins, shieldDeaths, lowestHp, worst, margin: margin / count, count };
+    return { tactics, wins, examples, delays, closeWins, shieldDeaths, lowestHp, worst, margin: margin / count, count, seedOffset, shieldDelays };
   }
 
   function singleTargetMode(mode) {

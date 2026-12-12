@@ -1515,6 +1515,8 @@ function arenaSelect(title, options) {
 const arenaHero = document.querySelector("#arena-hero");
 const arenaEditor = document.querySelector("#arena-editor");
 const arenaCount = document.querySelector("#arena-count");
+const arenaShieldDelay = document.querySelector("#arena-shield-delay");
+let arenaSeedOffset = 0;
 let arenaHeroChoice;
 
 function renderArenaEditor(entry) {
@@ -1550,7 +1552,8 @@ function renderArenaEditor(entry) {
   compactSelects.refresh(position.select);
   function updateLevel() {
     const value = replacement.select.value;
-    levelLabel.hidden = !value || known.has(value);
+    levelLabel.hidden = !value;
+    level.min = String(fromGame.find(item => identity(item) === value)?.level || 1);
     level.value = String(byId.get(value)?.level ?? 1);
     updateAction();
   }
@@ -1654,20 +1657,20 @@ function renderArenaSeries(panel, entries, drafts, builds, samples, original, ve
       const seed = sample.examples[index];
       if (seed === null) continue;
       const outcome = index === 2 ? "Ничья" : "Победа · " + entries[index].name;
-      cases.push({ seed, tactics: sample.tactics,
+      cases.push({ seed, tactics: sample.tactics, shieldDelays: sample.shieldDelays,
         label: outcome + " · " + sample.tactics.map(tactic => battleFormulas.arenaTactics[tactic]).join(" / ") });
     }
     const worst = sample.worst[hero];
     if (sample.examples[1 - hero] === null && worst !== null && worst !== sample.examples[hero]) {
-      cases.push({ seed: worst, tactics: sample.tactics, label: "Самый низкий HP · " +
+      cases.push({ seed: worst, tactics: sample.tactics, shieldDelays: sample.shieldDelays, label: "Самый низкий HP · " +
         sample.tactics.map(tactic => battleFormulas.arenaTactics[tactic]).join(" / ") });
     }
   }
   const examples = arenaSelect("Пример боя в модели", cases.map(({ label }, index) => [String(index), label]));
   const example = makeElement("div", "", "arena-example");
   const renderExample = () => {
-    const { seed, tactics } = cases[Number(examples.select.value)];
-    renderArenaDuel(example, battleFormulas.arenaFight(builds, { seed, tactics }), entries);
+    const { seed, tactics, shieldDelays } = cases[Number(examples.select.value)];
+    renderArenaDuel(example, battleFormulas.arenaFight(builds, { seed, tactics, shieldDelays }), entries);
   };
   examples.select.addEventListener("change", renderExample);
   const block = makeElement("div", "", "panel");
@@ -1681,7 +1684,7 @@ function renderArenaSeries(panel, entries, drafts, builds, samples, original, ve
     try {
       const options = await buildAdvice.arenaAdvice(drafts, samples, hero, () => arenaVersion === version);
       if (arenaVersion !== version) return;
-      const cards = options.map(({ action, note, spells }) => {
+      const cards = options.map(({ action, note, spells, improved }) => {
         const card = makeElement("div", "", "arena-tip");
         const apply = makeElement("button", "Примерить", "secondary");
         apply.type = "button";
@@ -1689,11 +1692,13 @@ function renderArenaSeries(panel, entries, drafts, builds, samples, original, ve
           entries[hero].trial = spells;
           renderArenaComparison();
         });
-        card.append(makeElement("p", action + " " + note), apply);
+        card.append(makeElement("p", (improved ? "" : "Для сравнения. ") + action + " " + note), apply);
         return card;
       });
-      output.replaceChildren(...(cards.length ? cards : [makeElement("p",
-        "Подбор не нашёл улучшений в этой серии. Любую замену можно проверить вручную в «Примерить заклинание».")]));
+      const note = options.some(option => option.improved)
+        ? "При равных победах подбор сравнивает запас здоровья, опасные моменты и ожидание маны."
+        : "В этой серии варианты ниже не улучшили сборку. Их можно примерить и проверить в других условиях.";
+      output.replaceChildren(makeElement("p", cards.length ? note : "У этого героя пока нет вариантов для сравнения."), ...cards);
     } catch (error) {
       console.error(error);
       output.textContent = "Не удалось закончить сравнение. Попробуй снова.";
@@ -1706,13 +1711,15 @@ function renderArenaSeries(panel, entries, drafts, builds, samples, original, ve
   const sum = key => samples.reduce((value, sample) => value + sample[key][hero], 0);
   const losses = samples.reduce((value, sample) => value + sample.wins[1 - hero], 0);
   const lossText = losses
-    ? "Доля поражений в модели — " + percent.format(losses / total) + " (" + losses + " из " + total + "). "
-    : "В серии из " + total + " боёв поражений не выпало. В игре риск сохраняется. ";
+    ? "Поражения в серии — " + losses + " из " + total + (total > 1 ? " (" + percent.format(losses / total) + "). " : ". ")
+    : "Поражения в серии — 0 из " + total + ". По этой серии нельзя определить шанс проигрыша в игре. ";
   const shieldText = sum("shieldDeaths") > 0
     ? "Поражений со смертельным ударом при отсутствии щита: " + sum("shieldDeaths") + ". " : "";
   const summary = makeElement("p", lossText + shieldText + "Побед, в которых HP опускалось до 20 % или ниже: " +
     sum("closeWins") + ".", "analysis-note");
-  const note = makeElement("p", "По " + samples[0].count + " боёв на сочетание тактик." +
+  const delay = samples[0].shieldDelays?.[hero] ?? 0;
+  const note = makeElement("p", "Боёв на сочетание тактик — " + samples[0].count + "." +
+    (delay ? " Проверка с задержкой первого Магического щита на " + number.format(delay) + " с." : "") +
     (original ? " «Было» показывает результаты с твоей сборкой из игры." : ""), "analysis-note");
   const tacticNotes = [];
   if (new Set(samples.map(sample => sample.tactics[hero])).size > 1) {
@@ -1811,6 +1818,10 @@ async function renderArenaComparison() {
   results.replaceChildren();
   duel.replaceChildren();
   if (panel.hidden) return;
+  if (!arenaCount.validity.valid || !arenaShieldDelay.validity.valid) {
+    duel.append(makeElement("p", "Укажи от 1 до 96 боёв и задержку щита от 0 до 5 с."));
+    return;
+  }
   duel.append(makeElement("p", "Рассчитываю серию боёв…"));
   const mode = "pvpSlot";
   const hero = Math.max(0, entries.findIndex(entry => entry.id === (arenaHeroChoice ?? overviewProfile?.id)));
@@ -1826,7 +1837,10 @@ async function renderArenaComparison() {
     ? { ...entry.character, magic: entry.trial } : entry.character }));
   const builds = drafts.map(({ character }) => battleFormulas.loadout(character, mode));
   const originalBuilds = selected.trial ? entries.map(({ character }) => battleFormulas.loadout(character, mode)) : null;
-  const count = Number(arenaCount.value);
+  const count = arenaCount.valueAsNumber;
+  const shieldDelays = [0, 0];
+  shieldDelays[hero] = arenaShieldDelay.valueAsNumber;
+  const arenaOptions = { seedOffset: arenaSeedOffset, shieldDelays };
   const choices = arenaTacticInputs.map(({ value }, index) => value === "all" ? Object.keys(battleFormulas.arenaTactics)
     : [value || battleFormulas.arenaDefaultTactic(builds[index])]);
   const tacticPairs = choices[0].flatMap(first => choices[1].map(second => [first, second]));
@@ -1836,13 +1850,13 @@ async function renderArenaComparison() {
     for (const tactics of tacticPairs) {
       await new Promise(resolve => setTimeout(resolve, 0));
       if (version !== arenaVersion) return;
-      const sample = battleFormulas.arenaSample(builds, tactics, count);
+      const sample = battleFormulas.arenaSample(builds, tactics, count, arenaOptions);
       if (!sample) {
         duel.replaceChildren(makeElement("p", "В профилях не хватает боевых характеристик для расчёта."));
         return;
       }
       samples.push(sample);
-      if (original) original.push(battleFormulas.arenaSample(originalBuilds, tactics, count));
+      if (original) original.push(battleFormulas.arenaSample(originalBuilds, tactics, count, arenaOptions));
     }
     renderArenaSeries(duel, entries, drafts, builds, samples, original, version, hero);
   } catch (error) {
@@ -1875,7 +1889,12 @@ async function renderArenaComparison() {
   }));
 }
 
-[...arenaTacticInputs, arenaCount].forEach(select => select.addEventListener("change", renderArenaComparison));
+[...arenaTacticInputs, arenaCount, arenaShieldDelay].forEach(control => control.addEventListener("change", renderArenaComparison));
+document.querySelector("#arena-rerun").addEventListener("click", () => {
+  if (!arenaCount.reportValidity() || !arenaShieldDelay.reportValidity()) return;
+  arenaSeedOffset += 96;
+  renderArenaComparison();
+});
 arenaHero.addEventListener("change", () => {
   arenaHeroChoice = arenaHero.value;
   renderArenaComparison();

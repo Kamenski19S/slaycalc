@@ -205,14 +205,14 @@ const buildAdvice = (() => {
     }
   }
 
-  function* currentChanges(magic, mode) {
+  function* currentChanges(magic, mode, smallUpgrade = false) {
     for (const change of slotChanges(magic, mode)) {
       yield { ...change, spells: magic.map(spell =>
         change.changes.has(spell) ? { ...spell, [mode]: change.changes.get(spell) } : spell) };
     }
     for (const spell of magic.filter(entry => entry[mode] > 0 && isLearned(entry) && entry.level < 20 && entry.id !== "arcane-echo")) {
       for (const level of new Set([Math.min(spell.level + 2, 20), 20])) {
-        yield { level, action: "Оставь «" + name(spell.id) + "» в слоте " + spell[mode] +
+        yield { level, addedLevels: level - spell.level, action: "Оставь «" + name(spell.id) + "» в слоте " + spell[mode] +
           " и подними до " + level + "-го уровня.",
         spells: magic.map(entry => entry === spell ? { ...spell, level } : entry) };
       }
@@ -310,12 +310,15 @@ const buildAdvice = (() => {
       sumForPlayer(samples, "lowestHp"),
       samples.reduce((sum, sample) => sum + sample.margin * (index === 0 ? 1 : -1), 0),
     ];
-    const estimate = (updated, count) => scenarios.map(({ tactics }) => battleFormulas.arenaSample(updated, tactics, count));
+    const estimate = updated => scenarios.map(scenario =>
+      battleFormulas.arenaSample(updated, scenario.tactics, Math.min(scenario.count, 3), scenario));
     const baseline = score(scenarios);
     const shortlist = [];
+    const sortRanked = (first, second) => compareScores(second.rank, first.rank) ||
+      (first.addedLevels ?? 0) - (second.addedLevels ?? 0);
     let checked = 0;
     function* changes() {
-      yield* currentChanges(magic, mode);
+      yield* currentChanges(magic, mode, true);
       for (const change of catalogueChanges(magic, mode)) if (change.level === 1) yield change;
     }
     for (const change of changes()) {
@@ -323,33 +326,35 @@ const buildAdvice = (() => {
       if (!isCurrent()) return [];
       const updated = builds.map((build, position) => position === index
         ? battleFormulas.loadout({ ...character, magic: change.spells }, mode) : build);
-      const rank = score(estimate(updated, 2));
+      const rank = score(estimate(updated));
       shortlist.push({ ...change, updated, rank });
-      shortlist.sort((first, second) => compareScores(second.rank, first.rank));
+      shortlist.sort(sortRanked);
       if (shortlist.length > 10) shortlist.pop();
     }
     const verified = [];
     for (const change of shortlist) {
       const samples = [];
-      for (const { tactics, count } of scenarios) {
+      for (const scenario of scenarios) {
         await new Promise(resolve => setTimeout(resolve, 0));
         if (!isCurrent()) return [];
-        samples.push(battleFormulas.arenaSample(change.updated, tactics, count));
+        samples.push(battleFormulas.arenaSample(change.updated, scenario.tactics, scenario.count, scenario));
       }
       const rank = score(samples);
-      if (compareScores(rank, baseline) <= 0) continue;
+      const improved = compareScores(rank, baseline) > 0;
       const beforeLow = sumForPlayer(scenarios, "lowestHp") / scenarios.length;
       const afterLow = sumForPlayer(samples, "lowestHp") / samples.length;
       const format = value => number.format(value * 100) + " %";
       verified.push({
-        ...change, rank,
+        ...change, rank, improved,
         note: "Победы в серии " + wins(scenarios) + " → " + wins(samples) + " из " + total(samples) +
           ". Побед с падением до 20 % HP или ниже " + sumForPlayer(scenarios, "closeWins") + " → " +
           sumForPlayer(samples, "closeWins") + ". Средний минимум HP " + format(beforeLow) + " → " + format(afterLow) +
           ". Бои с ожиданием маны " + manaDelays(scenarios) + " → " + manaDelays(samples) + ".",
       });
     }
-    return verified.sort((first, second) => compareScores(second.rank, first.rank)).slice(0, 3);
+    verified.sort(sortRanked);
+    const improvements = verified.filter(option => option.improved);
+    return improvements.length ? improvements.slice(0, 3) : verified.slice(0, 2);
   }
 
   async function nightSurvivalAdvice(context, simulate, isCurrent) {

@@ -413,7 +413,7 @@ body:has(#profile:not([hidden])) #home .screen-heading p { display: none; }
 .arena-example {
   margin-top: .4rem;
 }
-#arena-analysis label > .compact-select {
+#arena-analysis label > :is(.compact-select, input) {
   width: 100%;
   max-width: 100%;
 }
