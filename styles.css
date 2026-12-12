@@ -469,3 +469,13 @@ body:has(#profile:not([hidden])) #home .screen-heading p { display: none; }
 }
 #home-trial-count { margin-top: .4rem; }
 #home-trial-changes thead th:first-child { width: 3.2rem; }
+
+.home-trial-slots {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: .22rem;
+  margin: .35rem 0;
+}
+.home-trial-slots button { text-align: left; min-width: 0; overflow-wrap: anywhere; }
+.home-trial-slots [data-changed="true"] { border-color: var(--accent); background: var(--surface); }
+#home-trial-tips p { margin: .25rem 0; }

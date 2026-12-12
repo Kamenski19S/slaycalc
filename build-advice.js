@@ -10,7 +10,7 @@ const buildAdvice = (() => {
     const { build, target, movement } = calculation;
     return (magic, combat = character.combat) => {
       const updated = battleFormulas.loadout({ ...character, combat, magic }, build.mode);
-      if (!result.fight) return battleFormulas.practiceRun(updated, target, 1, seconds);
+      if (!result.fight) return battleFormulas.practiceRun(updated, target, calculation.practiceTargets ?? 1, seconds);
       return circling
         ? battleFormulas.circlingRun(updated, target, seconds, movement)
         : battleFormulas.stationaryRun(updated, target, seconds);
