@@ -692,7 +692,7 @@ function getCalculation() {
       ? (Number.isFinite(target.health) ? " · заданный сценарий" : " · проверка маны") : " · до сопротивления цели";
   const clanLabel = target.clanBuff ? " · с бафом" : " · без бафа";
   const label = modes[key] + (target.clan
-    ? (target.clan === "tower" ? " · этаж " + number.format(target.clanFloor) : "") + clanLabel : qualifier);
+    ? (target.clan === "tower" ? " · этаж " + number.format(target.clanFloor) : Number.isFinite(target.clanBossLevel) ? " · уровень " + number.format(target.clanBossLevel) : "") + clanLabel : qualifier);
   const movement = selectedMovement.get(key) ?? battleFormulas.circleDefaults;
   return { build, target, label, baseTarget, custom, movement, frontierGroupSize };
 }
@@ -719,6 +719,9 @@ const clanTowerInputs = {
   guardianHp: document.querySelector("#clan-guardian-hp"),
 };
 const clanBossInputs = {
+  clanBossLevel: document.querySelector("#clan-boss-level"),
+  defense: document.querySelector("#clan-boss-defense"),
+  mres: document.querySelector("#clan-boss-mres"),
   health: document.querySelector("#clan-boss-hp"),
   respawnDelay: document.querySelector("#clan-respawn-delay"),
 };
@@ -1049,7 +1052,9 @@ function renderFight(result, calculation, seconds, circling) {
         : "Укажи HP после возрождения и паузу в игре, чтобы оценить зачёт урона между добиваниями.";
     limit.textContent = tower
       ? "Страж атакует физически каждые 0,5 с и магией каждые 3 с. После смерти герой возвращается через 10 с. Считается личный заход."
-      : "Для оценки используются введённые параметры. Урон и ауры соклановцев, защита босса и недельный зачёт игры могут изменить итог.";
+      : "Уровень — для обозначения сценария; автоматическая формула характеристик не подтверждена. " +
+        (!Number.isFinite(target.defense) || !Number.isFinite(target.mres) ? "Без введённой защиты и сопротивления урон оценочный. " : "") +
+        "Урон и ауры соклановцев и недельный зачёт игры могут изменить итог.";
     return;
   }
   if (!result?.fight) {
@@ -2531,6 +2536,7 @@ function compareConfiguredLoadouts(character, mode, original, draft, { wave, spe
         calculation: { build: builds[1], target, movement: standing ? undefined : movement } }) };
   }
   if (target.clan === "tower") title += " · этаж " + number.format(target.clanFloor);
+  if (target.clan === "boss" && Number.isFinite(target.clanBossLevel)) title += " · уровень " + number.format(target.clanBossLevel);
   if (target.wave) title += " · волна " + number.format(target.wave);
   if (target.night) title += " · волна " + number.format(target.nightWave);
   const circles = !standing && builds.map(build => f.circlingRun(build, target, time, movement));
