@@ -78,10 +78,31 @@ button, summary, select { cursor: pointer; }
 }
 .topbar, .section-head { display: flex; align-items: center; justify-content: space-between; gap: .45rem; }
 .topbar { padding: .1rem .12rem .35rem; border-bottom: 1px solid var(--border); }
-.wordmark { display: inline-flex; gap: .42rem; align-items: center; border: 0; background: transparent; padding: 0; color: var(--accent); font: 700 1.5rem/1 var(--title); }
-.crest { display: inline-grid; place-items: center; width: 1.55rem; aspect-ratio: 1; background: var(--gothic-metal); outline: 1px solid var(--accent); outline-offset: -2px; position: relative; }
-.crest::after { content: "✦"; color: #28151b; font-size: 1.35em; }
-.crest { clip-path: polygon(50% 0, 100% 24%, 87% 72%, 50% 100%, 13% 72%, 0 24%); }
+.wordmark {
+  display: inline-flex; gap: .45rem; align-items: center; min-width: 0;
+  border: 0; background: transparent; padding: 0;
+  color: var(--accent); font: 700 clamp(1.15rem, 5.4vw, 1.5rem)/1 var(--title);
+  white-space: nowrap;
+}
+.brand-emblem {
+  flex: 0 0 1.9rem; height: 1.9rem; box-sizing: border-box;
+  display: grid; place-items: center;
+  border: 1px solid #ae9894; border-radius: 50%;
+  background: radial-gradient(circle at 50% 56%, #4e1f26, #191319 64%);
+  box-shadow: inset 0 0 0 2px #100c10;
+}
+.brand-helmet {
+  position: relative; width: 72%; height: 79%;
+  clip-path: polygon(50% 0, 77% 18%, 88% 40%, 95% 61%, 78% 57%, 76% 79%, 50% 100%,
+                     24% 79%, 22% 57%, 5% 61%, 12% 40%, 23% 18%);
+  background: linear-gradient(90deg, #705655, #bba8a3 26%, #776064 47%, #f2dfd3 50%,
+                              #bd9f9a 56%, #5f4e54 82%, #9b8280);
+}
+.brand-helmet::after {
+  content: ""; position: absolute; inset: 34% 10% 27%;
+  clip-path: polygon(0 0, 50% 30%, 100% 0, 88% 45%, 56% 68%, 50% 100%, 44% 68%, 12% 45%);
+  background: linear-gradient(#2a0a13, #f75857 48%, #810e24 77%);
+}
 .game { color: var(--muted); font: .9rem var(--title); }
 .screen-heading { padding: .6rem .15rem .45rem; }
 .screen-heading p { max-width: 34rem; margin-top: .24rem; font-size: .9rem; }
