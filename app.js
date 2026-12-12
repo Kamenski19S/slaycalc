@@ -409,16 +409,24 @@ const splash = document.querySelector("#splash");
 if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
   let seen = false;
   try {
-    seen = sessionStorage.getItem("slaycalc-white-gate-intro") === "1";
-    sessionStorage.setItem("slaycalc-white-gate-intro", "1");
+    seen = sessionStorage.getItem("slaycalc-gate-impact-intro") === "1";
   } catch {
     // The animation can still play when storage is disabled.
   }
   if (!seen) {
-    splash.hidden = false;
-    splash.addEventListener("animationend", event => {
-      if (event.target === splash) splash.hidden = true;
-    });
+    const started = performance.now();
+    splash.querySelector("img").decode().then(() => {
+      if (performance.now() - started > 600) return;
+      splash.addEventListener("animationend", event => {
+        if (event.target === splash) splash.hidden = true;
+      });
+      splash.hidden = false;
+      try {
+        sessionStorage.setItem("slaycalc-gate-impact-intro", "1");
+      } catch {
+        // Storage is optional.
+      }
+    }).catch(() => { /* The calculator is available if the artwork fails to load. */ });
   }
 }
 
