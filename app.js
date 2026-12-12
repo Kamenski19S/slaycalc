@@ -1584,7 +1584,7 @@ function renderArenaProfiles(entries, builds, hero) {
   document.getElementById("arena-build-name").textContent = "Примерка · " + entries[hero].name;
 }
 
-function renderLoadoutEditor(container, entry, modeKey, onChange, applyLabel = "Примерить и сравнить") {
+function renderLoadoutEditor(container, entry, modeKey, onChange) {
   const identity = item => spellCalculator.find(item.id)?.id;
   const fromGame = Array.isArray(entry.character.magic) ? entry.character.magic : [];
   const magic = entry.trial ?? fromGame;
@@ -1607,7 +1607,7 @@ function renderLoadoutEditor(container, entry, modeKey, onChange, applyLabel = "
   level.step = "1";
   level.required = true;
   levelLabel.append(level);
-  const apply = makeElement("button", applyLabel, "primary");
+  const apply = makeElement("button", "Примерить и сравнить", "primary");
   apply.type = "button";
   const reset = makeElement("button", "Вернуть сборку из игры", "secondary");
   reset.type = "button";
@@ -1661,12 +1661,6 @@ function renderLoadoutEditor(container, entry, modeKey, onChange, applyLabel = "
   const actions = makeElement("div", "", "catalog-actions");
   actions.append(apply, reset);
   container.replaceChildren(fields, actions);
-  return slot => {
-    position.select.value = String(slot);
-    showEquipped();
-    compactSelects.refresh(position.select);
-    compactSelects.focus(replacement.select);
-  };
 }
 
 function renderArenaEditor(entry) {
@@ -1677,10 +1671,9 @@ function renderArenaEditor(entry) {
 }
 
 const homeTrialEntries = new Map();
-const homeTrialEditor = document.querySelector("#home-trial-editor");
 const homeTrialCompare = document.querySelector("#home-trial-all");
 const homeTrialCurrent = document.querySelector("#home-trial-current");
-const homeTrialChanges = document.querySelector("#home-trial-changes");
+const homeTrialReset = document.querySelector("#home-trial-reset");
 const homeTrialCount = document.querySelector("#home-trial-count");
 const homeTrialSlots = document.querySelector("#home-trial-slots");
 const homeTrialAdvice = document.querySelector("#home-trial-advice");
@@ -1695,48 +1688,109 @@ function profileMagicForMode(character, key) {
 }
 
 function renderHomeTrial() {
-  homeTrialVersion++;
-  homeTrialResults.replaceChildren();
-  homeTrialStatus.textContent = "";
-  clearHomeTrialAdvice();
   const key = mode.value;
   let entry = homeTrialEntries.get(key);
   if (!entry || entry.profile !== combatCharacter) {
     entry = { profile: combatCharacter, character: { ...combatCharacter, magic: profileMagicForMode(combatCharacter, key) } };
     homeTrialEntries.set(key, entry);
   }
-  const previous = new Map(assignedTo(entry.character.magic, key).map(spell => [spell[key], spell]));
-  const next = new Map(assignedTo(entry.trial ?? entry.character.magic, key).map(spell => [spell[key], spell]));
-  const slotNumbers = [...new Set([...previous.keys(), ...next.keys()])].sort((a, b) => a - b);
-  const changes = slotNumbers.map(slot => [slot, previous.get(slot), next.get(slot)]).filter(([, before, after]) =>
-    before?.level !== after?.level || before?.id !== after?.id);
-  homeTrialCompare.disabled = homeTrialCurrent.disabled = changes.length === 0;
-  homeTrialChanges.hidden = changes.length === 0;
-  const spellLabel = spell => spell ? spellTitle(spell) + " · ур. " + spell.level : "Пусто";
-  homeTrialChanges.querySelector("tbody").replaceChildren(...changes.map(([slot, before, after]) => {
-    const row = makeElement("tr", "");
-    const number = makeElement("th", slot);
-    number.scope = "row";
-    row.append(number, makeElement("td", spellLabel(before)), makeElement("td", spellLabel(after)));
-    return row;
-  }));
-  homeTrialCount.textContent = changes.length ? modes[key] + " · изменено слотов " + changes.length
-    : "Выбери слот и добавь замену. Можно изменить несколько слотов перед сравнением.";
-  const chooseSlot = renderLoadoutEditor(homeTrialEditor, entry, key, () => renderHomeTrial(), "Добавить замену");
-  const changed = new Set(changes.map(([slot]) => slot));
-  homeTrialSlots.replaceChildren(...Array.from({ length: 10 }, (_, index) => {
+  const identity = item => item && battleFormulas.normalize(item).id;
+  const original = entry.character.magic;
+  const learned = new Map(original.filter(item => item.level > 0).map(item => [identity(item), item]));
+  const before = new Map(assignedTo(original, key).map(item => [item[key], item]));
+  const options = [["", "Пусто"], ...[...spellCatalog]
+    .sort((a, b) => Number(learned.has(b.id)) - Number(learned.has(a.id)) || a.name.localeCompare(b.name, "ru"))
+    .map(({ id, name }) => [id, name])];
+  for (const [id, item] of learned) {
+    if (!spellCalculator.find(id)) options.push([id, spellTitle(item)]);
+  }
+  const rows = Array.from({ length: 10 }, (_, index) => {
     const slot = index + 1;
-    const spell = next.get(slot);
-    const button = makeElement("button", slot + " · " + (spell ? spellTitle(spell) : "Пусто"), "text-button");
-    button.type = "button";
-    button.dataset.changed = String(changed.has(slot));
-    button.addEventListener("click", () => chooseSlot(slot));
-    return button;
-  }));
+    const { label, select } = arenaSelect(String(slot), options);
+    label.querySelector(".compact-select").setAttribute("aria-label", "Заклинание в слоте " + slot);
+    const level = document.createElement("input");
+    level.type = "number";
+    level.min = "1";
+    level.max = "20";
+    level.step = "1";
+    level.required = true;
+    level.inputMode = "numeric";
+    level.setAttribute("aria-label", "Уровень заклинания в слоте " + slot);
+    const originalName = makeElement("small", "", "home-trial-original");
+    const row = makeElement("div", "", "home-trial-row");
+    row.append(label, level, originalName);
+    select.addEventListener("change", () => {
+      const current = entry.trial ?? original;
+      const selected = current.find(item => identity(item) === select.value && item.level > 0);
+      if (selected && isAssigned(selected, key) && selected[key] !== slot) {
+        refresh(false);
+        return;
+      }
+      entry.trial = current.filter(item => !select.value || identity(item) !== select.value || item === selected).map(item => {
+        if (item === selected) return { ...item, [key]: slot };
+        return item[key] === slot ? { ...item, [key]: 0 } : item;
+      });
+      if (select.value && !selected) entry.trial.push({ id: select.value, level: 1, [key]: slot });
+      refresh();
+    });
+    level.addEventListener("change", () => {
+      if (!level.reportValidity()) {
+        refresh(false);
+        return;
+      }
+      entry.trial = (entry.trial ?? original).map(item => item[key] === slot ? { ...item, level: level.valueAsNumber } : item);
+      refresh();
+    });
+    return { slot, row, select, level, originalName };
+  });
+
+  function refresh(clearResults = true) {
+    const equipped = new Map(assignedTo(entry.trial ?? original, key).map(item => [item[key], item]));
+    const owners = new Map([...equipped].map(([slot, item]) => [identity(item), slot]));
+    let changes = 0;
+    for (const { slot, row, select, level, originalName } of rows) {
+      const item = equipped.get(slot);
+      const old = before.get(slot);
+      const changed = identity(item) !== identity(old) || item?.level !== old?.level;
+      changes += Number(changed);
+      row.dataset.changed = String(changed);
+      originalName.hidden = !changed;
+      originalName.textContent = old ? "В игре · " + spellTitle(old) + " · ур. " + old.level : "В игре · пусто";
+      select.value = identity(item) ?? "";
+      for (const [index, option] of [...select.options].entries()) {
+        const owner = owners.get(option.value);
+        option.disabled = owner !== undefined && owner !== slot;
+        const text = options[index][1] + (option.disabled ? " · слот " + owner : "");
+        if (option.text !== text) option.text = text;
+      }
+      compactSelects.refresh(select);
+      level.disabled = !item;
+      level.min = String(learned.get(identity(item))?.level ?? 1);
+      level.value = item?.level ?? "";
+    }
+    homeTrialCompare.disabled = homeTrialCurrent.disabled = homeTrialReset.disabled = changes === 0;
+    homeTrialCount.textContent = changes ? modes[key] + " · изменено слотов " + changes : modes[key];
+    if (clearResults) {
+      homeTrialVersion++;
+      homeTrialResults.replaceChildren();
+      homeTrialStatus.textContent = "";
+      clearHomeTrialAdvice();
+    }
+  }
+
+  homeTrialSlots.replaceChildren(...rows.map(({ row }) => row));
+  refresh();
 }
+
+homeTrialReset.addEventListener("click", () => {
+  const entry = homeTrialEntries.get(mode.value);
+  if (entry) entry.trial = undefined;
+  renderHomeTrial();
+});
 
 function clearHomeTrialAdvice() {
   suggestHomeTrial = undefined;
+  homeTrialAdvice.hidden = true;
   homeTrialAdvice.disabled = true;
   homeTrialTips.replaceChildren();
 }
@@ -1786,6 +1840,7 @@ async function compareHomeTrial(all) {
       });
       if (comparisonMode === key && suggest) {
         suggestHomeTrial = suggest;
+        homeTrialAdvice.hidden = false;
         homeTrialAdvice.disabled = false;
       }
       const row = makeElement("li", "");
@@ -1793,7 +1848,7 @@ async function compareHomeTrial(all) {
       homeTrialResults.append(row);
     }
     homeTrialStatus.textContent = all ? "Примерка слотов из режима «" + modes[key] + "» сверена с игровой сборкой каждого режима."
-      : "Примерка · " + modes[key];
+      : modes[key] + " · в игре → примерка";
   } catch (error) {
     console.error(error);
     if (version === homeTrialVersion) homeTrialStatus.textContent = "Сравнение прервалось. Попробуй ещё раз.";
