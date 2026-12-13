@@ -416,7 +416,10 @@ const battleFormulas = (() => {
         const tick = c * .25 * (1 + .08 * a) * expect(e, [1.7, .8, .9]);
         return { hit: tick * (b ? 1.35 : 1), chainHit: e !== 0 ? tick * (b ? .85 : 1) : undefined };
       }
-      case "implosion": return { hit: rising * expect(e, [1, 1.75, 1.15]), dotHit: e === 0 ? c * .3 : undefined };
+      case "implosion": {
+        const hit = rising * expect(e, [1, 1.75, 1.15]);
+        return { hit, coreHit: b ? hit * 1.3 : undefined, dotHit: e === 0 ? c * .3 : undefined };
+      }
       case "doom": {
         const hit = c * (1 + .12 * a);
         return { hit, splash: hit * .7, dotHit: e === 1 ? hit * .2 : undefined,
@@ -436,7 +439,10 @@ const battleFormulas = (() => {
       case "orbital-magic": return { hit: c * (1 + .1 * skill.ranks[2]) * expect(e, [.6, .8, .87]),
         extraHit: e === 1 ? .5 * damageLevel(level) : undefined };
       case "blink-strike": return { hit: rising * expect(e, [.8, 2, 1]) };
-      case "black-hole": return { hit: c * (1 + .08 * a) * expect(e, [.7, 1.8, 1]) };
+      case "black-hole": {
+        const hit = c * (1 + .08 * a) * expect(e, [.7, 1.8, 1]);
+        return { hit, coreHit: b ? hit * 1.25 : undefined };
+      }
       case "reflection": return { extraHit: c * (1 + .12 * a) * expect(e, [1.5, 1.5, 1]) };
       case "magic-shield": return { extraHit: e === 1 ? 2.5 * damageLevel(level) : undefined };
       case "time-warp": return { dotHit: e === 2 ? .25 * damageLevel(level) : undefined };
@@ -726,7 +732,7 @@ const battleFormulas = (() => {
       const duration = expect(evolution, [10, 4], 6 + ranks[2]);
       pulse(hit, Math.floor(duration / interval), interval, 0, ranks[1] ? 3 : 0, .25);
     } else if (id === "black-hole") {
-      pulse(hit * (ranks[1] ? 1.25 : 1), expect(evolution, [10, 4], 5), evolution === 0 ? .7 : 1);
+      pulse(hit, expect(evolution, [10, 4], 5), evolution === 0 ? .7 : 1);
     } else if (id === "blade-storm") {
       const duration = expect(evolution, [6, 4, 2.5], 4);
       const interval = evolution === 2 ? .25 : .5;
@@ -742,10 +748,11 @@ const battleFormulas = (() => {
     } else if (id === "fireball") {
       pulse(hit, 1, 0, .35);
       pulse(dotHit, 4, 1, 1.35);
+      pulse(burnHit, 3, 1, 1.35);
     } else if (id === "reflection" || id === "magic-shield" || id === "minor-heal") {
       // They react to a hit or to a broken shield.
     } else {
-      pulse(hit * (id === "implosion" && ranks[1] ? 1.3 : 1));
+      pulse(hit);
       if (id === "chain-lightning" && evolution === 2) pulse(extraHit, 2, .3, .3);
       if (id === "implosion") pulse(dotHit, 3, 1, 1);
       if (id === "time-warp") pulse(dotHit, 6, 1, 1);
@@ -759,21 +766,38 @@ const battleFormulas = (() => {
     return plan;
   }
 
-  const fullArea = new Set(["meteor", "blizzard", "black-hole", "blade-storm", "implosion", "echo-stomp"]);
+  const fullArea = new Set(["meteor", "blizzard", "black-hole", "blade-storm", "implosion", "echo-stomp", "orbital-magic"]);
 
   function practicePlan(spell, targets, target) {
+    targets = Math.max(1, Math.trunc(Number(targets)) || 1);
     const plan = hitPlan(spell);
-    const { skill: { id, ranks, evolution }, hit, splash, chainHit, extraHit } = spell;
+    const { skill: { id, ranks, evolution }, hit, splash, chainHit, extraHit, pierceHit, coreHit } = spell;
     const neighbors = targets - 1;
     const add = (damage, delay) => {
       if (damage > 0) plan.push({ damage, delay });
     };
 
-    if (neighbors && fullArea.has(id)) {
+    if (id === "orbital-magic") {
+      // The client gives two extra hits per target for evolution e2.
+      // Count the area contacts for every selected target, then add those hits.
       for (const event of plan) event.damage *= targets;
+      if (extraHit > 0) {
+        add(extraHit * targets, 1.5);
+        add(extraHit * targets, 3);
+      }
+    } else if (fullArea.has(id)) {
+      for (const event of plan) event.damage *= targets;
+      // The client applies these bonuses only inside the central radius.
+      // With count-only targets, reserve the bonus for one central target.
+      if (id === "implosion" && coreHit > hit) {
+        const impact = plan.find(event => event.delay === 0);
+        if (impact) impact.damage += coreHit - hit;
+      } else if (id === "black-hole" && coreHit > hit) {
+        for (const event of plan) event.damage += coreHit - hit;
+      }
     } else if (neighbors && id === "chain-lightning") {
       const chainLength = 5 + ranks[2] + (evolution === 0 ? 5 : 0);
-      const retention = .85 + (ranks[3] ? .07 : 0) + (evolution === 0 ? .05 : 0);
+      const retention = evolution === 0 ? .9 : ranks[3] ? .92 : .85;
       for (let hop = 1; hop < Math.min(targets, chainLength); hop++) {
         add(chainHit * retention ** hop, 0);
       }
@@ -798,6 +822,11 @@ const battleFormulas = (() => {
       for (const [index, event] of plan.entries()) {
         const direct = Math.min(targets, ranks[3] && index === plan.length - 1 ? 8 : 3);
         event.damage *= direct;
+        // One line-piercing target is supported by the client formula.
+        event.damage += (pierceHit ?? 0) * Math.min(1, Math.max(0, targets - direct));
+        // The count-only model cannot resolve overlapping splash circles.
+        // Count one conservative splash contribution per neighbouring target.
+        event.damage += (splash ?? 0) * neighbors;
       }
     } else if (neighbors && id === "blink-strike" && evolution === 0) {
       for (let jump = 1; jump < Math.min(targets, 3); jump++) add(hit, .18 * jump);
