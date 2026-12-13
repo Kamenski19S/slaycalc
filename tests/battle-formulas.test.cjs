@@ -110,8 +110,9 @@ test("Magic Missile e2 damage and mana multipliers match the client", () => {
 test("Magic Missile e1 and e3 add the client-defined secondary targets", () => {
   const e1 = cast("magic-missile", [0, 0, 0, 0, 0, 0], "e1", 3);
   const e3 = cast("magic-missile", [0, 0, 0, 0, 0, 0], "e3", 3);
-  assert.ok(Math.abs(e1.plan[0].damage / e1.hit - 1.9) < 1e-10);
-  assert.ok(Math.abs(e3.plan[0].damage / e3.hit - 1.7) < 1e-10);
+  const total = plan => plan.reduce((sum, event) => sum + event.damage, 0);
+  assert.ok(Math.abs(total(e1.plan) / e1.hit - 1.9) < 1e-10);
+  assert.ok(Math.abs(total(e3.plan) / e3.hit - 1.7) < 1e-10);
 });
 
 test("Frozen Orb piercing width matches the current client", () => {
