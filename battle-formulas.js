@@ -705,7 +705,7 @@ const battleFormulas = (() => {
   }
 
   function hitPlan(spell) {
-    const { skill, hit, dotHit, extraHit, evoExtraHit } = spell;
+    const { skill, hit, dotHit, burnHit, extraHit, evoExtraHit } = spell;
     const { id, evolution, ranks } = skill;
     const plan = [];
     const pulse = (amount, count = 1, interval = 0, delay = 0, every = 0, premium = 0) => {
