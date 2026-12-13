@@ -93,3 +93,28 @@ test("Orbital Magic counts area damage and both evolution extra hits", () => {
   const total = plan => plan.reduce((sum, event) => sum + event.damage, 0);
   assert.ok(Math.abs(total(three.plan) / total(one.plan) - 3) < 1e-10);
 });
+
+test("Arcane Beam uses the live secondary-target ratio and e3 channel length", () => {
+  const spell = cast("arcane-beam", [2, 1, 0, 0, 0, 0], "e3", 2);
+  assert.equal(spell.plan.length, 20);
+  assert.ok(Math.abs(spell.chainHit / spell.hit - 0.85 / 1.35) < 1e-10);
+});
+
+test("Magic Missile e2 damage and mana multipliers match the client", () => {
+  const base = cast("magic-missile", [0, 0, 0, 0, 0, 0]);
+  const e2 = cast("magic-missile", [0, 0, 0, 0, 0, 0], "e2");
+  assert.ok(Math.abs(e2.hit / base.hit - 1.8) < 1e-10);
+  assert.ok(Math.abs(e2.mana / base.mana - 1.25) < 1e-10);
+});
+
+test("Magic Missile e1 and e3 add the client-defined secondary targets", () => {
+  const e1 = cast("magic-missile", [0, 0, 0, 0, 0, 0], "e1", 3);
+  const e3 = cast("magic-missile", [0, 0, 0, 0, 0, 0], "e3", 3);
+  assert.ok(Math.abs(e1.plan[0].damage / e1.hit - 1.9) < 1e-10);
+  assert.ok(Math.abs(e3.plan[0].damage / e3.hit - 1.7) < 1e-10);
+});
+
+test("Frozen Orb piercing width matches the current client", () => {
+  const data = fs.readFileSync(path.join(__dirname, "..", "spell-data.js"), "utf8");
+  assert.match(data, /set\("pierceWidth", 1\.4\)/);
+});
