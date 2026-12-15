@@ -704,8 +704,8 @@ const battleFormulas = (() => {
     };
   }
 
-  function hitPlan(spell) {
-    const { skill, hit, dotHit, burnHit, extraHit, evoExtraHit } = spell;
+  function hitPlan(spell, central = true) {
+    const { skill, hit, coreHit, dotHit, burnHit, extraHit, evoExtraHit } = spell;
     const { id, evolution, ranks } = skill;
     const plan = [];
     const pulse = (amount, count = 1, interval = 0, delay = 0, every = 0, premium = 0) => {
@@ -732,7 +732,7 @@ const battleFormulas = (() => {
       const duration = expect(evolution, [10, 4], 6 + ranks[2]);
       pulse(hit, Math.floor(duration / interval), interval, 0, ranks[1] ? 3 : 0, .25);
     } else if (id === "black-hole") {
-      pulse(hit, expect(evolution, [10, 4], 5), evolution === 0 ? .7 : 1);
+      pulse(central ? (coreHit ?? hit) : hit, expect(evolution, [10, 4], 5), evolution === 0 ? .7 : 1);
     } else if (id === "blade-storm") {
       const duration = expect(evolution, [6, 4, 2.5], 4);
       const interval = evolution === 2 ? .25 : .5;
@@ -752,7 +752,7 @@ const battleFormulas = (() => {
     } else if (id === "reflection" || id === "magic-shield" || id === "minor-heal") {
       // They react to a hit or to a broken shield.
     } else {
-      pulse(hit);
+      pulse(central && id === "implosion" ? (coreHit ?? hit) : hit);
       if (id === "chain-lightning" && evolution === 2) pulse(extraHit, 2, .3, .3);
       if (id === "implosion") pulse(dotHit, 3, 1, 1);
       if (id === "time-warp") pulse(dotHit, 6, 1, 1);
@@ -761,6 +761,7 @@ const battleFormulas = (() => {
         plan.length = 0;
         const interval = evolution === 0 ? .5 : .75;
         pulse(hit, Math.floor(12 / interval), interval, interval, ranks[3] ? 4 : 0, .4);
+        if (extraHit > 0) { pulse(extraHit, 1, 0, 1.5); pulse(extraHit, 1, 0, 3); }
       }
     }
     return plan;
@@ -770,7 +771,7 @@ const battleFormulas = (() => {
 
   function practicePlan(spell, targets, target) {
     targets = Math.max(1, Math.trunc(Number(targets)) || 1);
-    const plan = hitPlan(spell);
+    const plan = hitPlan(spell, false);
     const { skill: { id, ranks, evolution }, hit, splash, chainHit, extraHit, pierceHit, coreHit } = spell;
     const neighbors = targets - 1;
     const add = (damage, delay) => {
@@ -781,10 +782,6 @@ const battleFormulas = (() => {
       // The client gives two extra hits per target for evolution e2.
       // Count the area contacts for every selected target, then add those hits.
       for (const event of plan) event.damage *= targets;
-      if (extraHit > 0) {
-        add(extraHit * targets, 1.5);
-        add(extraHit * targets, 3);
-      }
     } else if (fullArea.has(id)) {
       for (const event of plan) event.damage *= targets;
       // The client applies these bonuses only inside the central radius.
@@ -1009,7 +1006,7 @@ const battleFormulas = (() => {
       fight.curseUntil = now + spell.duration;
       fight.curseMultiplier = 1 + (target.boss ? spell.vulnBoss : spell.vuln) / 100;
     }
-    const boost = overflowMultiplier(build.overflow, manaRatio);
+    const boost = weaponSpells.has(id) ? 1 : overflowMultiplier(build.overflow, manaRatio);
     const plan = target.night ? spell.nightPlan : spell.plan;
     const echoes = plan.length ? echoPackets(fight.echo, fight, id, now) : [];
     const impacts = [{ delay: 0, share: 1 }, ...echoes];
@@ -1547,7 +1544,7 @@ const battleFormulas = (() => {
         if (fight) castAtTarget(fight, spell, now, step, interval, mana / build.usableMana, build, battleTarget);
         if (duel?.journal && now < 10) duel.journal.push({ time: now, type: "cast", skill: id });
         if (practiceTargets && spell.plan.length) {
-          const boost = overflowMultiplier(build.overflow, mana / build.usableMana);
+          const boost = weaponSpells.has(id) ? 1 : overflowMultiplier(build.overflow, mana / build.usableMana);
           const impacts = [{ delay: 0, share: 1 }, ...echoPackets(practiceEcho, echoState, id, now)];
           for (const event of spell.plan) for (const impact of impacts) {
             if (now + event.delay + impact.delay < duration) spell.practiceDamage += event.damage * boost * impact.share;
