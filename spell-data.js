@@ -138,7 +138,7 @@ const spellCatalog = (() => {
       { hit: 607394.351, range: 10, volleys: 8, interval: .5, targets: 3, lastTargets: 3, searchRadius: 7, mana: 145055.627, cd: 2.716 },
       { hit: 1006735.523/1.1, cd: 2.268 }, [
         [damage("Острый лёд", 1.1, 1.2, "hit"),
-          node("Пробивающие осколки", "Пробивает ещё одну цель на 60% урона осколка", derive("pierceHit", "hit", .6), set("pierceTargets", 1), set("pierceRange", 5), set("pierceWidth", 2.8))],
+          node("Пробивающие осколки", "Пробивает ещё одну цель на 60% урона осколка", derive("pierceHit", "hit", .6), set("pierceTargets", 1), set("pierceRange", 5), set("pierceWidth", 1.4))],
         [node("Долгое ядро", "Добавляет по одному выпуску осколков за ранг", add("volleys", 1, 2)),
           node("Последний раскол", "Последний выпуск поражает до восьми целей", set("lastTargets", 8))],
         [saveMana("Устойчивая орбита"), faster("Быстрый повтор", 31/35)],
