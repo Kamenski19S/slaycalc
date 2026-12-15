@@ -172,3 +172,23 @@ test("Mana Overflow boosts magical but not physical spells in count-only practic
     else assert.ok(boosted > base);
   }
 });
+
+
+test("Tower guardian does not replay missed attacks in a burst after freeze", () => {
+  const magic = [{ id: "freeze", level: 20, mastery: [2,1,0,0,0,0], evolution: "e1", clanTowerSlot: 1 }];
+  const b = formulas.loadout({ combat: { ...combat, maxHp: 1e9, damage: 0 }, magic }, "clanTowerSlot");
+  const enemy = formulas.clanTarget({ clan: "tower", clanFloor: 1 });
+  const result = formulas.stationaryRun(b, enemy, 1.8);
+  assert.equal(result.spells[0].casts, 1);
+  assert.equal(result.fight.enemyHits, 1);
+});
+
+test("Clan boss mana spend includes emergency barrier activation", () => {
+  const magic = [{ id: "emergency-barrier", level: 20, evolution: "e3", clanBossSlot: 1 }];
+  const b = formulas.loadout({ combat: { ...combat, manaPerSecond: 0, damage: 0 }, magic }, "clanBossSlot");
+  const enemy = { ...target, boss: true, clan: "boss", health: 1e9, attackInterval: 1, receivedHit: 8000 };
+  const result = formulas.stationaryRun(b, enemy, .5);
+  assert.equal(result.fight.enemyHits, 1);
+  assert.equal(result.spent, b.usableMana * .15);
+  assert.equal(result.mana, b.usableMana - result.spent);
+});
