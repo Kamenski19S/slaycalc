@@ -8,13 +8,13 @@
   <link rel="preload" as="image" href="./slay-calc-gate.webp" media="(prefers-reduced-motion: no-preference)">
   <link rel="stylesheet" href="./styles.css?v=silver-spell-picker">
   <script defer src="./spell-data.js?v=spell-catalog"></script>
-  <script defer src="./battle-formulas.js?v=auras-20261215"></script>
+  <script defer src="./battle-formulas.js?v=mob-cap-50"></script>
   <script defer src="./compact-select.js?v=silver-spell-picker"></script>
   <script defer src="./spell-calculator.js?v=remembered-spells"></script>
   <script defer src="./champions.js?v=auras-20261215"></script>
-  <script defer src="./build-advice.js?v=remembered-spells"></script>
-  <script defer src="./dungeon-simulator.js?v=auras-20261215"></script>
-  <script defer src="./app.js?v=remembered-spells"></script>
+  <script defer src="./build-advice.js?v=mob-cap-50"></script>
+  <script defer src="./dungeon-simulator.js?v=mob-cap-50"></script>
+  <script defer src="./app.js?v=mob-cap-50"></script>
 </head>
 <body data-screen="home">
   <div class="splash" id="splash" aria-hidden="true" hidden>
@@ -90,6 +90,10 @@
                   <button class="text-button" type="button" aria-pressed="false" data-targets="3" aria-label="3 цели">3</button>
                   <button class="text-button" type="button" aria-pressed="false" data-targets="5" aria-label="5 целей">5</button>
                   <button class="text-button" type="button" aria-pressed="false" data-targets="10" aria-label="10 целей">10</button>
+                  <button class="text-button" type="button" aria-pressed="false" data-targets="20" aria-label="20 целей">20</button>
+                  <button class="text-button" type="button" aria-pressed="false" data-targets="30" aria-label="30 целей">30</button>
+                  <button class="text-button" type="button" aria-pressed="false" data-targets="40" aria-label="40 целей">40</button>
+                  <button class="text-button" type="button" aria-pressed="false" data-targets="50" aria-label="50 целей">50</button>
                 </div>
                 <span>60 с без ответных ударов</span>
               </div>
@@ -97,7 +101,7 @@
                 <p id="rotation-outcome"></p>
                 <p id="rotation-mana" class="analysis-note" hidden></p>
               </div>
-              <p class="analysis-note" id="rotation-group-note" hidden>Группа учитывается в этой таблице. В разборе боя ниже — один противник.</p>
+              <p class="analysis-note" id="rotation-group-note" hidden></p>
               <div class="spell-results rotation-results">
                 <table aria-label="Вклад заклинаний за минуту">
                   <thead><tr><th scope="col">Заклинание</th><th scope="col">Урон за раз</th><th scope="col">Раз в мин.</th><th scope="col">Урон в мин.</th></tr></thead>
@@ -169,13 +173,17 @@
                 <button class="text-button" type="button" data-frontier-targets="3" aria-pressed="false" aria-label="3 цели на Рубеже">3</button>
                 <button class="text-button" type="button" data-frontier-targets="5" aria-pressed="true" aria-label="5 целей на Рубеже">5</button>
                 <button class="text-button" type="button" data-frontier-targets="10" aria-pressed="false" aria-label="10 целей на Рубеже">10</button>
+                <button class="text-button" type="button" data-frontier-targets="20" aria-pressed="false" aria-label="20 целей на Рубеже">20</button>
+                <button class="text-button" type="button" data-frontier-targets="30" aria-pressed="false" aria-label="30 целей на Рубеже">30</button>
+                <button class="text-button" type="button" data-frontier-targets="40" aria-pressed="false" aria-label="40 целей на Рубеже">40</button>
+                <button class="text-button" type="button" data-frontier-targets="50" aria-pressed="false" aria-label="50 целей на Рубеже">50</button>
                 <button class="text-button" type="button" data-advice="shortage">Подобрать заклинания</button>
               </div>
               <div id="story-options" hidden>
                 <div class="catalog-fields">
                   <label>Глава <select id="story-chapter"></select></label>
                   <label>Круг <select id="story-circle"><option value="1">I</option><option value="2">II</option><option value="3">III</option><option value="4" selected>IV</option></select></label>
-                  <label>Врагов в группе <input id="story-count" type="number" min="1" max="30" value="20"></label>
+                  <label>Врагов в группе <input id="story-count" type="number" min="1" max="50" value="20"></label>
                   <label>Максимум групп <input id="story-packs" type="number" min="1" max="5" value="3"></label>
                   <label>Время подхода, с <input id="story-time" type="number" min="5" max="120" value="22"></label>
                 </div>
@@ -238,7 +246,7 @@
               <details class="fold" id="night-settings" hidden>
                 <summary>Параметры Бесконечной ночи</summary>
                 <div class="catalog-fields">
-                  <label>Мобов в группе <input id="night-pack-size" type="number" min="1" max="12" inputmode="numeric" disabled></label>
+                  <label>Мобов в группе <input id="night-pack-size" type="number" min="1" max="50" inputmode="numeric" disabled></label>
                   <label>Новая группа каждые, с <input id="night-pack-interval" type="number" min="1" max="60" step="any" inputmode="decimal" disabled></label>
                 </div>
                 <p class="analysis-note">Укажи игровое время с кнопки «Начать с», например 23:23,920. Пустое поле запускает расчёт с начала. Состав и темп групп оценочные.</p>
@@ -412,7 +420,7 @@
               <summary>Условия забега</summary>
               <div class="catalog-fields">
                 <label>Тактика <select id="dungeon-tactic"><option value="mobile">В движении</option><option value="direct">Стоя в бою</option></select></label>
-                <label>Врагов в группе <input id="dungeon-pack" type="number" min="1" max="20" step="1" value="10" inputmode="numeric" aria-describedby="dungeon-pack-hint" required></label>
+                <label>Врагов в группе <input id="dungeon-pack" type="number" min="1" max="50" step="1" value="10" inputmode="numeric" aria-describedby="dungeon-pack-hint" required></label>
                 <label>Группа каждые, с <input id="dungeon-interval" type="number" min="3" max="60" step="1" value="10" inputmode="numeric" required></label>
                 <label id="dungeon-boss-field">Вход к Демону, мин <input id="dungeon-boss-time" type="number" min="1" max="9" step="1" value="4" inputmode="numeric" required></label>
                 <label id="dungeon-chests-field">Ящиков до Демона <input id="dungeon-chests" type="number" min="0" max="40" step="1" value="0" inputmode="numeric" required></label>

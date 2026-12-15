@@ -7,8 +7,8 @@ const dungeonSimulator = (() => {
   const base = Math.floor(Math.sqrt(Math.round(balance * 4096 ** 2))) / 4096;
   const duration = 600;
   const crowdRules = {
-    mine: { min: 1, max: 20, defaultSize: 10 },
-    tomb: { min: 15, max: 30, defaultSize: 20 },
+    mine: { min: 1, max: battleFormulas.maxMobCount, defaultSize: 10 },
+    tomb: { min: 15, max: battleFormulas.maxMobCount, defaultSize: 20 },
   };
   const bosses = [
     { time: 360, name: "Некромант", hp: 29.4, power: 1.275, defense: 1.4 },

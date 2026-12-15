@@ -145,7 +145,7 @@ const buildAdvice = (() => {
     const change = (spell, level) => "«" + name(spell.id) + "» до " + level + "-го уровня";
     if (best) return "Прокачай " + change(best.spell, best.level) + ". " + outcomeText(best.run);
     // Limit combination checks to equipped spells whose individually tested level 20 gives the best result.
-    const score = ({ estimate }) => (context.calculation.target.titan || context.calculation.target.night)
+    const score = ({ estimate }) => (context.calculation.target.titan || (context.calculation.target.night && !context.calculation.target.wavePack))
       ? estimate.duration : (estimate.outcome === "timeout" ? 1 : 0) - estimate.fight.bossHp / estimate.fight.enemyMaxHp;
     const candidates = atMax.sort((a, b) => score(b) - score(a)).slice(0, 4);
     for (const [index, { spell }] of candidates.entries()) {
@@ -252,6 +252,10 @@ const buildAdvice = (() => {
 
   function fieldScore(run, target) {
     if (!run.fight) return [-waits(run), practiceDamage(run)];
+    if (target.wavePack) {
+      if (run.outcome === "victory") return [2, -run.duration];
+      return [Number(run.outcome === "timeout"), run.fight.nightKills, run.duration];
+    }
     if (target.night) return [run.duration];
     if (target.titan) return [run.duration, run.fight.damageDealt];
     const hpRemoved = 1 - run.fight.bossHp / run.fight.enemyMaxHp;
@@ -266,13 +270,14 @@ const buildAdvice = (() => {
       return "В проверке сборки число задержек " + waits(original) + " → " + waits(run) +
         ". Урон магии " + signed(damage) + ".";
     }
-    if (target.titan || target.night) {
+    if (target.titan || (target.night && !target.wavePack)) {
       const time = run.duration - original.duration;
       return "В модели " + sec(run.duration) + " выживания (" + signed(time) + " с)." +
         (target.titan ? " Урон Титану " + signed(run.fight.damageDealt - original.fight.damageDealt) + "." : "");
     }
     if (run.outcome === "victory") return "Победа в модели за " + sec(run.duration) +
       (original.outcome === "victory" ? " (" + signed(run.duration - original.duration) + " с)." : ".");
+    if (target.wavePack) return "В модели побеждено " + run.fight.nightKills + " из " + target.nightPackSize + " мобов.";
     const health = new Intl.NumberFormat("ru", { style: "percent", maximumFractionDigits: 2 });
     return "В модели герой продержался " + sec(run.duration) + " (" + signed(run.duration - original.duration) +
       " с). У цели осталось " + health.format(run.fight.bossHp / run.fight.enemyMaxHp) + " HP.";
@@ -475,7 +480,8 @@ const buildAdvice = (() => {
     if (result.outcome === "survived") advice.push("Герой выдержал весь прогон.");
     else if (result.outcome === "victory") advice.push("Ты выиграл этот бой.");
     else if (target.titan) advice.push("Проклятие остановило попытку раньше 3 минут.");
-    else if (target.night) advice.push(result.fight.fatal.source === "Молния"
+    else if (target.wavePack) advice.push("Побеждено " + result.fight.nightKills + " из " + target.nightPackSize + " мобов.");
+    else if (target.night) advice.push(result.fight.fatal?.source === "Молния"
       ? "Герой погиб от молнии. Для этого сценария сравни защиту от входящего урона, щиты и лечение."
       : "Герой погиб от удара моба. Проверь, продержится ли он дольше со щитом или контролем.");
     else if (result.outcome === "defeat") advice.push("Герой погиб от удара врага прежде, чем успел добить его.");
@@ -778,7 +784,8 @@ const buildAdvice = (() => {
   }
 
   async function spellAdvice(context, simulate, isCurrent) {
-    const nightDefeat = context.calculation.target.night && context.result.outcome === "defeat";
+    const { target } = context.calculation;
+    const nightDefeat = target.night && !target.wavePack && context.result.outcome === "defeat";
     const options = await modeSpellAdvice(context, simulate, isCurrent, nightDefeat);
     if (!isCurrent()) return [];
     if (nightDefeat) return [...await nightSurvivalAdvice(context, simulate, isCurrent), ...options];
