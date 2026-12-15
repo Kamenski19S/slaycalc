@@ -176,6 +176,18 @@ input, select, .compact-select { background: var(--bg); color: var(--text); bord
 .compact-option[data-equipped], .compact-select span[data-equipped] { color: #e5c4ff; font-weight: 650; }
 .compact-option[aria-selected="true"]::after { content: "✓"; flex: none; }
 .compact-option[aria-disabled="true"] { opacity: .55; cursor: default; }
+.compact-options[data-trial-spells] {
+  background: linear-gradient(145deg, #464c56, #343943);
+  border-color: #b5bfce;
+}
+.compact-options[data-trial-spells] .compact-option {
+  color: #fff;
+  border-bottom-color: #728091;
+}
+.compact-options[data-trial-spells] .compact-option[data-active],
+.compact-options[data-trial-spells] .compact-option:not([aria-disabled="true"]):hover { background: #555e6b; }
+.compact-options[data-trial-spells] .compact-option[data-trial-equipped] { color: #ffe194; font-weight: 650; }
+.compact-options[data-trial-spells] .compact-option[aria-disabled="true"] { opacity: 1; }
 .mode-slots { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.7rem), 1fr)); gap: .23rem; margin-top: .32rem; }
 .mode-slots:empty { display: none; }
 .slot-card { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: .24rem; min-height: 1.85rem; padding: .12rem .22rem; overflow-wrap: anywhere; border: 1px solid var(--line); border-radius: .38rem; color: var(--text); background: var(--bg); text-align: left; font-size: .81rem; }

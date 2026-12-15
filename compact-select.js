@@ -77,6 +77,7 @@ const compactSelects = (() => {
       row.className = "compact-option";
       row.textContent = option.label;
       row.dataset.index = option.index;
+      row.toggleAttribute("data-trial-equipped", option.hasAttribute("data-trial-equipped"));
       if (option.hasAttribute("data-equipped")) {
         row.dataset.equipped = "";
         row.setAttribute("aria-description", "В сборке");
@@ -88,6 +89,7 @@ const compactSelects = (() => {
     });
     list.setAttribute("aria-label", button.getAttribute("aria-label"));
     list.toggleAttribute("data-spell-catalog", select.id === "spell-select");
+    list.toggleAttribute("data-trial-spells", select.hasAttribute("data-trial-spells"));
     list.replaceChildren(...rows);
     list.hidden = false;
     list.style.maxHeight = "";

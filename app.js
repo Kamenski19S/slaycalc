@@ -1827,6 +1827,7 @@ function renderHomeTrial() {
   const rows = Array.from({ length: 10 }, (_, index) => {
     const slot = index + 1;
     const { label, select } = arenaSelect(String(slot), options);
+    select.dataset.trialSpells = "";
     label.querySelector(".compact-select").setAttribute("aria-label", "Заклинание в слоте " + slot);
     const level = document.createElement("input");
     level.type = "number";
@@ -1884,6 +1885,7 @@ function renderHomeTrial() {
       select.value = identity(item) ?? "";
       for (const [index, option] of [...select.options].entries()) {
         const owner = owners.get(option.value);
+        option.toggleAttribute("data-trial-equipped", owner !== undefined);
         option.disabled = owner !== undefined && owner !== slot;
         const text = options[index][1] + (option.disabled ? " · слот " + owner : "");
         if (option.text !== text) option.text = text;
