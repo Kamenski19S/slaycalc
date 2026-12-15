@@ -183,6 +183,9 @@ function syncDungeonMode() {
   document.querySelector("#dungeon-pack-hint").textContent = tomb
     ? "Гробница · " + min + "–" + max + " врагов в группе."
     : "Шахта · " + min + "–" + max + " врагов в группе.";
+  document.querySelector("#dungeon-boss-lineup").textContent = tomb
+    ? "Некромант — 6-я минута, Каменный гигант — 7-я, Кристальный голем — 8-я."
+    : "Пепельный Демон появляется при входе в его комнату.";
   document.querySelector("#dungeon-boss-field").hidden = tomb;
   document.querySelector("#dungeon-boss-time").disabled = tomb;
   dungeonChests.closest("label").hidden = tomb;
@@ -191,7 +194,7 @@ function syncDungeonMode() {
   dungeonCrystals.disabled = !tomb;
   document.querySelector("#dungeon-card-hint").textContent = tomb
     ? "Карты открываются за опыт от врагов и подобранных кристаллов. Доля подбора влияет на частоту выбора."
-    : "Карты открываются за опыт. Ящики по пути дают по 1–10 кристаллов, в прогоне они подбираются до встречи с Демоном.";
+    : "Карты открываются за опыт. Ящики по пути дают по 1–10 кристаллов, в прогоне они подбираются до встречи с Пепельным Демоном.";
 }
 
 function renderDungeonRun(config, selected, ranked) {

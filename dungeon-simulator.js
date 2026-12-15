@@ -11,11 +11,12 @@ const dungeonSimulator = (() => {
     tomb: { min: 15, max: battleFormulas.maxMobCount, defaultSize: 20 },
   };
   const bosses = [
-    { time: 360, name: "Некромант", hp: 29.4, power: 1.275, defense: 1.4 },
-    { time: 420, name: "Каменный гигант", hp: 58.8, power: 1.45, defense: 1.15, mres: 1.75 },
-    { time: 480, name: "Кристальный голем", hp: 58.8, power: 1.45, defense: 1.75, mres: 1.15 },
+    { time: 360, id: "necromancer", hp: 29.4, power: 1.275, defense: 1.4 },
+    { time: 420, id: "stone_giant", hp: 58.8, power: 1.45, defense: 1.15, mres: 1.75 },
+    { time: 480, id: "golem", hp: 58.8, power: 1.45, defense: 1.75, mres: 1.15 },
   ];
-  const demon = { name: "Демон", hp: 67.6, power: .972, defense: 1.3 };
+  const demon = { id: "demon", hp: 67.6, power: .972, defense: 1.3 };
+  const bossMechanics = new Map(battleFormulas.waveBosses.map(boss => [boss.id, boss]));
   const recover = new Set(["minor-heal", "magic-shield", "reflection"]);
   const levelOnly = new Set(["mana-overflow", "arcane-echo", "emergency-barrier"]);
   const support = new Set(["freeze", "time-warp", "curse", "berserk"]);
@@ -86,7 +87,7 @@ const dungeonSimulator = (() => {
         (mode === "mine" && boss ? 1.5 : 1),
       defense: defense * (boss?.defense ?? 1), mres: defense * (boss?.mres ?? boss?.defense ?? 1),
       hitRating: mode === "tomb" ? 8 * strength ** .4 : 8,
-      dodgeRating: mode === "tomb" ? 4 * strength ** .4 : boss ? 0 : 4,
+      dodgeRating: bossMechanics.get(boss?.id)?.noDodge ? 0 : mode === "tomb" ? 4 * strength ** .4 : 4,
       luck: mode === "tomb" ? 2 * strength ** .4 : boss ? 0 : 2,
     };
   }
@@ -185,6 +186,7 @@ const dungeonSimulator = (() => {
     let reflect, reflectUntil = 0, berserkUntil = 0, berserkAttackSpeed = 0;
     const echoState = {};
     let nextWeapon = 0, nextPack = 0, experience = 0, upgrades = 0, revives = 2, resumeAt = 0;
+    let heroDisabledUntil = 0, heroSlowedUntil = 0;
     let openedChests = 0, chestCrystals = 0, magicCards = 0, firstChoice;
     const plannedChests = config.mode === "mine" ? config.chests ?? 0 : 0;
     const chestInterval = config.bossTime / (plannedChests + 1);
@@ -193,13 +195,29 @@ const dungeonSimulator = (() => {
     const ready = new Map(), events = new Map(), delays = new Set(), spellSpend = new Map();
     const timings = config.mode === "tomb" ? bosses : [{ ...demon, time: config.bossTime }];
     const stepSeconds = .25;
-    const spawn = (stats, boss) => {
+    const spawn = (stats, boss, summoner) => {
       const hp = stats.health * (boss ? 1 : .85 + random() * .3);
-      state.enemies.push({ target: stats, hp, maxHp: hp, boss, attackAt: time + 1 + random(), blockedUntil: 0 });
+      const enemy = { target: stats, hp, maxHp: hp, boss, summoner, attackAt: time + 1 + random(), blockedUntil: 0 };
+      if (boss) {
+        const mechanics = bossMechanics.get(boss.id);
+        enemy.attacks = mechanics.attacks.map(attack => ({ ...attack, next: time + attack.first }));
+        enemy.impacts = [];
+        enemy.recovery = 0;
+        enemy.pillars = mechanics.pillars;
+        enemy.pillarAt = time + (mechanics.pillars?.first ?? Infinity);
+        enemy.summons = mechanics.summons;
+        enemy.summonAt = time + (mechanics.summons?.first ?? Infinity);
+        enemy.melee = boss.id === "demon" ? 1 : mechanics.melee;
+      }
+      state.enemies.push(enemy);
     };
     const inflict = (enemy, damage) => {
       if (!(enemy.hp > 0) || !(damage > 0)) return;
       const vulnerability = time < (enemy.vulnerableUntil ?? 0) ? enemy.vulnerability : 1;
+      if (enemy.pillarHp > 0) {
+        enemy.pillarHp = Math.max(0, enemy.pillarHp - damage);
+        return;
+      }
       const actual = Math.min(enemy.hp, damage * vulnerability);
       enemy.hp -= actual;
       if (!enemy.hp) {
@@ -208,6 +226,73 @@ const dungeonSimulator = (() => {
         if (config.mode === "tomb" && random() < crystalShare) experience += enemy.boss ? 24 : 1;
       }
     };
+
+    function receiveHit(enemy, target, avoid, spell) {
+      if (random() < avoid) return;
+      let hit = battleFormulas.incomingHit(state.build, target, Boolean(spell)) * (.8 + .4 * random());
+      if (time < (enemy.weakenedUntil ?? 0)) hit *= enemy.boss ? .85 : .55;
+      if (time < berserkUntil && enemy.boss) hit *= .85;
+      if (time < reflectUntil) {
+        hit *= 1 - reflect.reduction / 100;
+        if (reflect.pool > 0) {
+          const bounced = Math.min(reflect.pool, reflect.cap, hit * reflect.reflect / 100 + (reflect.extraHit ?? 0));
+          reflect.pool -= bounced;
+          inflict(enemy, bounced);
+        }
+      }
+      const block = Math.min(shield, hit);
+      shield -= block;
+      state.hp -= hit - block;
+      if (spell?.stun) heroDisabledUntil = Math.max(heroDisabledUntil, time + spell.stun);
+      if (spell?.slow) heroSlowedUntil = Math.max(heroSlowedUntil, time + spell.slow);
+      const barrier = state.build.skills.find(entry => entry.id === "emergency-barrier");
+      if (barrier && state.hp > 0 && time >= barrierAt) {
+        const shieldSpell = battleFormulas.calculate(barrier, state.build, enemy.target);
+        if (state.hp < combat.maxHp * shieldSpell.threshold / 100) {
+          shield = Math.max(shield, shieldSpell.shield);
+          shieldUntil = time + 6;
+          barrierAt = time + shieldSpell.icd;
+        }
+      }
+    }
+
+    function stepBoss(enemy, inRange, avoid) {
+      if (time >= enemy.blockedUntil && time >= enemy.recovery) {
+        if (time >= enemy.pillarAt && !(enemy.pillarHp > 0)) {
+          const { amount, hpShare, period } = enemy.pillars;
+          enemy.pillarHp = enemy.maxHp * amount * hpShare;
+          enemy.pillarAt = time + period;
+          enemy.recovery = time + .5;
+        } else {
+          const spell = enemy.attacks.find(attack => time >= attack.next && (!attack.near || inRange) && (!attack.far || !inRange));
+          if (spell) {
+            spell.next = time + spell.period;
+            enemy.recovery = time + Math.max(.5, spell.travel ?? 0);
+            for (let tick = 0; tick < (spell.ticks ?? 1); tick++) {
+              enemy.impacts.push({ spell, at: time + (spell.travel ?? 0) + tick * (spell.tickInterval ?? 1) });
+            }
+          } else if (time >= enemy.summonAt) {
+            const living = state.enemies.filter(other => other.summoner === enemy && other.hp > 0).length;
+            const { count, cap, period } = enemy.summons;
+            if (living + count <= cap) {
+              const stats = enemyStats(config.mode, config.depth, time);
+              const spearman = { ...stats, health: stats.health * .85, attackPower: stats.attackPower * 1.1 };
+              for (let index = 0; index < count; index++) spawn(spearman, undefined, enemy);
+              enemy.summonAt = time + period;
+              enemy.recovery = time + .5;
+            }
+          }
+        }
+      }
+      enemy.impacts = enemy.impacts.filter(({ spell, at }) => {
+        if (at > time) return true;
+        if (state.hp > 0 && enemy.hp > 0 && (!spell.near || inRange)) {
+          const hit = { ...enemy.target, attackPower: enemy.target.attackPower * spell.power };
+          receiveHit(enemy, hit, avoid, spell);
+        }
+        return false;
+      });
+    }
 
     for (let step = 0; step < duration / stepSeconds; step++) {
       time = step * stepSeconds;
@@ -250,7 +335,8 @@ const dungeonSimulator = (() => {
       const target = state.enemies.find(enemy => enemy.boss) ?? state.enemies[0];
       if (!target) continue;
       const inRange = random() < tactic.contact;
-      if (inRange && time >= nextWeapon) {
+      const canAct = time >= heroDisabledUntil;
+      if (canAct && inRange && time >= nextWeapon) {
         const amount = battleFormulas.dungeonWeapon(build, target.target) * (.8 + .4 * random());
         inflict(target, amount);
         state.hp = Math.min(combat.maxHp, state.hp + amount * combat.lifeStealRatio);
@@ -262,7 +348,7 @@ const dungeonSimulator = (() => {
       if (!cache) state.spellCache.set(target.target, cache = new Map());
       for (const skill of build.skills) {
         const { id } = skill;
-        if (!(target.hp > 0) || time < (ready.get(id) ?? 0) || (!recover.has(id) && !inRange)) continue;
+        if (!canAct || !(target.hp > 0) || time < (ready.get(id) ?? 0) || (!recover.has(id) && !inRange)) continue;
         if (id === "minor-heal" && state.hp >= .86 * combat.maxHp) continue;
         if (id === "magic-shield" && shield > 0 && shieldUntil - time >= 1) continue;
         const key = id + "/" + count;
@@ -323,37 +409,19 @@ const dungeonSimulator = (() => {
           }
         }
       }
-      for (const enemy of state.enemies) {
-        if (!(enemy.hp > 0) || time < enemy.attackAt || time < enemy.blockedUntil) continue;
+      const speed = combat.speed * build.movement;
+      const baseAvoid = tactic.miss + (config.tactic === "mobile" ? Math.min(.12, (speed - 4.4) * .06) : 0);
+      for (const enemy of state.enemies.slice()) {
+        if (!(enemy.hp > 0)) continue;
+        const avoid = time < heroSlowedUntil ? baseAvoid * .8 : baseAvoid;
+        if (enemy.boss) stepBoss(enemy, inRange, avoid);
+        if (state.hp <= 0) break;
+        if (!(enemy.hp > 0) || time < enemy.attackAt || time < Math.max(enemy.blockedUntil, enemy.recovery ?? 0)) continue;
         // The pack model treats attacking enemies as in contact with the hero.
         const actionShare = 1 - battleFormulas.hostileAuraSlow(build, enemy.target);
         enemy.attackAt = time + (enemy.boss ? 2.8 : 2.1) * (.85 + .3 * random()) / Math.max(.05, actionShare);
-        const speed = combat.speed * build.movement;
-        const avoid = tactic.miss + (config.tactic === "mobile" ? Math.min(.12, (speed - 4.4) * .06) : 0);
-        if (random() < avoid) continue;
-        let hit = battleFormulas.incomingHit(build, enemy.target) * (.8 + .4 * random());
-        if (time < (enemy.weakenedUntil ?? 0)) hit *= enemy.boss ? .85 : .55;
-        if (time < berserkUntil && enemy.boss) hit *= .85;
-        if (time < reflectUntil) {
-          hit *= 1 - reflect.reduction / 100;
-          if (reflect.pool > 0) {
-            const bounced = Math.min(reflect.pool, reflect.cap, hit * reflect.reflect / 100 + (reflect.extraHit ?? 0));
-            reflect.pool -= bounced;
-            inflict(enemy, bounced);
-          }
-        }
-        const block = Math.min(shield, hit);
-        shield -= block;
-        state.hp -= hit - block;
-        const barrier = build.skills.find(entry => entry.id === "emergency-barrier");
-        if (barrier && state.hp > 0 && time >= barrierAt) {
-          const shieldSpell = battleFormulas.calculate(barrier, build, enemy.target);
-          if (state.hp < combat.maxHp * shieldSpell.threshold / 100) {
-            shield = Math.max(shield, shieldSpell.shield);
-            shieldUntil = time + 6;
-            barrierAt = time + shieldSpell.icd;
-          }
-        }
+        const melee = enemy.boss ? { ...enemy.target, attackPower: enemy.target.attackPower * enemy.melee } : enemy.target;
+        receiveHit(enemy, melee, avoid);
         if (state.hp <= 0) break;
       }
       const livingBosses = state.enemies.filter(enemy => enemy.boss && enemy.hp > 0);
@@ -364,6 +432,7 @@ const dungeonSimulator = (() => {
         state.hp = combat.maxHp;
         state.mana = build.usableMana;
         shield = 0;
+        heroDisabledUntil = heroSlowedUntil = 0;
         resumeAt = time + 10;
       }
     }
