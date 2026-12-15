@@ -282,8 +282,8 @@ const battleFormulas = (() => {
 
   function waveGroupTarget(mode, target, count) {
     if (mode !== "slot" || !(count > 1)) return target;
-    return { ...target, wavePack: true, storyPack: true, night: true, firstContact: .3,
-      nightPackSize: clamp(Math.trunc(count), 1, maxMobCount), storyPackLimit: 1 };
+    return { ...target, wavePack: true, night: true, firstContact: .3,
+      nightPackSize: clamp(Math.trunc(count), 1, maxMobCount) };
   }
 
   function storyApproach(build, mob, seconds, count, packs, movement, includeChampion = false) {
@@ -767,7 +767,7 @@ const battleFormulas = (() => {
       towerEnemy: target.clan === "tower" ? target : undefined,
       nightKills: 0, darknessHits: 0, totalDarknessHits: 0, nextDarkness: Infinity,
       nightMobs: target.night ? [] : undefined, nextNightPack: target.firstContact, peakNightMobs: 0,
-      storyPacks: 0, storyCleared: 0, storyBlasts: [], storySpawns: [],
+      storyPacks: 0, storyCleared: 0, storyBlasts: [], storySpawns: [], waveSpawns: 0,
       lightningEnds: target.lightningStart + target.lightningDuration,
       adventureAttacks: target.adventure ? adventureDamage(build, target, hit) : [],
       impacts: [], specialHits: 0, heroDisabledUntil: 0, heroSlowedUntil: 0,
@@ -1125,9 +1125,9 @@ const battleFormulas = (() => {
       fight.orbitalReductionUntil = Math.max(fight.orbitalReductionUntil, now + (duration || 12));
     }
     if (target.night) {
-      const activeStoryMobs = target.storyPack ? fight.nightMobs.filter(mob => mob.hp > 0) : fight.nightMobs;
+      const activeMobs = target.storyPack || target.wavePack ? fight.nightMobs.filter(mob => mob.hp > 0) : fight.nightMobs;
       for (const { delay, damage, targetIndex } of spell.nightPlan) {
-        const mob = activeStoryMobs[targetIndex];
+        const mob = activeMobs[targetIndex];
         if (!mob?.hp) continue;
         for (const impact of impacts) enqueue(delay + impact.delay,
           { damage: damage * boost * (spell.castDamageScale ?? 1) * impact.share * (mob.champion ? spell.championDamageShare : 1), spell, mob, echo: impact.delay > 0 });
@@ -1278,7 +1278,7 @@ const battleFormulas = (() => {
   function nightSpellPlan(spell, target) {
     let previous = new Map();
     const hits = [];
-    for (let count = 1; count <= (target.storyPack ? target.nightPackSize : maxMobCount); count++) {
+    for (let count = 1; count <= ((target.storyPack || target.wavePack) ? target.nightPackSize : maxMobCount); count++) {
       const cumulative = new Map();
       for (const { delay, damage } of practicePlan(spell, count, target)) {
         cumulative.set(delay, (cumulative.get(delay) ?? 0) + damage);
@@ -1290,6 +1290,23 @@ const battleFormulas = (() => {
       previous = cumulative;
     }
     return hits;
+  }
+
+  function spawnWaveMobs(fight, build, target, now) {
+    const remaining = target.nightPackSize - fight.waveSpawns;
+    if (remaining <= 0 || now + 1e-8 < fight.nextNightPack) return;
+    const spawnRoom = 30 - fight.nightMobs.length;
+    const count = Math.min(remaining, spawnRoom, fight.waveSpawns === 0 ? 3 : 1);
+    if (!count) return;
+
+    const hit = incomingHit(build, target);
+    for (let index = 0; index < count; index++) {
+      fight.nightMobs.push({ hp: target.health, maxHp: target.health, hit, nextHit: now + index * .15 });
+    }
+    fight.waveSpawns += count;
+    // Use the ordinary wave spawn cadence while treating all enemies as standard targets.
+    fight.nextNightPack = now + Math.max(.5, .82 - now * .0025);
+    fight.peakNightMobs = Math.max(fight.peakNightMobs, fight.nightMobs.length);
   }
 
   function prepareNightPack(fight, build, target, now) {
@@ -1306,7 +1323,9 @@ const battleFormulas = (() => {
       fight.storyCleared++;
       if (fight.storyPacks < target.storyPackLimit) fight.nextNightPack = now + 2;
     }
-    if (now + 1e-8 >= fight.nextNightPack) {
+    if (target.wavePack) {
+      spawnWaveMobs(fight, build, target, now);
+    } else if (now + 1e-8 >= fight.nextNightPack) {
       const mob = target.storyPack ? target : nightTarget({ ...target, nightStart: target.nightStart + now });
       const maxHp = mob.health;
       const hit = incomingHit(build, mob);
@@ -1767,7 +1786,7 @@ const battleFormulas = (() => {
         }
         if (target.night) {
           if (fight.hp > 0) mana = nightMobStrikes(fight, build, target, now, mana, movement);
-          if (!target.storyPack) mana = nightDarkness(fight, build, target, now, mana, oldKills);
+          if (!target.storyPack && !target.wavePack) mana = nightDarkness(fight, build, target, now, mana, oldKills);
           spent += beforeHits - mana;
         }
       }

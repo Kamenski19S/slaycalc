@@ -793,7 +793,23 @@ const buildAdvice = (() => {
     return [...options, ...lack(context, simulate, true)];
   }
 
-  function get(kind, context, isCurrent = () => true) {
+  async function learnedWaveAdvice(context, simulate, isCurrent) {
+    const { character: { magic }, calculation: { build: { mode }, target }, result } = context;
+    const score = run => [...fieldScore(run, target), run.fight?.hp ?? 0, -waits(run), run.minimum];
+    const compare = (a, b) => compareScores(score(b.run), score(a.run));
+    const [best] = await searchSlotBuilds({ magic, run: result }, mode, simulate, compare, [], isCurrent, 2);
+    if (!isCurrent()) return [];
+    const notes = result.firstDelay ? manaDelayNotes(result) : [];
+    if (!best || compare(best, { run: result }) >= 0) {
+      return [...notes, "Среди проверенных перестановок и замен на текущих уровнях улучшения не нашлось."];
+    }
+    const outcome = best.run.outcome === "victory"
+      ? "В боевом тесте все выбранные цели побеждены."
+      : fieldOutcome(best.run, result, target);
+    return [...slotNotes(magic, best.magic, mode), outcome, ...notes];
+  }
+
+  function modeAdvice(kind, context, isCurrent) {
     if (!context?.result) return ["В профиле не хватает данных для оценки маны. Обнови профиль и попробуй снова."];
     if (context.calculation.build?.mode === "storySlot") {
       if (!context.story?.running) return ["Сначала нажми «Рассчитать сюжет». Подсказка использует выбранную главу, круг и группы."];
@@ -810,8 +826,19 @@ const buildAdvice = (() => {
     if (kind !== "shortage") return surplus(context);
     if (context.calculation.target.frontier) return frontierAdvice(context, isCurrent);
     const simulate = simulator(context);
+    if (["slot", "bossSlot"].includes(context.calculation.build.mode)) return learnedWaveAdvice(context, simulate, isCurrent);
     return context.calculation.target.clan ? clanAdvice(context, simulate, isCurrent) :
       spellAdvice(context, simulate, isCurrent);
+  }
+
+  async function get(kind, context, isCurrent = () => true) {
+    const advice = await modeAdvice(kind, context, isCurrent);
+    const mode = context?.calculation?.build?.mode;
+    if (!advice.length || !["slot", "bossSlot"].includes(mode)) return advice;
+    const intro = [];
+    if (kind === "shortage") intro.push("Подбор использует изученные навыки и их текущие известные уровни.");
+    if (mode === "slot") intro.push("В игре нужно собрать 20 кристаллов для перехода на следующую волну.");
+    return [...intro, ...advice];
   }
 
   return { get, arenaAdvice };

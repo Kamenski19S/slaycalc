@@ -946,7 +946,9 @@ function renderTitan(result, heading, sheet, explanation, limit) {
 
 const fightOutcomes = { survived: "Выжил", defeat: "Поражение", victory: "Победа", timeout: "Вышло время" };
 
-function renderCircleComparison(standing, circle, movement, target) {
+const waveTestOutcomes = { victory: "Цели побеждены", defeat: "Герой погиб", timeout: "Цели остались" };
+
+function renderCircleComparison(standing, circle, movement, target, waveTest) {
   const panel = document.querySelector("#circle-comparison");
   const results = document.querySelector("#circle-results");
   panel.hidden = !standing?.fight || !circle?.fight;
@@ -955,7 +957,7 @@ function renderCircleComparison(standing, circle, movement, target) {
   const night = !!standing.fight.nightMobs;
   document.querySelector("#circle-title").textContent = night ? "Тактики против групп мобов" : "Тактики против одной цели";
   const rows = [
-    ["Исход", result => fightOutcomes[result.outcome]],
+    ["Исход", result => (waveTest ? waveTestOutcomes : fightOutcomes)[result.outcome]],
     ["Время", result => number.format(result.duration) + " с"],
     ["HP героя", result => compactNumber.format(Math.round(result.fight.hp))],
     !night
@@ -977,7 +979,7 @@ function renderCircleComparison(standing, circle, movement, target) {
   document.querySelector("#circle-assumptions").textContent =
     "В модели бега мимо проходит " + movement.avoidedPercent +
     "% ударов, цель в радиусе " + movement.inRangePercent + "% времени. Эти оценки можно менять." +
-    (target?.night && !target.storyPack ? " Тьма усиливается, если долго никого не убивать." : "");
+    (target?.night && !target.storyPack && !target.wavePack ? " Тьма усиливается, если долго никого не убивать." : "");
 }
 
 function renderFight(result, calculation, seconds, circling) {
@@ -1103,10 +1105,11 @@ function renderFight(result, calculation, seconds, circling) {
     limit.textContent = "Для оценки победы и выживаемости нужны данные противника. В загруженном профиле их нет.";
     return;
   }
+  const waveTest = calculation.build.mode === "slot";
   if (calculation.target.night) {
     const { fight } = result;
     const wavePack = calculation.target.wavePack;
-    const outcome = wavePack ? fightOutcomes[result.outcome] : result.outcome === "survived" ? "выжил в модели" : "погиб в модели";
+    const outcome = wavePack ? waveTestOutcomes[result.outcome] : result.outcome === "survived" ? "выжил в модели" : "погиб в модели";
     heading.textContent = (circling ? "По кругу" : "Стоя") + " · " + outcome.toLowerCase() + " · " + number.format(result.duration) + " с";
     sheet.append(...metricCards({ player: "HP героя", kills: "Мобов побеждено", crowd: "Макс. мобов рядом",
       shield: "Поглощено щитами", ...(wavePack ? {} : { darkness: "Ударов тьмы" }) }, {
@@ -1118,8 +1121,8 @@ function renderFight(result, calculation, seconds, circling) {
       ? "Последний удар — «" + fight.fatal.source + "». Не хватило " + number.format(gap) + " HP или поглощения."
       : "Щиты поглотили " + number.format(Math.round(fight.blocked)) + " урона. Восстановлено " +
         number.format(Math.round(fight.healed)) + " HP.";
-    limit.textContent = wavePack ? "Одна группа из " + number.format(calculation.target.nightPackSize) +
-      " типовых противников выбранной волны. Для расчёта используются базовые ответные удары." : "Мобы усиливаются по игровому времени. После 8 с без убийств с момента встречи " +
+    limit.textContent = wavePack ? "Всего в тесте: " + number.format(calculation.target.nightPackSize) +
+      " типовых противников. На старте до трёх, остальные появляются по одному." : "Мобы усиливаются по игровому времени. После 8 с без убийств с момента встречи " +
       "тьма бьёт раз в секунду, начиная с 2 % максимального HP до щита. " +
       "Расстановка, движение и атаки конкретных мобов остаются приближёнными.";
     return;
@@ -1127,7 +1130,8 @@ function renderFight(result, calculation, seconds, circling) {
   const fight = result.fight;
   let paths = [];
   const title = { defeat: "Поражение в модели", victory: "Победа в модели", timeout: "Цель не побеждена за отведённое время" };
-  heading.textContent = (circling ? "По кругу" : "Стоя") + " · " + title[result.outcome].toLowerCase() + " · " + number.format(result.duration) + " с";
+  const outcome = (waveTest ? waveTestOutcomes : title)[result.outcome];
+  heading.textContent = (circling ? "По кругу" : "Стоя") + " · " + outcome.toLowerCase() + " · " + number.format(result.duration) + " с";
   sheet.append(...metricCards({ player: "HP героя", enemy: "HP цели", hit: "Базовый входящий удар" }, {
     player: Math.round(fight.hp), enemy: Math.round(fight.bossHp), hit: Math.round(fight.incoming),
   }));
@@ -1156,7 +1160,7 @@ function renderFight(result, calculation, seconds, circling) {
     paths = battleFormulas.winScenarios(calculation.build, calculation.target, seconds, result, circling ? calculation.movement : undefined);
     alternatives.hidden = false;
     alternatives.replaceChildren(makeElement("p", paths.length
-      ? "Дали победу в отдельных повторных расчётах"
+      ? (waveTest ? "Цель побеждена в отдельных повторных тестах" : "Дали победу в отдельных повторных расчётах")
       : "В проверенном диапазоне характеристик цель не побеждена."));
     if (paths.length) {
       const list = document.createElement("ul");
@@ -1225,7 +1229,8 @@ adviceDialog.addEventListener("click", event => {
 });
 
 function renderAnalysis(calculation) {
-  if (calculation?.build.mode === "slot" && groupSize > 1) {
+  const waveTest = calculation?.build.mode === "slot";
+  if (waveTest && groupSize > 1) {
     calculation = { ...calculation, target: battleFormulas.waveGroupTarget("slot", calculation.target, groupSize) };
   }
   const pills = document.querySelector("#analysis-metrics");
@@ -1245,7 +1250,7 @@ function renderAnalysis(calculation) {
   }
   const standing = calculation && battleFormulas.stationaryRun(calculation.build, calculation.target, seconds);
   const circle = standing && battleFormulas.circlingRun(calculation.build, calculation.target, seconds, calculation.movement);
-  renderCircleComparison(standing, circle, calculation?.movement, calculation?.target);
+  renderCircleComparison(standing, circle, calculation?.movement, calculation?.target, waveTest);
   const circling = Boolean(circle && fightView.value === "circle");
   const encounter = circling ? circle : standing;
   const story = calculation?.build.mode === "storySlot" && storyResult?.character === combatCharacter ? storyResult : undefined;
@@ -1256,9 +1261,18 @@ function renderAnalysis(calculation) {
   document.querySelector("#analysis-submit").hidden = frontier;
   document.querySelector("#analysis-submit").textContent = calculation?.build.mode === "storySlot" ? "Рассчитать сюжет" : calculation?.target.champions
     ? "Рассчитать 5 на 5" : calculation?.target.titan
-    ? "Оценить попытку" : calculation?.target.night && !calculation.target.wavePack ? "Рассчитать выживание" : calculation?.target.wave ? "Рассчитать волну" : "Пересчитать";
+    ? "Оценить попытку" : calculation?.target.night && !calculation.target.wavePack ? "Рассчитать выживание" : waveTest ? "Проверить бой на волне" : calculation?.target.wave ? "Рассчитать волну" : "Пересчитать";
   const singleFight = encounter?.fight && !calculation.target.titan && !calculation.target.night && !calculation.target.clan;
   targetLabel.textContent = (calculation?.label ?? "") + (calculation?.target.wavePack ? " · " + number.format(calculation.target.nightPackSize) + " противников" : singleFight ? " · 1 противник" : "");
+  const waveNote = document.querySelector("#wave-test-note");
+  waveNote.hidden = !waveTest;
+  if (waveTest) {
+    const record = combatCharacter?.maxWave;
+    const knownRecord = Number.isFinite(record) && record > 0;
+    waveNote.textContent = (knownRecord ? "Рекорд из игрового профиля:" + " " + number.format(record) + ". " : "") +
+      (knownRecord && calculation.target.wave > record ? "Выбранная волна выше этого рекорда. " : "") +
+      "В игре нужно собрать 20 кристаллов до конца таймера. Здесь оценивается бой с выбранными противниками. Для групп мобы появляются постепенно. Подбор кристаллов и особые атаки в расчёт не входят.";
+  }
   const paths = renderFight(calculation?.target.clan || frontier || calculation?.target.champions ? result : encounter, calculation, seconds, circling) ?? [];
   const match = calculation?.target.champions && championsMatch?.id === profile.dataset.id ? championsMatch : undefined;
   championsAdvice.disabled = !match;
@@ -2586,15 +2600,17 @@ if (telegramLaunch) {
   loadSavedLocalProfile();
 }
 
-function describeUpgradeBattle(before, after, duration, limited = false) {
+function describeUpgradeBattle(before, after, duration, limited = false, waveTest = false) {
   if (!before || !after) return "Для сравнения не хватает боевых данных.";
   const durationText = value => number.format(value) + " с";
   const stat = value => compactNumber.format(Math.round(value));
   const parts = [];
   if (before.outcome !== after.outcome) {
-    parts.push("Исход в модели меняется с «" + fightOutcomes[before.outcome] + "» на «" + fightOutcomes[after.outcome] + "».");
+    const outcomes = waveTest ? waveTestOutcomes : fightOutcomes;
+    parts.push("Исход в модели меняется с «" + outcomes[before.outcome] + "» на «" + outcomes[after.outcome] + "».");
   } else if (before.outcome && Math.abs(before.duration - after.duration) >= .1) {
-    const label = after.outcome === "victory" ? "Время до победы" : after.outcome === "defeat" ? "Время до гибели" : "Длительность";
+    const label = after.outcome === "victory" ? (waveTest ? "Время до зачистки" : "Время до победы")
+      : after.outcome === "defeat" ? "Время до гибели" : "Длительность";
     parts.push(label + " меняется с " + durationText(before.duration) + " до " + durationText(after.duration) + ".");
   }
   if (before.teamScore && after.teamScore && before.teamScore !== after.teamScore) {
@@ -2725,7 +2741,15 @@ function compareConfiguredLoadouts(character, mode, original, draft, { wave, spe
   const circles = !standing && builds.map(build => f.circlingRun(build, target, time, movement));
   const circling = Boolean(circles && circles.every(Boolean));
   const fights = circling ? circles : builds.map(build => f.stationaryRun(build, target, time));
-  if (fights.every(Boolean)) return { title, message: describeUpgradeBattle(...fights.map(report)), suggest: suggest(fights[1], { circling }) };
+  if (fights.every(Boolean)) {
+    const waveTest = mode === "slot";
+    return { title: waveTest ? title + " · Боевой тест" : title,
+      message: describeUpgradeBattle(...fights.map(report), time, false, waveTest),
+      suggest: waveMode
+        ? suggest(fights[0], { circling, character: { ...character, magic: original },
+          calculation: { build: builds[0], target, movement } })
+        : suggest(fights[1], { circling }) };
+  }
   const practice = builds.map(build => f.practiceRun(build, target, count, time));
   return { title, message: describeUpgradeBattle(...practice.map(report), time, true), suggest: suggest(practice[1]) };
 }
