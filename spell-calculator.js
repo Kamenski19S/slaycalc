@@ -132,6 +132,10 @@ const spellCalculator = (() => {
   let battlePreview;
   let battleRequest = 0;
 
+  function source(entry) {
+    return entry?.level > 0 ? (entry.remembered ? "из памяти" : "из профиля") : "расчётный";
+  }
+
   function comparison() {
     const known = profileSpells.find(entry => find(entry.id)?.id === spell.id && entry.level > 0);
     const original = known && battleFormulas.normalize(known);
@@ -142,7 +146,7 @@ const spellCalculator = (() => {
     const title = original
       ? spell.name + " · уровень " + original.level + " → " + level + ". "
       : "";
-    return { original, level, evolution, same, title };
+    return { known, original, level, evolution, same, title };
   }
 
   function resetBattlePreview() {
@@ -195,7 +199,7 @@ const spellCalculator = (() => {
 
   function renderResults() {
     resetBattlePreview();
-    const { original, level, evolution } = comparison();
+    const { known, original, level, evolution } = comparison();
     const used = ranks.reduce((sum, rank) => sum + rank, 0);
     const budget = Math.floor(level / 4);
     points.textContent = "Очки мастерства · " + used + " / " + budget +
@@ -204,7 +208,7 @@ const spellCalculator = (() => {
     evolutionNote.textContent = level === 20 ? spell.evolutions[evolution]?.description ?? "" : "";
     const fromProfile = calculation && original;
     document.querySelector("#spell-before-heading").textContent = fromProfile
-      ? "Из профиля · ур. " + original.level : "Без мастерства · ур. " + level;
+      ? (known.remembered ? "Из памяти" : "Из профиля") + " · ур. " + original.level : "Без мастерства · ур. " + level;
     document.querySelector("#spell-after-heading").textContent = (calculation && !original ? "Расчётный · ур. " : "Примерка · ур. ") + level;
     const baseline = fromProfile ? evaluate(spell, original.level, original.ranks, original.evolution)
       : evaluate(spell, level, zero, -1);
@@ -290,7 +294,7 @@ const spellCalculator = (() => {
 
   function renderContext() {
     const known = profileSpells.find(entry => find(entry.id) === spell);
-    const actualLevel = known?.level > 0 ? " · Из профиля · ур. " + known.level
+    const actualLevel = known?.level > 0 ? " · " + source(known) + " · ур. " + known.level
       : calculation ? " · Расчётный · уровень для примерки" : "";
     const referenceNotice = known?.level && !calculation && ![spell.level, spell.level + 1, 20].includes(known.level)
       ? " Для этого уровня нет сохранённого примера." : "";
@@ -370,7 +374,8 @@ const spellCalculator = (() => {
 
     homeContext.textContent = equipped ? "Слот " + equipped[homeMode] + " · уровень " + level
       : "Для настройки веток сначала поставь заклинание в «Примерить сборку».";
-    if (!known) homeContext.textContent += " · Расчётный вариант. Прокачка в профиле неизвестна.";
+    if (known?.remembered) homeContext.textContent += " · Прокачка из памяти.";
+    else if (!known) homeContext.textContent += " · Расчётный вариант. Прокачка в профиле неизвестна.";
     const formatter = (key, value) => value == null ? "—" :
       typeof value === "number" ? number.format(value) + (labels.get(key)?.unit ?? "") : value;
     function appendChange(parent, title, description, before, after) {
@@ -501,9 +506,8 @@ const spellCalculator = (() => {
     homeSelect.replaceChildren(...[...spellCatalog].sort((a, b) =>
       Number(equipped.has(b.id)) - Number(equipped.has(a.id)) || a.name.localeCompare(b.name, "ru"))
       .map(entry => {
-        const known = profileSpells.some(skill => find(skill.id) === entry && skill.level > 0);
-        const source = known ? "" : " · расчётный";
-        return new Option(entry.name + (equipped.has(entry.id) ? " · в сборке" : "") + source, entry.id);
+        const known = profileSpells.find(skill => find(skill.id) === entry && skill.level > 0);
+        return new Option(entry.name + (equipped.has(entry.id) ? " · в сборке" : "") + " · " + source(known), entry.id);
       }));
     if (current) homeSelect.value = current;
     homeMode = mode;
@@ -512,7 +516,7 @@ const spellCalculator = (() => {
   }
 
   return {
-    find, setHomeLoadout, resetBattlePreview,
+    find, source, setHomeLoadout, resetBattlePreview,
     setBattlePreview(preview) { battlePreview = preview; },
     open(entry) {
       if (!find(entry.id)) return;

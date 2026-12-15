@@ -166,9 +166,10 @@ const buildAdvice = (() => {
     for (const [index, equipped] of slots.entries()) {
       const slot = index + 1;
       for (const spell of available) {
-        const action = equipped
+        const suggestion = equipped
           ? "Поставь «" + name(spell.id) + "» вместо «" + name(equipped.id) + "» в слот " + slot + "."
           : "Поставь «" + name(spell.id) + "» в свободный слот " + slot + ".";
+        const action = spell.remembered ? suggestion + " Уровень из памяти: " + spell.level + "." : suggestion;
         yield { action, changes: new Map([[spell, slot], ...(equipped ? [[equipped, 0]] : [])]),
           key: spell.id, slot };
       }
@@ -441,7 +442,7 @@ const buildAdvice = (() => {
       advice.push(action + " В модели герой " + duration + time(estimate) +
         " (+" + number.format(estimate.duration - result.duration) + " с)." + mana);
     }
-    if (!best.length) advice.push("Проверенные замены, перестановки и уровни заклинаний из профиля не продлили бой при этих настройках.");
+    if (!best.length) advice.push("Проверенные замены, перестановки и уровни известных заклинаний не продлили бой при этих настройках.");
     if (alternative?.duration > result.duration + .01) {
       advice.push((circling ? "Бой стоя" : "Бег по кругу") + " с текущей сборкой · " + time(alternative) + " в модели.");
     }
@@ -731,7 +732,7 @@ const buildAdvice = (() => {
     if (best !== start && improved) {
       advice.push((target.clan === "tower" ? "С кандидатом в одиночной модели · " : "С проверенной сборкой в модели · ") + describe(best.run), ...slotNotes(magic, best.magic, mode));
     } else {
-      advice.push("Среди проверенных замен и перестановок заклинаний из профиля выигрыш по урону или мане не найден.");
+      advice.push("Среди проверенных замен и перестановок известных заклинаний выигрыш по урону или мане не найден.");
     }
     if (target.clan === "boss" && !Number.isFinite(target.receivedHit) && locked.some(spell => spell.id === "magic-shield")) {
       advice.push("Магический щит сохранён в кандидатах, пока нет данных об ответных ударах.");

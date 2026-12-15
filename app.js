@@ -1535,6 +1535,55 @@ function lookupError(statusCode) {
 const validId = /^[1-9]\d{0,19}$/;
 const loadingMessage = "Загружаю профиль из SlayLands. При первом запуске это может занять до минуты…";
 
+function rememberProfileSpells(id, character) {
+  const key = "slaycalc-spells-v1:" + id;
+  let saved;
+  try {
+    saved = JSON.parse(localStorage.getItem(key) ?? "[]");
+  } catch {
+    saved = [];
+  }
+
+  const remembered = new Map();
+  function snapshot(spell) {
+    const spellId = spellCalculator.find(spell?.id)?.id;
+    if (!spellId || !Number.isInteger(spell.level) || spell.level < 1 || spell.level > 20) return undefined;
+    const entry = { id: spellId, level: spell.level };
+    if (Array.isArray(spell.mastery) && spell.mastery.length === 6 &&
+        spell.mastery.every((rank, index) => Number.isInteger(rank) && rank >= 0 && rank <= (index % 2 ? 1 : 2))) {
+      entry.mastery = [...spell.mastery];
+    }
+    if (entry.level === 20 && /^e[1-3]$/.test(spell.evolution)) entry.evolution = spell.evolution;
+    return entry;
+  }
+
+  for (const spell of Array.isArray(saved) ? saved : []) {
+    const entry = snapshot(spell);
+    if (entry) remembered.set(entry.id, entry);
+  }
+
+  const fresh = Array.isArray(character.magic) ? character.magic : [];
+  const present = new Set();
+  for (const spell of fresh) {
+    const spellId = spellCalculator.find(spell?.id)?.id;
+    if (!spellId) continue;
+    present.add(spellId);
+    const entry = snapshot(spell);
+    if (entry) remembered.set(spellId, entry);
+    else if (spell.level === 0) remembered.delete(spellId);
+  }
+
+  const records = [...remembered.values()];
+  try {
+    localStorage.setItem(key, JSON.stringify(records));
+  } catch { /* Optional storage. */ }
+
+  // Reuse progress only. Slot assignments always come from the new profile.
+  return { ...character, magic: [...fresh, ...records
+    .filter(spell => !present.has(spell.id))
+    .map(spell => ({ ...spell, remembered: true }))] };
+}
+
 async function fetchProfile(id, controller) {
   const timeout = setTimeout(() => controller.abort(), 75000);
   try {
@@ -1548,7 +1597,8 @@ async function fetchProfile(id, controller) {
     if (!data?.character || !Object.values(data.character.combat ?? {}).some(Number.isFinite)) {
       throw new Error("В профиле нет боевых показателей SlayLands.");
     }
-    return data;
+    if (controller.signal.aborted) throw new DOMException("Profile request aborted", "AbortError");
+    return { ...data, character: rememberProfileSpells(id, data.character) };
   } finally {
     clearTimeout(timeout);
   }
@@ -1718,7 +1768,7 @@ function renderLoadoutEditor(container, entry, modeKey, onChange) {
   }));
   const replacement = arenaSelect("Заклинание на замену", [["", "Пусто"], ...[...spellCatalog]
     .sort((a, b) => Number(known.has(b.id)) - Number(known.has(a.id)) || a.name.localeCompare(b.name, "ru"))
-    .map(({ id, name }) => [id, name + (known.has(id) ? " · из профиля · ур. " + known.get(id).level : " · расчётный")])]);
+    .map(({ id, name }) => [id, name + " · " + spellCalculator.source(known.get(id)) + (known.has(id) ? " · ур. " + known.get(id).level : "")])]);
   const levelLabel = makeElement("label", "Уровень для примерки");
   const level = document.createElement("input");
   level.type = "number";
@@ -1820,7 +1870,7 @@ function renderHomeTrial() {
   const before = new Map(assignedTo(original, key).map(item => [item[key], item]));
   const options = [["", "Пусто"], ...[...spellCatalog]
     .sort((a, b) => Number(learned.has(b.id)) - Number(learned.has(a.id)) || a.name.localeCompare(b.name, "ru"))
-    .map(({ id, name }) => [id, name + (learned.has(id) ? " · из профиля" : " · расчётный")])];
+    .map(({ id, name }) => [id, name + " · " + spellCalculator.source(learned.get(id))])];
   for (const [id, item] of learned) {
     if (!spellCalculator.find(id)) options.push([id, spellTitle(item) + " · из профиля"]);
   }
