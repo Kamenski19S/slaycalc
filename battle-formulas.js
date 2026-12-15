@@ -1231,18 +1231,18 @@ const battleFormulas = (() => {
 
   function towerAttacks(fight, build, now, mana) {
     const target = fight.towerEnemy;
-    if (now < fight.disabledUntil || fight.bossHp <= 0) return mana;
+    if (now < fight.disabledUntil || fight.bossHp <= 0 || fight.hp <= 0) return mana;
     const readyMagic = now + 1e-8 >= fight.nextTowerMagic;
     const readyPhysical = now + 1e-8 >= fight.nextEnemy;
     if (readyMagic) {
-      fight.nextTowerMagic += 3;
+      fight.nextTowerMagic = now + 3;
       if (fight.hp > 0) {
         const hit = incomingHit(build, { ...target, attackPower: target.magicAttackPower }, true);
         if (Number.isFinite(hit)) mana = resolveEnemyHit(fight, build, target, now, mana, hit, "Магический удар стража", undefined, false, { magical: true });
       }
     }
-    if (readyPhysical) {
-      fight.nextEnemy += .5;
+    if (readyPhysical && fight.hp > 0 && fight.bossHp > 0) {
+      fight.nextEnemy = now + .5;
       const dodge = nonnegative(build.combat.dodgeRating);
       const hitShare = 1 - .5 * dodge / Math.max(1, dodge + 1.5 * target.hitRating);
       if (fight.hp > 0 && enemyHitLands(fight, { hitShare })) {
@@ -1570,6 +1570,7 @@ const battleFormulas = (() => {
           spent += beforeHits - mana;
         } else if (!target.night && fight.hp > 0 && fight.bossHp > 0 && fight.incoming > 0 && (!target.adventure || inRange)) {
           mana = enemyStrike(fight, build, target, now, mana, movement);
+          spent += beforeHits - mana;
         }
         if (target.night) {
           if (fight.hp > 0) mana = nightMobStrikes(fight, build, target, now, mana, movement);
@@ -1587,7 +1588,9 @@ const battleFormulas = (() => {
         fight.time = duration;
         if (target.titan) {
           if (duration >= fight.shieldUntil) fight.shield = 0;
+          const beforeFinalHit = mana;
           mana = enemyStrike(fight, build, target, duration, mana);
+          spent += beforeFinalHit - mana;
           minimum = Math.min(minimum, mana);
         }
       }
