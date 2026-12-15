@@ -122,25 +122,31 @@ const clanChampions = (() => {
       }
     }
 
+    function nearbySkills(hero, side, accepts) {
+      return bySide[side].flatMap(owner => owner.hp && battleFormulas.inAuraRange(distance(hero, owner))
+        ? owner.own.skills.filter(accepts) : []);
+    }
+
     function refreshAuras(hero) {
-      const best = new Map(hero.own.skills.filter(skill => skill.id.startsWith("aura-of-")).map(skill => [skill.id, skill]));
-      for (const ally of bySide[hero.side]) {
-        if (hero === ally || !ally.hp || distance(hero, ally) > 36) continue;
-        for (const skill of ally.own.skills) {
-          if (!skill.id.startsWith("aura-of-")) continue;
-          if ((best.get(skill.id)?.level ?? 0) < skill.level) best.set(skill.id, skill);
-        }
+      const signature = nearbySkills(hero, hero.side, skill => skill.id.startsWith("aura-of-"));
+      if (hero.auraSkills?.length !== signature.length || signature.some((skill, i) => skill !== hero.auraSkills[i])) {
+        hero.auraSkills = signature;
+        hero.build = battleFormulas.loadout(hero.character, mode, signature);
       }
-      const signature = [...best.values()].sort((a, b) => a.id.localeCompare(b.id));
-      if (hero.auraSkills?.length === signature.length && signature.every((skill, i) => skill === hero.auraSkills[i])) return;
-      hero.auraSkills = signature;
-      hero.build = battleFormulas.loadout(hero.character, mode, signature);
+      const hostile = nearbySkills(hero, 1 - hero.side, skill => battleFormulas.hostileAuraIds.has(skill.id));
+      if (hero.hostileSkills?.length !== hostile.length || hostile.some((skill, i) => skill !== hero.hostileSkills[i])) {
+        hero.hostileSkills = hostile;
+        hero.pressure = battleFormulas.combineAuras(hostile);
+      }
     }
 
     function plan(hero, foe) {
       const cached = hero.plans.get(foe.index);
-      if (cached?.attack === hero.build && cached.defense === foe.build) return cached;
-      const target = { ...battleFormulas.arenaTarget(foe.build, hero.build), champions: true, scale };
+      if (cached?.attack === hero.build && cached.defense === foe.build &&
+          cached.attackAuras === foe.pressure && cached.defenseAuras === hero.pressure) return cached;
+      const target = { ...battleFormulas.arenaTarget(foe.build, hero.build, {
+        attackAuras: foe.pressure, defenseAuras: hero.pressure,
+      }), champions: true, scale };
       const spells = hero.build.skills.map(skill => {
         const spell = battleFormulas.dungeonSpell(skill, hero.build, target, 1);
         if (!Number.isFinite(spell.mana) || !Number.isFinite(spell.cd)) return spell;
@@ -162,7 +168,8 @@ const clanChampions = (() => {
         }
         return spell;
       });
-      const result = { attack: hero.build, defense: foe.build, spells, weapon: battleFormulas.dungeonWeapon(hero.build, target) };
+      const result = { attack: hero.build, defense: foe.build, attackAuras: foe.pressure, defenseAuras: hero.pressure,
+        spells, weapon: battleFormulas.dungeonWeapon(hero.build, target) };
       hero.plans.set(foe.index, result);
       return result;
     }
@@ -184,13 +191,22 @@ const clanChampions = (() => {
         const ranged = stats.rangedAttack || stats.isMagician;
         const reach = (ranged ? 7 : 1.6) * (finite(stats.attackRangeMultiplier) || 1);
         const gap = distance(hero, foe);
-        const slowed = time < hero.slowUntil ? (1 - hero.slow) : 1;
+        const slowed = time < hero.slowUntil ? 1 - hero.slow : 1;
+        const pressure = { auraEffects: hero.pressure };
+        const movementShare = 1 - battleFormulas.hostileAuraSlow(hero.build, pressure, true);
+        const actionSlow = battleFormulas.hostileAuraSlow(hero.build, pressure);
+        if (actionSlow) {
+          if (hero.nextWeapon > time - step) hero.nextWeapon += actionSlow * step;
+          for (const [id, readyAt] of hero.next) {
+            if (readyAt > time - step) hero.next.set(id, readyAt + actionSlow * step);
+          }
+        }
         const movable = time >= hero.stopUntil;
         if (movable && gap > 0 && (gap > reach || (ranged && gap < .75 * reach))) {
           const direction = gap > reach ? 1 : -1;
           const gravity = time < hero.gravityUntil ? 1 - hero.gravitySlow : 1;
           const movement = Math.min(Math.abs(gap - (direction > 0 ? reach : .75 * reach)),
-            (finite(stats.speed) || 4) * slowed * gravity * step);
+            (finite(stats.speed) || 4) * hero.build.movement * slowed * movementShare * gravity * step);
           hero.x += direction * (foe.x - hero.x) / gap * movement;
           hero.y += direction * (foe.y - hero.y) / gap * movement;
         }

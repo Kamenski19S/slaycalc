@@ -42,6 +42,9 @@ const battleFormulas = (() => {
     "blade-storm": 1.8, "echo-stomp": 1.35, "cleave-splash": 1.55, "orbital-magic": 1.35,
     "black-hole": 1.55, reflection: .8,
   };
+  const auraRadius = spellCatalog.find(spell => spell.id === "aura-of-haste").base.radius;
+  const hostileAuraIds = new Set(["aura-of-weakness", "aura-of-frailty", "aura-of-slowness"]);
+  const inAuraRange = distance => distance >= 0 && distance <= auraRadius;
   const smallReserveDiscount = new Set(["aura-of-haste", "aura-of-weakness", "aura-of-slowness"]);
   const arenaRules = Object.freeze({ duration: 120, step: 10, damage: 1.35, healing: .7, outgoingDamage: .025 });
   const nightRules = Object.freeze({
@@ -107,7 +110,7 @@ const battleFormulas = (() => {
       result.physicalBonus = bonus * expect(evolution, [.5, 1.6, .7]);
       result.magicBonus = bonus * expect(evolution, [1.6, .5, .7]);
       if (evolution === 2) {
-        result.bossBonus = 1.8 * bonus;
+        result.bossBonus = 1.8 * shared;
         reserve = .3;
       }
     } else if (id === "aura-of-protection") {
@@ -119,12 +122,12 @@ const battleFormulas = (() => {
     } else if (id === "aura-of-haste") {
       result.attackSpeed = (power + .015 * first) * rankMultiplier * expect(evolution, [1.7, .5, .75]);
       result.activeCdr = (.04 + .003 * points(level) + .005 * first) * rankMultiplier * expect(evolution, [.5, 1.7, .75]);
-      result.movement = .03 * personal + .05 * capstone + (evolution === 2 ? .2 : 0);
+      result.movement = (1 + .03 * personal + .05 * capstone) * (evolution === 2 ? 1.2 : 1) - 1;
       reserve = expect(evolution, [.25, .25, .2], .2);
     } else if (id === "aura-of-weakness") {
       const value = (protection + .01 * first) * rankMultiplier * (evolution === 0 ? 1.4 : 1);
       result.enemyReduction = value * (evolution === 1 ? .7 : 1);
-      result.enemyReductionBoss = value * (.5 + .1 * personal + .15 * capstone) * (evolution === 1 ? 2 : 1);
+      result.enemyReductionBoss = value * ((evolution === 1 ? 1 : .5) + .1 * personal + .15 * capstone);
       reserve = expect(evolution, [.3, .25, .25], .2);
     } else if (id === "aura-of-frailty") {
       const value = (power + .015 * first) * rankMultiplier;
@@ -146,6 +149,28 @@ const battleFormulas = (() => {
     return result;
   }
 
+  function combineAuras(skills) {
+    const groups = new Map();
+    for (const skill of skills) {
+      const best = groups.get(skill.id) ?? {};
+      for (const [effect, value] of Object.entries(auraEffects(skill))) {
+        if (effect !== "reserve") best[effect] = Math.max(best[effect] ?? 0, value);
+      }
+      groups.set(skill.id, best);
+    }
+    return [...groups.values()];
+  }
+
+  function auraPressure(build, target) {
+    return target.auraEffects ?? (target.auraDistance === undefined || inAuraRange(target.auraDistance) ? build.auras : []);
+  }
+
+  function hostileAuraSlow(build, target, movement = false) {
+    if (target.titan) return 0;
+    const key = movement ? (target.boss ? "slowBoss" : "slow") : (target.boss ? "actionSlowBoss" : "actionSlow");
+    return 1 - auraPressure(build, target).reduce((share, aura) => share * (1 - (aura[key] ?? 0)), 1);
+  }
+
   function loadout(character, mode, nearbyAuras) {
     const combat = character?.combat ?? {};
     const entries = Array.isArray(character?.magic) ? character.magic : [];
@@ -153,7 +178,7 @@ const battleFormulas = (() => {
       .sort((a, b) => a[mode] - b[mode])
       .map(entry => ({ ...normalize(entry), slot: entry[mode] }));
     const ownAuras = skills.filter(skill => skill.id.startsWith("aura-of-")).map(auraEffects);
-    const auras = nearbyAuras ? nearbyAuras.map(auraEffects) : ownAuras;
+    const auras = nearbyAuras ? combineAuras(nearbyAuras) : ownAuras;
     const overflow = skills.find(skill => skill.id === "mana-overflow");
     const freeShare = ownAuras.reduce((value, aura) => value * (1 - aura.reserve), 1);
     const add = key => auras.reduce((sum, aura) => sum + (aura[key] ?? 0), 0);
@@ -340,7 +365,7 @@ const battleFormulas = (() => {
     return Math.round((1 - .2 * ramp) * 1024) / 1024;
   }
 
-  function arenaTarget(rival, attacker) {
+  function arenaTarget(rival, attacker, { distance, attackAuras, defenseAuras } = {}) {
     const { combat, auras, luck } = rival;
     const multiply = key => auras.reduce((value, aura) => value * (1 + (aura[key] ?? 0)), 1);
 
@@ -353,7 +378,9 @@ const battleFormulas = (() => {
         auras.reduce((value, aura) => value + (aura.critResistance ?? 0), 0),
       absorptionRatio: combat.absorptionRatio,
       incoming: auras.reduce((value, aura) => value * (1 - (aura.reduction ?? 0)), 1),
-      outgoing: rival.auras.reduce((value, aura) => value * (1 - (aura.enemyReduction ?? 0)), 1),
+      outgoing: auraPressure(rival, { auraDistance: distance, auraEffects: defenseAuras })
+        .reduce((value, aura) => value * (1 - (aura.enemyReduction ?? 0)), 1),
+      auraDistance: distance, auraEffects: attackAuras,
       scale: pvpHealthScale(combat.maxHp, attacker.combat.maxHp),
     };
   }
@@ -376,7 +403,7 @@ const battleFormulas = (() => {
     const raw = physical ? combat.damage * build.physical
       : combat.magicPower * rage * build.magical + (skill.id === "blink-strike" ? .5 * combat.damage * build.physical : 0);
     if (!Number.isFinite(raw)) return undefined;
-    const product = (key, inverse = false) => build.auras.reduce((value, aura) =>
+    const product = (key, inverse = false) => auraPressure(build, target).reduce((value, aura) =>
       value * (1 + (inverse ? -1 : 1) * (aura[key] ?? 0)), 1);
     const power = physical ? combat.physicalPower ?? combat.damage / rage : combat.magicPower;
     const penetration = physical ? clamp(nonnegative(combat.armorPenetration), 0, 60) / 100 : 0;
@@ -390,7 +417,7 @@ const battleFormulas = (() => {
     const averageCrit = 1 + critChance * (critMultiplier - 1);
     return raw * coefficient * (1 - mitigation) * (1 - nonnegative(target.absorptionRatio)) *
       (target.incoming ?? 1) * (target.outgoing ?? 1) * (target.scale ?? 1) *
-      product(target.boss ? "vulnBoss" : "vuln") * boss * versus * averageCrit * (build.outputScale ?? 1);
+      product(target.boss ? "vulnBoss" : target.empowered ? "vulnElite" : "vuln") * boss * versus * averageCrit * (build.outputScale ?? 1);
   }
 
   function coefficients(skill) {
@@ -669,7 +696,8 @@ const battleFormulas = (() => {
     if (!Number.isFinite(target.attackPower) || !Number.isFinite(combat[defenseKey])) return undefined;
     const factor = key => build.auras.reduce((value, aura) => value * (1 + (aura[key] ?? 0)), 1);
     const reduction = key => build.auras.reduce((value, aura) => value * (1 - (aura[key] ?? 0)), 1);
-    const power = target.attackPower * reduction(target.boss ? "enemyReductionBoss" : "enemyReduction");
+    const key = target.boss ? "enemyReductionBoss" : "enemyReduction";
+    const power = target.attackPower * auraPressure(build, target).reduce((share, aura) => share * (1 - (aura[key] ?? 0)), 1);
     const defense = combat[defenseKey] * factor(defenseKey);
     const crushing = nonnegative(target.criticalResistance);
     const resistance = nonnegative(combat.criticalResistance) +
@@ -710,8 +738,7 @@ const battleFormulas = (() => {
     const maxHp = build.combat.maxHp;
     const hit = target.clan === "boss" && !Number.isFinite(target.receivedHit)
       ? 0 : incomingHit(build, target) * (target.attackScale ?? 1);
-    const auraSlow = target.titan ? 0 : build.auras.reduce((slow, aura) =>
-      Math.max(slow, target.boss ? (aura.actionSlowBoss ?? 0) : (aura.actionSlow ?? 0)), 0);
+    const auraSlow = hostileAuraSlow(build, target);
     if (![maxHp, target.attackInterval].every(value => Number.isFinite(value) && value > 0) ||
       !Number.isFinite(hit) || (target.clan === "boss" ? hit < 0 : hit <= 0) ||
       (!target.titan && (!Number.isFinite(target.health) || target.health <= 0))) return null;
@@ -1508,7 +1535,8 @@ const battleFormulas = (() => {
       if (now < Math.max(fight.rootedUntil ?? 0, fight.heroDisabledUntil) || fight.duel.windupUntil > now) return sum;
       const speed = (nonnegative(build.combat.speed) || 4.4 * (build.combat.moveSpeedMultiplier || 1)) * (build.movement ?? 1);
       const ward = now < fight.berserkUntil ? fight.berserk.movement / 100 : 0;
-      const step = speed * (1 + ward) * (1 - (fight.duelSlow ?? 0)) / 60;
+      const auraSlow = hostileAuraSlow(fight.duel.foeBuild, { auraDistance: spacing.distance }, true);
+      const step = speed * (1 + ward) * (1 - Math.max(fight.duelSlow ?? 0, auraSlow)) / 60;
       const { weaponRange, nextAttackAt, tactic } = fight.duel;
       const kites = tactic === "HIT_AND_RUN";
       if (kites && now < nextAttackAt) {
@@ -1525,7 +1553,7 @@ const battleFormulas = (() => {
   function* combatRun(build, target, duration, fight, movement = still, practiceTargets = 0) {
     if (!Number.isFinite(build.usableMana) || !Number.isFinite(build.regen)) return null;
     const interval = 1 / 60;
-    const auraVulnerability = build.auras.reduce((value, aura) => value * (1 + (aura[target.boss ? "vulnBoss" : "vuln"] ?? 0)), 1);
+    const auraVulnerability = auraPressure(build, target).reduce((value, aura) => value * (1 + (aura[target.boss ? "vulnBoss" : "vuln"] ?? 0)), 1);
     const spells = build.skills.filter(skill => Object.hasOwn(active, skill.id)).map(skill => {
       const spell = { skill, ...calculate(skill, build, target), nextAt: skill.id === "magic-shield" ? (fight?.duel?.shieldDelay ?? 0) : 0, casts: 0, delays: 0, waiting: false, auraVulnerability };
       if (fight) {
@@ -1549,6 +1577,7 @@ const battleFormulas = (() => {
     if (spells.some(spell => !Number.isFinite(spell.mana) || !Number.isFinite(spell.cd))) return null;
     const weapon = normalize({ id: "cleave-splash", level: 1 });
     let battleTarget = target;
+    let duelAurasInRange = true;
     let weaponHit = fight ? hitValue(weapon, build, target, 1) : 0;
     if (fight) {
       fight.echo = echoStats(build);
@@ -1608,7 +1637,18 @@ const battleFormulas = (() => {
       const hasTarget = !fight || (target.night ? fight.nightMobs.some(mob => mob.hp > 0) : fight.bossHp > 0);
       const duel = fight?.duel;
       if (duel) {
-        const extension = (fight.duelSlow ?? 0) * interval;
+        const inAura = inAuraRange(duel.spacing.distance);
+        if (inAura !== duelAurasInRange) {
+          duelAurasInRange = inAura;
+          Object.assign(battleTarget, arenaTarget(duel.foeBuild, build, { distance: duel.spacing.distance }));
+          weaponHit = hitValue(weapon, build, battleTarget, 1);
+          for (const spell of spells) {
+            Object.assign(spell, calculate(spell.skill, build, battleTarget));
+            spell.plan = hitPlan(spell);
+          }
+        }
+        const auraSlow = hostileAuraSlow(duel.foeBuild, { auraDistance: duel.spacing.distance });
+        const extension = Math.max(fight.duelSlow ?? 0, auraSlow) * interval;
         if (nextWeapon > now - interval) nextWeapon += extension;
         for (const spell of spells) if (spell.nextAt > now - interval) spell.nextAt += extension;
         duel.nextAttackAt = nextWeapon;
@@ -1787,7 +1827,7 @@ const battleFormulas = (() => {
     });
     const spacing = { distance: Math.hypot(6, 6) };
     fighters.forEach(({ build, fight }, index) => {
-      fight.duel = { spacing, foe: fighters[1 - index].fight,
+      fight.duel = { spacing, foe: fighters[1 - index].fight, foeBuild: fighters[1 - index].build,
         tactic: tactics?.[index] ?? arenaDefaultTactic(build),
         shieldDelay: shieldDelays?.[index] ?? 0,
         journal: record ? [] : null,
@@ -1996,5 +2036,5 @@ const battleFormulas = (() => {
     return result;
   }
 
-  return { normalize, loadout, berserkImpact, echoStats, echoPackets, isPhysicalSpell: id => weaponSpells.has(id), storyTargets, storyApproach, storyIncoming, pvpHealthScale, targetForMode, adventureTarget, arenaTarget, arenaFight, arenaTactics, arenaDefaultTactic, arenaSample, arenaSampleSize, calculate, dungeonSpell, dungeonWeapon, incomingHit, healAmount, overflowMultiplier, singleTargetMode, practiceRun, manaRun, stationaryRun, circlingRun, winScenarios, titanRules, nightRules, nightTarget, clanTarget, clanBuffPercent, clanDamageMultiplier, circleDefaults };
+  return { normalize, loadout, inAuraRange, hostileAuraIds, combineAuras, hostileAuraSlow, berserkImpact, echoStats, echoPackets, isPhysicalSpell: id => weaponSpells.has(id), storyTargets, storyApproach, storyIncoming, pvpHealthScale, targetForMode, adventureTarget, arenaTarget, arenaFight, arenaTactics, arenaDefaultTactic, arenaSample, arenaSampleSize, calculate, dungeonSpell, dungeonWeapon, incomingHit, healAmount, overflowMultiplier, singleTargetMode, practiceRun, manaRun, stationaryRun, circlingRun, winScenarios, titanRules, nightRules, nightTarget, clanTarget, clanBuffPercent, clanDamageMultiplier, circleDefaults };
 })();

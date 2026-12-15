@@ -325,8 +325,11 @@ const dungeonSimulator = (() => {
       }
       for (const enemy of state.enemies) {
         if (!(enemy.hp > 0) || time < enemy.attackAt || time < enemy.blockedUntil) continue;
-        enemy.attackAt = time + (enemy.boss ? 2.8 : 2.1) * (.85 + .3 * random());
-        const avoid = tactic.miss + (config.tactic === "mobile" ? Math.min(.12, (combat.speed - 4.4) * .06) : 0);
+        // The pack model treats attacking enemies as in contact with the hero.
+        const actionShare = 1 - battleFormulas.hostileAuraSlow(build, enemy.target);
+        enemy.attackAt = time + (enemy.boss ? 2.8 : 2.1) * (.85 + .3 * random()) / Math.max(.05, actionShare);
+        const speed = combat.speed * build.movement;
+        const avoid = tactic.miss + (config.tactic === "mobile" ? Math.min(.12, (speed - 4.4) * .06) : 0);
         if (random() < avoid) continue;
         let hit = battleFormulas.incomingHit(build, enemy.target) * (.8 + .4 * random());
         if (time < (enemy.weakenedUntil ?? 0)) hit *= enemy.boss ? .85 : .55;
