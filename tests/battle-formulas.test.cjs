@@ -192,3 +192,64 @@ test("Clan boss mana spend includes emergency barrier activation", () => {
   assert.equal(result.spent, b.usableMana * .15);
   assert.equal(result.mana, b.usableMana - result.spent);
 });
+
+
+test("Blizzard e3 freezes a boss on first impact", () => {
+  const magic = [{ id: "blizzard", level: 20, evolution: "e3", clanBossSlot: 1 }];
+  const b = formulas.loadout({ combat: { ...combat, manaPerSecond: 10000 }, magic }, "clanBossSlot");
+  const enemy = { ...target, boss: true, clan: "boss", health: 1e9, attackInterval: 1, receivedHit: 1000 };
+  const result = formulas.stationaryRun(b, enemy, 1.1);
+  assert.equal(result.fight.enemyHits, 1);
+  assert.ok(result.fight.disabledUntil >= .4);
+});
+
+test("Black Hole e3 slows boss attacks for its active duration", () => {
+  const magic = [{ id: "black-hole", level: 20, evolution: "e3", clanBossSlot: 1 }];
+  const b = formulas.loadout({ combat: { ...combat, manaPerSecond: 10000 }, magic }, "clanBossSlot");
+  const enemy = { ...target, boss: true, clan: "boss", health: 1e9, attackInterval: 1, receivedHit: 1000 };
+  const result = formulas.stationaryRun(b, enemy, 5);
+  assert.equal(result.fight.enemyHits, 4);
+  assert.equal(result.fight.areaSlow, .2);
+});
+
+test("Implosion e3 applies its boss vulnerability after the first impact", () => {
+  const magic = [
+    { id: "implosion", level: 20, evolution: "e3", clanBossSlot: 1 },
+    { id: "magic-missile", level: 20, clanBossSlot: 2 },
+  ];
+  const b = formulas.loadout({ combat: { ...combat, manaPerSecond: 10000 }, magic }, "clanBossSlot");
+  const enemy = { ...target, boss: true, clan: "boss", health: 1e9, attackInterval: 1, receivedHit: 0 };
+  const result = formulas.stationaryRun(b, enemy, 1);
+  assert.equal(result.fight.vulnerability, 1.06);
+  assert.ok(result.spells[1].practiceDamage > 0);
+});
+
+test("Blink Strike e3 reduces incoming damage during its 1.2s return", () => {
+  const magic = [{ id: "blink-strike", level: 20, evolution: "e3", clanBossSlot: 1 }];
+  const b = formulas.loadout({ combat: { ...combat, manaPerSecond: 10000 }, magic }, "clanBossSlot");
+  const enemy = { ...target, boss: true, clan: "boss", health: 1e9, attackInterval: 1, receivedHit: 1000 };
+  const result = formulas.stationaryRun(b, enemy, .5);
+  assert.equal(result.fight.received, 800);
+});
+
+test("Orbital Magic e3 reduces incoming damage while its 12s orbit is active", () => {
+  const magic = [{ id: "orbital-magic", level: 20, evolution: "e3", clanBossSlot: 1 }];
+  const b = formulas.loadout({ combat: { ...combat, manaPerSecond: 10000 }, magic }, "clanBossSlot");
+  const enemy = { ...target, boss: true, clan: "boss", health: 1e9, attackInterval: 1, receivedHit: 1000 };
+  const result = formulas.stationaryRun(b, enemy, .5);
+  assert.equal(result.fight.received, 800);
+});
+
+test("Cleave Splash e3 doubles every third skill strike", () => {
+  const make = evolution => {
+    const magic = [{ id: "cleave-splash", level: 20, evolution, clanBossSlot: 1 }];
+    const b = formulas.loadout({ combat: { ...combat, manaPerSecond: 10000 }, magic }, "clanBossSlot");
+    const enemy = { ...target, boss: true, clan: "boss", health: 1e9, attackInterval: 1, receivedHit: 0 };
+    return formulas.stationaryRun(b, enemy, 10).spells[0];
+  };
+  const base = make(undefined), harvest = make("e3");
+  assert.ok(harvest.casts >= 3);
+  const bonusCasts = Math.floor(harvest.casts / 3);
+  assert.equal(harvest.practiceDamage / base.practiceDamage,
+    (harvest.casts + bonusCasts) / harvest.casts);
+});

@@ -611,7 +611,8 @@ const battleFormulas = (() => {
       Object.assign(result, { stun: (skill.evolution === 1 ? 1.4 : 1.2) * stun, stunElite: .6 * stun, stunBoss: .25 * stun });
     }
     if (skill.id === "implosion" && skill.evolution === 2) {
-      Object.assign(result, { stun: .7, stunElite: .35, stunBoss: .1, repeatDelay: .6 });
+      Object.assign(result, { stun: .7, stunElite: .35, stunBoss: .1, repeatDelay: .6,
+        vuln: 15, vulnBoss: 6, vulnDuration: 3 });
     }
     if (skill.id === "blizzard" && skill.evolution === 2) {
       Object.assign(result, { freeze: 2, freezeElite: 1, freezeBoss: .4 });
@@ -686,7 +687,8 @@ const battleFormulas = (() => {
       nextEnemy: target.clan === "tower" ? .5 : target.titan ? 1 : Math.min(.3, target.attackInterval), shield: 0, shieldUntil: 0,
       reflectUntil: 0, reflection: null, healUntil: 0, barrierUntil: 0,
       breakReductionUntil: 0, breakReduction: 0, breakHealing: 0, breakBlast: 0, berserkUntil: 0, berserkAttackSpeed: 0,
-      slowUntil: 0, slow: 0, disabledUntil: 0,
+      slowUntil: 0, slow: 0, areaSlowUntil: 0, areaSlow: 0,
+      returnReductionUntil: 0, orbitalReductionUntil: 0, disabledUntil: 0,
       curseUntil: 0, curseMultiplier: 1, vulnerableUntil: 0, vulnerability: 1,
       time: 0, peakHit: 0, blocked: 0, received: 0, healed: 0, damageDealt: 0,
       strikeCredit: 0, avoidedStrikes: 0, enemyHits: 0, events: [],
@@ -995,9 +997,19 @@ const battleFormulas = (() => {
         fight.duel.foe.weakenedUntil = now + spell.duration;
         fight.duel.foe.weakenedShare = 1 - fight.slow * .9;
       }
-    } else if (id === "blink-strike" && fight.duel && evolution !== 0) {
+    } else if (id === "blink-strike") {
       // The jump still works while the hero is rooted. The first evolution sends images.
-      fight.duel.spacing.distance = .85;
+      if (fight.duel && evolution !== 0) fight.duel.spacing.distance = .85;
+      if (evolution === 2) fight.returnReductionUntil = Math.max(fight.returnReductionUntil, now + 1.2);
+    } else if (id === "blizzard" && spell.freeze) {
+      // The third evolution freezes on its first impact; use the boss/elite duration where available.
+      const freeze = target.boss ? spell.freezeBoss : spell.freeze;
+      for (const foe of fight.nightMobs ?? [fight]) {
+        if ((foe.hp ?? foe.bossHp ?? 0) <= 0 || now < (foe.freezeImmuneUntil ?? 0)) continue;
+        const seconds = foe.champion ? spell.freezeElite : freeze;
+        foe.freezeImmuneUntil = now + seconds + 1;
+        foe.disabledUntil = Math.max(foe.disabledUntil ?? 0, now + seconds);
+      }
     } else if (id === "berserk") {
       fight.berserkUntil = now + spell.duration;
       fight.berserk = spell;
@@ -1011,19 +1023,28 @@ const battleFormulas = (() => {
     const echoes = plan.length ? echoPackets(fight.echo, fight, id, now) : [];
     const impacts = [{ delay: 0, share: 1 }, ...echoes];
     if (id === "black-hole" && spell.vuln) enqueue(spell.duration, { blackHole: spell, group: fight.storyPacks });
+    if (id === "black-hole" && spell.areaSlow > 0) {
+      const slow = (target.boss ? spell.areaSlowBoss : spell.areaSlow) / 100;
+      fight.areaSlow = Math.max(fight.areaSlow, slow);
+      fight.areaSlowUntil = Math.max(fight.areaSlowUntil, now + spell.duration);
+    }
+    if (id === "orbital-magic" && evolution === 2) {
+      const duration = Math.max(0, ...(spell.plan ?? []).map(event => event.delay));
+      fight.orbitalReductionUntil = Math.max(fight.orbitalReductionUntil, now + (duration || 12));
+    }
     if (target.night) {
       const activeStoryMobs = target.storyPack ? fight.nightMobs.filter(mob => mob.hp > 0) : fight.nightMobs;
       for (const { delay, damage, targetIndex } of spell.nightPlan) {
         const mob = activeStoryMobs[targetIndex];
         if (!mob?.hp) continue;
         for (const impact of impacts) enqueue(delay + impact.delay,
-          { damage: damage * boost * impact.share * (mob.champion ? spell.championDamageShare : 1), spell, mob, echo: impact.delay > 0 });
+          { damage: damage * boost * (spell.castDamageScale ?? 1) * impact.share * (mob.champion ? spell.championDamageShare : 1), spell, mob, echo: impact.delay > 0 });
       }
       return;
     }
     const hitShare = (spell.hitChance ?? 100) / 100;
     for (const { delay, damage } of spell.plan) for (const impact of impacts) {
-      enqueue(delay + impact.delay, { damage: damage * boost * hitShare * impact.share, spell, echo: impact.delay > 0 });
+      enqueue(delay + impact.delay, { damage: damage * boost * (spell.castDamageScale ?? 1) * hitShare * impact.share, spell, echo: impact.delay > 0 });
     }
   }
 
@@ -1063,6 +1084,17 @@ const battleFormulas = (() => {
       }
       damageTarget(fight, event.damage * multiplier, false, mob ? fight.nightMobs.indexOf(mob) : 0,
         !weaponSpells.has(spell.skill.id), spell);
+      if (spell.skill.id === "implosion" && spell.skill.evolution === 2 && !event.echo) {
+        const vulnerability = 1 + (target.boss ? spell.vulnBoss : spell.vuln) / 100;
+        const until = now + spell.vulnDuration;
+        if (mob) {
+          mob.vulnerability = vulnerability;
+          mob.vulnerableUntil = Math.max(mob.vulnerableUntil ?? 0, until);
+        } else {
+          fight.vulnerability = vulnerability;
+          fight.vulnerableUntil = Math.max(fight.vulnerableUntil, until);
+        }
+      }
       if (!fight.nightMobs && fight.bossHp <= 0) return;
       const stun = target.boss ? spell.stunBoss : spell.stun;
       if (stun && !event.echo) fight.disabledUntil = Math.max(fight.disabledUntil, now + stun);
@@ -1174,6 +1206,11 @@ const battleFormulas = (() => {
     fight.enemyMaxHp = focus?.maxHp ?? target.health;
   }
 
+  function activeEnemySlow(fight, now) {
+    return Math.max(now < fight.slowUntil ? fight.slow : 0,
+      now < fight.areaSlowUntil ? fight.areaSlow : 0);
+  }
+
   function nightMobStrikes(fight, build, target, now, mana, movement) {
     if (target.storyPack) {
       while (fight.storyBlasts.length && fight.storyBlasts[0].time <= now + 1e-8) {
@@ -1184,7 +1221,8 @@ const battleFormulas = (() => {
       }
     }
     if (now < fight.disabledUntil) return mana;
-    const speed = now < fight.slowUntil ? Math.max(.05, 1 - fight.slow) : 1;
+    const slow = activeEnemySlow(fight, now);
+    const speed = slow > 0 ? Math.max(.05, 1 - slow) : 1;
     for (const mob of fight.nightMobs) {
       if (!mob.hp || !fight.hp || now + 1e-8 < Math.max(mob.nextHit, mob.disabledUntil ?? 0)) continue;
       mob.nextHit = now + target.attackInterval / speed;
@@ -1264,7 +1302,8 @@ const battleFormulas = (() => {
   function enemyStrike(fight, build, target, now, mana, movement = still) {
     // Titan curse follows a wall-clock tick, independent of control and evasion.
     if (now + 1e-8 < fight.nextEnemy || (!target.titan && now < fight.disabledUntil)) return mana;
-    const attackSpeed = !target.titan && now < fight.slowUntil ? Math.max(.05, 1 - fight.slow) : 1;
+    const slow = activeEnemySlow(fight, now);
+    const attackSpeed = !target.titan && slow > 0 ? Math.max(.05, 1 - slow) : 1;
     fight.nextEnemy = now + target.attackInterval / attackSpeed;
     if (!target.titan && !enemyHitLands(fight, movement)) return mana;
     return resolveEnemyHit(fight, build, target, now, mana, fight.incoming);
@@ -1274,6 +1313,8 @@ const battleFormulas = (() => {
     fight.enemyHits++;
     if (!pure && now < fight.reflectUntil) damage *= 1 - (fight.reflection.reduction ?? 0) / 100;
     if (!pure && now < fight.breakReductionUntil) damage *= 1 - fight.breakReduction;
+    if (!pure && now < fight.returnReductionUntil) damage *= .8;
+    if (!pure && now < fight.orbitalReductionUntil) damage *= .8;
     if (!pure && attack?.magical && now < fight.berserkUntil) damage *= 1 - fight.berserk.magicReduction / 100;
     const impact = berserkImpact(attack?.berserk, mana, build.usableMana);
     mana -= impact.burned;
@@ -1540,6 +1581,7 @@ const battleFormulas = (() => {
         mana = Math.max(0, mana - spell.mana);
         spent += spell.mana;
         spell.casts++;
+        spell.castDamageScale = id === "cleave-splash" && spell.skill.evolution === 2 && spell.casts % 3 === 0 ? 2 : 1;
         spell.waiting = false;
         if (fight) castAtTarget(fight, spell, now, step, interval, mana / build.usableMana, build, battleTarget);
         if (duel?.journal && now < 10) duel.journal.push({ time: now, type: "cast", skill: id });
@@ -1547,7 +1589,7 @@ const battleFormulas = (() => {
           const boost = weaponSpells.has(id) ? 1 : overflowMultiplier(build.overflow, mana / build.usableMana);
           const impacts = [{ delay: 0, share: 1 }, ...echoPackets(practiceEcho, echoState, id, now)];
           for (const event of spell.plan) for (const impact of impacts) {
-            if (now + event.delay + impact.delay < duration) spell.practiceDamage += event.damage * boost * impact.share;
+            if (now + event.delay + impact.delay < duration) spell.practiceDamage += event.damage * boost * (spell.castDamageScale ?? 1) * impact.share;
           }
         }
         const uptime = ["magic-shield", "reflection", "berserk"].includes(id)
