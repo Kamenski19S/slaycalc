@@ -428,9 +428,10 @@ test("Blizzard mastery reduces the enemy's outgoing damage for its effect window
   const magic = [{ id: "blizzard", level: 20, mastery: [0, 0, 0, 1, 0, 0], clanBossSlot: 1 }];
   const b = formulas.loadout({ combat: { ...combat, manaPerSecond: 10000 }, magic }, "clanBossSlot");
   const enemy = { ...target, boss: true, clan: "boss", health: 1e9, attackInterval: 1, receivedHit: 1000 };
-  const result = formulas.stationaryRun(b, enemy, .1);
+  const result = formulas.stationaryRun(b, enemy, .4);
   assert.ok(Math.abs(result.fight.enemyDamageReduction - .075) < 1e-10);
   assert.ok(result.fight.enemyDamageReductionUntil >= 1.2);
+  assert.ok(Math.abs(result.fight.received - 925) < 1e-8);
 });
 
 test("Curse mastery leaves vulnerability after the final curse expires", () => {
@@ -447,8 +448,9 @@ test("Curse mastery leaves vulnerability after the final curse expires", () => {
 test("Blink Strike mastery adds its guard reduction and extended duration", () => {
   const magic = [{ id: "blink-strike", level: 20, mastery: [0, 0, 2, 1, 0, 0], clanBossSlot: 1 }];
   const b = formulas.loadout({ combat: { ...combat, manaPerSecond: 10000 }, magic }, "clanBossSlot");
-  const enemy = { ...target, boss: true, clan: "boss", health: 1e9, attackInterval: 1, receivedHit: 0 };
-  const result = formulas.stationaryRun(b, enemy, .1);
+  const enemy = { ...target, boss: true, clan: "boss", health: 1e9, attackInterval: 1, receivedHit: 1000 };
+  const result = formulas.stationaryRun(b, enemy, .4);
   assert.ok(Math.abs(result.fight.guardReduction - .16) < 1e-10);
   assert.ok(result.fight.guardReductionUntil >= 2);
+  assert.ok(Math.abs(result.fight.received - 840) < 1e-8);
 });
