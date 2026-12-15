@@ -58,10 +58,11 @@ test("Fireball includes all three mastery burn ticks on a single target", () => 
   assert.ok(spell.burnHit > 0);
 });
 
-test("Chain Lightning e1 retention overrides the mastery retention branch", () => {
+test("Chain Lightning e1 retention stacks with the mastery retention branch", () => {
   const spell = cast("chain-lightning", [0, 0, 0, 1, 0, 0], "e1", 3);
-  assert.ok(Math.abs(spell.plan[1].damage / spell.chainHit - 0.9) < 1e-10);
-  assert.ok(Math.abs(spell.plan[2].damage / spell.chainHit - 0.9 ** 2) < 1e-10);
+  assert.equal(spell.retention, 97);
+  assert.ok(Math.abs(spell.plan[1].damage / spell.chainHit - 0.97) < 1e-10);
+  assert.ok(Math.abs(spell.plan[2].damage / spell.chainHit - 0.97 ** 2) < 1e-10);
 });
 
 test("Implosion central bonus is applied to one central impact, not every target", () => {
@@ -263,4 +264,112 @@ test("Arcane Beam prism e2 is capped at three total targets", () => {
   assert.ok(Math.abs(first(three.plan) - (three.hit + 2 * three.chainHit)) < 1e-8);
   assert.ok(Math.abs(first(ten.plan) - first(three.plan)) < 1e-8);
   assert.ok(Math.abs(first(two.plan) - (two.hit + two.chainHit)) < 1e-8);
+});
+
+
+test("Chain Lightning e2 and e3 extra hits derive from their mastery-adjusted hits", () => {
+  const e2 = cast("chain-lightning", [2, 1, 0, 0, 0, 0], "e2");
+  const e3 = cast("chain-lightning", [2, 1, 0, 0, 0, 0], "e3");
+  assert.ok(Math.abs(e2.extraHit / e2.chainHit - 7 / 11) < 1e-10);
+  assert.ok(Math.abs(e3.extraHit / e3.hit - 9 / 22) < 1e-10);
+});
+
+test("Frozen Orb e2 splash is 40 percent of its reduced main hit", () => {
+  const spell = cast("frozen-orb", [2, 0, 0, 0, 0, 0], "e2");
+  assert.ok(Math.abs(spell.splash / spell.hit - .4) < 1e-10);
+});
+
+test("Power Aura e3 boss bonus includes personal mastery", () => {
+  const skill = formulas.normalize({ id: "aura-of-power", level: 20,
+    mastery: [1, 0, 0, 0, 1, 0], evolution: "e3" });
+  const result = formulas.calculate(skill, build, target);
+  assert.equal(result.bossBonus, 37.8);
+});
+
+test("Weakness Aura e2 doubles the boss branch after mastery additions", () => {
+  const skill = formulas.normalize({ id: "aura-of-weakness", level: 20,
+    mastery: [0, 0, 0, 0, 1, 1], evolution: "e2" });
+  const result = formulas.calculate(skill, build, target);
+  assert.ok(Math.abs(result.enemyReduction - 10.92) < 1e-8);
+  assert.ok(Math.abs(result.enemyReductionBoss - 23.4) < 1e-8);
+});
+
+test("Slowness Aura boss capstone scales boss slow by 25 percent", () => {
+  const skill = formulas.normalize({ id: "aura-of-slowness", level: 20,
+    mastery: [0, 0, 0, 0, 0, 1], evolution: "e3" });
+  const result = formulas.calculate(skill, build, target);
+  assert.ok(Math.abs(result.slowBoss / result.slow - .5) < 1e-10);
+  assert.ok(Math.abs(result.actionSlowBoss / result.actionSlow - .5) < 1e-10);
+});
+
+test("Haste Aura e3 adds the movement bonus and loadout exposes it", () => {
+  const magic = [{ id: "aura-of-haste", level: 20, evolution: "e3", clanBossSlot: 1 }];
+  const b = formulas.loadout({ combat, magic }, "clanBossSlot");
+  assert.ok(Math.abs(b.movement - 1.2) < 1e-10);
+});
+
+test("Time Warp evolutions preserve the duration mastery branch", () => {
+  const e1 = cast("time-warp", [], "e1");
+  const e1Ranked = cast("time-warp", [0, 0, 2, 0, 0, 0], "e1");
+  const e2 = cast("time-warp", [], "e2");
+  const e2Ranked = cast("time-warp", [0, 0, 2, 0, 0, 0], "e2");
+  assert.equal(e1.duration, 5);
+  assert.equal(e1Ranked.duration, 8);
+  assert.equal(e2.duration, 12);
+  assert.equal(e2Ranked.duration, 15);
+});
+
+test("Reflection e1 duration scales the mastered duration", () => {
+  const base = cast("reflection");
+  const e1 = cast("reflection", [], "e1");
+  const e1Ranked = cast("reflection", [0, 0, 2, 0, 0, 0], "e1");
+  assert.equal(base.duration, 6);
+  assert.equal(e1.duration, 3);
+  assert.equal(e1Ranked.duration, 4);
+});
+
+test("Emergency Barrier evolution thresholds and cooldown retain mastery", () => {
+  const e1 = cast("emergency-barrier", [], "e1");
+  const e1Ranked = cast("emergency-barrier", [0, 0, 0, 0, 2, 1], "e1");
+  const e2Ranked = cast("emergency-barrier", [0, 0, 0, 0, 2, 1], "e2");
+  assert.equal(e1.threshold, 25);
+  assert.equal(e1Ranked.threshold, 30);
+  assert.equal(e2Ranked.threshold, 50);
+  assert.ok(Math.abs(e1Ranked.icd - 23.814) < 1e-8);
+});
+
+test("Freeze mastery node is a late vulnerability, not an immediate bonus", () => {
+  const spell = cast("freeze", [0, 0, 0, 1, 0, 0]);
+  assert.equal(spell.vuln, 100);
+  assert.equal(spell.vulnBoss, 50);
+  assert.equal(spell.lateVuln, 20);
+  assert.equal(spell.lateVulnBoss, 10);
+});
+
+test("Magic Missile mastery applies vulnerability after its hit and extends stun on crits", () => {
+  const skill = formulas.normalize({ id: "magic-missile", level: 20,
+    mastery: [0, 0, 2, 1, 0, 0] });
+  const calc = formulas.calculate(skill, build, target);
+  const expectedCrit = .05 + .45 * build.luck / Math.max(1, build.luck + 3 * target.luck);
+  assert.equal(calc.vuln, 14);
+  assert.equal(calc.extraVulnTime, 1);
+  assert.equal(calc.critStunBonus, 50);
+  assert.ok(Math.abs(calc.stunBoss - (.1 * 1.2 * (1 + .5 * expectedCrit))) < 1e-10);
+
+  const magic = [{ id: "magic-missile", level: 20, mastery: [0, 0, 2, 0, 0, 0], clanBossSlot: 1 }];
+  const b = formulas.loadout({ combat: { ...combat, manaPerSecond: 10000 }, magic }, "clanBossSlot");
+  const enemy = { ...target, boss: true, clan: "boss", health: 1e9, attackInterval: 1, receivedHit: 0 };
+  const result = formulas.stationaryRun(b, enemy, .1);
+  assert.ok(Math.abs(result.fight.vulnerability - 1.14) < 1e-10);
+  assert.ok(result.fight.vulnerableUntil >= 1);
+});
+
+test("Slowness Aura reduces attack cadence against a clan tower guardian", () => {
+  const make = withAura => {
+    const magic = withAura ? [{ id: "aura-of-slowness", level: 20, clanTowerSlot: 1 }] : [];
+    const b = formulas.loadout({ combat: { ...combat, maxHp: 1e9 }, magic }, "clanTowerSlot");
+    return formulas.stationaryRun(b, formulas.clanTarget({ clan: "tower", clanFloor: 1 }), 2.1);
+  };
+  assert.equal(make(false).fight.enemyHits, 4);
+  assert.equal(make(true).fight.enemyHits, 3);
 });
