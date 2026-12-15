@@ -816,7 +816,9 @@ const battleFormulas = (() => {
     } else if (neighbors && id === "magic-missile") {
       if (evolution === 0 || evolution === 2) add(extraHit * Math.min(neighbors, evolution === 0 ? 2 : 1), 0);
     } else if (neighbors && id === "arcane-beam" && chainHit > 0) {
-      for (const event of plan) event.damage += chainHit * neighbors;
+      // Prism (e2) creates three beams; it cannot hit more than two secondary targets.
+      const beamTargets = evolution === 1 ? Math.min(targets, 3) : targets;
+      for (const event of plan) event.damage += chainHit * (beamTargets - 1);
     } else if (neighbors && id === "frozen-orb") {
       for (const [index, event] of plan.entries()) {
         const direct = Math.min(targets, ranks[3] && index === plan.length - 1 ? 8 : 3);
