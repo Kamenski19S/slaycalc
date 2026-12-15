@@ -6,15 +6,17 @@
   <meta name="theme-color" content="#171015">
   <title>SLAY CALC — калькулятор SlayLands</title>
   <link rel="preload" as="image" href="./slay-calc-gate.webp" media="(prefers-reduced-motion: no-preference)">
-  <link rel="stylesheet" href="./styles.css?v=silver-spell-picker">
+  <link rel="stylesheet" href="./styles.css?v=language-1">
+  <script defer src="./strings-en.js?v=language-1"></script>
+  <script defer src="./language.js?v=language-1"></script>
   <script defer src="./spell-data.js?v=spell-catalog"></script>
   <script defer src="./battle-formulas.js?v=mob-cap-50"></script>
-  <script defer src="./compact-select.js?v=silver-spell-picker"></script>
+  <script defer src="./compact-select.js?v=language-1"></script>
   <script defer src="./spell-calculator.js?v=remembered-spells"></script>
   <script defer src="./champions.js?v=auras-20261215"></script>
   <script defer src="./build-advice.js?v=mob-cap-50"></script>
   <script defer src="./dungeon-simulator.js?v=mob-cap-50"></script>
-  <script defer src="./app.js?v=mob-cap-50"></script>
+  <script defer src="./app.js?v=language-1"></script>
 </head>
 <body data-screen="home">
   <div class="splash" id="splash" aria-hidden="true" hidden>
@@ -34,7 +36,13 @@
   <div class="shell">
     <header class="topbar">
       <button class="wordmark" type="button" data-go="home" aria-label="SLAY CALC — главная"><span class="brand-emblem" aria-hidden="true"><span class="brand-helmet"></span></span><span>SLAY CALC</span></button>
-      <span class="game">SlayLands</span>
+      <div class="topbar-tools">
+        <span class="game">SlayLands</span>
+        <div class="language-picker" role="group" aria-label="Язык интерфейса">
+          <button type="button" data-language="ru" lang="ru" aria-label="Русский" aria-pressed="true">RU</button>
+          <button type="button" data-language="en" lang="en" aria-label="English" aria-pressed="false">EN</button>
+        </div>
+      </div>
     </header>
     <main>
       <section class="screen" id="home" aria-labelledby="page-title">
@@ -700,3 +708,4 @@
   </nav>
 </body>
 </html>
+

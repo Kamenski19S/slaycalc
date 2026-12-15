@@ -408,7 +408,7 @@ const screenHelpTitle = document.querySelector("#screen-help-title");
 const screenHelpBody = screenHelp.querySelector(".screen-help-body");
 for (const button of document.querySelectorAll("[data-screen-help]")) {
   button.addEventListener("click", () => {
-    screenHelpTitle.textContent = button.getAttribute("aria-label");
+    screenHelpTitle.textContent = slayLanguage.originalAttribute(button, "aria-label");
     for (const page of screenHelpBody.children) page.hidden = page.dataset.helpPage !== button.dataset.screenHelp;
     screenHelp.showModal();
     screenHelpBody.scrollTop = 0;
@@ -806,7 +806,7 @@ function markScenarioPending(event) {
   if (!analysisOutput.hidden) invalidateScenarioComparisons();
   analysisOutput.hidden = true;
   scenarioStatus.classList.remove("error");
-  scenarioStatus.textContent = "Параметры изменены. Нажми «" + document.querySelector("#analysis-submit").textContent + "».";
+  scenarioStatus.textContent = "Параметры изменены. Нажми «" + slayLanguage.originalText(document.querySelector("#analysis-submit")) + "».";
 }
 
 const championsReplay = document.querySelector("#champions-replay");
@@ -1404,7 +1404,7 @@ scenarioForm.addEventListener("submit", event => {
   if (key === "nightSlot") {
     const start = parseNightStart(nightStartInput.value);
     if (!Number.isFinite(start)) {
-      nightStartInput.setCustomValidity("Введи время до 45:00 в формате минуты:секунды, например 23:23,920.");
+      nightStartInput.setCustomValidity(slayLanguage.translate("Введи время до 45:00 в формате минуты:секунды, например 23:23,920."));
       nightStartInput.reportValidity();
       return;
     }
@@ -1483,7 +1483,11 @@ function renderProfile(exported, playerId) {
   appendMetricGroup("Дополнительные боевые показатели", additional);
   appendMetricGroup("Базовые характеристики", metricCards(baseStats, character?.baseStats));
 
-  document.querySelector("#profile-title").textContent = exported.user?.firstName?.trim() || "Персонаж";
+  const profileTitle = document.querySelector("#profile-title");
+  const playerName = exported.user?.firstName?.trim();
+  if (playerName) profileTitle.setAttribute("translate", "no");
+  else profileTitle.removeAttribute("translate");
+  profileTitle.textContent = playerName || "Персонаж";
   if (profile.dataset.id !== playerId) {
     selectedWaves.clear();
     selectedEncounters.clear();
@@ -1985,7 +1989,7 @@ homeTrialReset.addEventListener("click", () => {
 });
 
 function clearHomeTrialComparison(message = "") {
-  const hasComparison = homeTrialResults.childElementCount > 0 || homeTrialStatus.textContent.includes("Сравниваю");
+  const hasComparison = homeTrialResults.childElementCount > 0 || slayLanguage.originalText(homeTrialStatus).includes("Сравниваю");
   homeTrialVersion++;
   homeTrialResults.replaceChildren();
   homeTrialStatus.textContent = hasComparison ? message : "";

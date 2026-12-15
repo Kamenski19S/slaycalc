@@ -87,7 +87,7 @@ const compactSelects = (() => {
       if (option.matches(":disabled")) row.setAttribute("aria-disabled", "true");
       return row;
     });
-    list.setAttribute("aria-label", button.getAttribute("aria-label"));
+    list.setAttribute("aria-label", slayLanguage.originalAttribute(button, "aria-label"));
     list.toggleAttribute("data-spell-catalog", select.id === "spell-select");
     list.toggleAttribute("data-trial-spells", select.hasAttribute("data-trial-spells"));
     list.replaceChildren(...rows);
@@ -164,6 +164,7 @@ const compactSelects = (() => {
     const control = { select, button, label };
     controls.set(select, control);
     host.htmlFor = button.id;
+    select.setAttribute("data-compact-enhanced", "");
     select.hidden = true;
     select.after(button);
     button.addEventListener("click", () => {
@@ -198,3 +199,4 @@ const compactSelects = (() => {
   document.querySelectorAll("select").forEach(enhance);
   return { enhance, refresh, focus: select => (controls.get(select)?.button ?? select).focus() };
 })();
+

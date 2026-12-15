@@ -103,6 +103,17 @@ button, summary, select { cursor: pointer; }
   clip-path: polygon(0 0, 50% 30%, 100% 0, 88% 45%, 56% 68%, 50% 100%, 44% 68%, 12% 45%);
   background: linear-gradient(#2a0a13, #f75857 48%, #810e24 77%);
 }
+.topbar-tools, .language-picker { display: flex; align-items: center; gap: .3rem; }
+.language-picker { flex: none; }
+.language-picker button {
+  min-width: 2.65rem; min-height: 2.75rem; padding: .2rem;
+  border: 1px solid var(--border); border-radius: .24rem;
+  color: var(--muted); background: var(--surface);
+  font: 700 .76rem/1 system-ui, sans-serif;
+}
+.language-picker button[aria-pressed="true"] { color: var(--text); border-color: var(--accent); }
+.language-picker button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 420px) { .topbar-tools .game { display: none; } }
 .game { color: var(--muted); font: .9rem var(--title); }
 .screen-heading { padding: .6rem .15rem .45rem; }
 .screen-heading p { max-width: 34rem; margin-top: .24rem; font-size: .9rem; }
@@ -624,3 +635,4 @@ body:has(#profile:not([hidden])) #home .screen-heading p { display: none; }
   --gothic-fill: linear-gradient(180deg, var(--surface), var(--bg));
   opacity: .55; cursor: default;
 }
+
