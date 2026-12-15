@@ -107,7 +107,7 @@ const battleFormulas = (() => {
       result.physicalBonus = bonus * expect(evolution, [.5, 1.6, .7]);
       result.magicBonus = bonus * expect(evolution, [1.6, .5, .7]);
       if (evolution === 2) {
-        result.bossBonus = 1.8 * shared;
+        result.bossBonus = 1.8 * bonus;
         reserve = .3;
       }
     } else if (id === "aura-of-protection") {
@@ -119,12 +119,12 @@ const battleFormulas = (() => {
     } else if (id === "aura-of-haste") {
       result.attackSpeed = (power + .015 * first) * rankMultiplier * expect(evolution, [1.7, .5, .75]);
       result.activeCdr = (.04 + .003 * points(level) + .005 * first) * rankMultiplier * expect(evolution, [.5, 1.7, .75]);
-      result.movement = (1 + .03 * personal + .05 * capstone) * (evolution === 2 ? 1.2 : 1) - 1;
+      result.movement = .03 * personal + .05 * capstone + (evolution === 2 ? .2 : 0);
       reserve = expect(evolution, [.25, .25, .2], .2);
     } else if (id === "aura-of-weakness") {
       const value = (protection + .01 * first) * rankMultiplier * (evolution === 0 ? 1.4 : 1);
       result.enemyReduction = value * (evolution === 1 ? .7 : 1);
-      result.enemyReductionBoss = value * ((evolution === 1 ? 1 : .5) + .1 * personal + .15 * capstone);
+      result.enemyReductionBoss = value * (.5 + .1 * personal + .15 * capstone) * (evolution === 1 ? 2 : 1);
       reserve = expect(evolution, [.3, .25, .25], .2);
     } else if (id === "aura-of-frailty") {
       const value = (power + .015 * first) * rankMultiplier;
@@ -136,7 +136,7 @@ const battleFormulas = (() => {
     } else if (id === "aura-of-slowness") {
       result.slow = (.1 + .005 * points(level) + .015 * first) * rankMultiplier * expect(evolution, [1.8, .6, .85]);
       result.actionSlow = (protection + .01 * first) * rankMultiplier * expect(evolution, [.6, 1.6, .85]);
-      const bossShare = .4 + .1 * personal + .15 * capstone;
+      const bossShare = (.4 + .1 * personal) * (capstone ? 1.25 : 1);
       result.slowBoss = result.slow * bossShare;
       result.actionSlowBoss = result.actionSlow * bossShare;
       reserve = evolution < 0 ? .2 : .25;
@@ -171,6 +171,7 @@ const battleFormulas = (() => {
       excessCooldown: Math.max(0, cooldownBeforeCap - .6),
       attackDelay: Math.max(.1, combat.attackDelayMs / 1000 / multiply("attackSpeed")),
       physical: multiply("physicalBonus"), magical: multiply("magicBonus"), boss: multiply("bossBonus"),
+      movement: multiply("movement"),
     };
   }
 
@@ -402,16 +403,22 @@ const battleFormulas = (() => {
         return { hit, splash: hit * (b ? .4 : .6), burnHit: skill.ranks[5] ? hit * .1 : undefined,
           dotHit: e === 0 ? hit * .35 : undefined, extraHit: e === 2 ? hit * .35 : undefined };
       }
-      case "chain-lightning":
-        return { hit: rising * (b ? 1.35 : 1), chainHit: rising * (b ? .9 : 1),
-          extraHit: e === 1 ? c * .7 : e === 2 ? c * .45 : undefined };
+      case "chain-lightning": {
+        const hit = rising * (b ? 1.35 : 1);
+        const chainHit = rising * (b ? .9 : 1);
+        return { hit, chainHit,
+          extraHit: e === 1 ? chainHit * (7 / 11) : e === 2 ? hit * (9 / 22) : undefined };
+      }
       case "meteor": {
         const hit = rising * (b ? 1.35 : 1) * expect(e, [2.4, .6, 1]);
         return { hit, dotHit: e === 2 ? hit * .15 : undefined };
       }
       case "blizzard": return { hit: c * (1 + .08 * a) * expect(e, [.8, .8, 1]) };
-      case "frozen-orb": return { hit: rising * (e === 1 ? .9 : 1),
-        splash: e === 1 ? rising * .4 : undefined, pierceHit: b ? rising * .6 : undefined };
+      case "frozen-orb": {
+        const hit = rising * (e === 1 ? .9 : 1);
+        return { hit, splash: e === 1 ? hit * .4 : undefined,
+          pierceHit: b ? rising * .6 : undefined };
+      }
       case "arcane-beam": {
         const tick = c * .25 * (1 + .08 * a) * expect(e, [1.7, .8, .9]);
         return { hit: tick * (b ? 1.35 : 1), chainHit: e !== 0 ? tick * (b ? .85 : 1) : undefined };
@@ -506,7 +513,7 @@ const battleFormulas = (() => {
           reflect: 100 * (.4 + .0075 * points(level) + .05 * a) * expect(evolution, [1.6, .85, .6]),
           cap: 4 * magicPower * damageLevel(level) * (b ? 1.3 : 1) * (evolution === 0 ? 1.5 : 1),
           pool: 9 * magicPower * damageLevel(level) * (1 + .12 * a) * boost * (b ? 1.25 : 1) * (1 + .15 * c),
-          duration: evolution === 0 ? 4 : 6 + c,
+          duration: (6 + c) * (evolution === 0 ? .5 : 1),
           reduction: expect(evolution, [18, 25, 50], 25),
         };
       }
@@ -521,16 +528,17 @@ const battleFormulas = (() => {
       };
       case "freeze": {
         const factor = (1 + .015 * points(level)) * (1 + .1 * a) * expect(evolution, [1.5, .6, .8]);
-        const vulnerability = 100 + 10 * c + 20 * d + (evolution === 2 ? 40 : 0);
+        const vulnerability = 100 + 10 * c + (evolution === 2 ? 40 : 0);
         return { freeze: 2.5 * factor, freezeElite: 1.25 * factor, freezeBoss: .5 * factor * (b ? 1.5 : 1),
-          vulnDuration: 6 * factor, vuln: vulnerability, vulnBoss: vulnerability / 2 };
+          vulnDuration: 6 * factor, vuln: vulnerability, vulnBoss: vulnerability / 2,
+          lateVuln: d ? 20 : 0, lateVulnBoss: d ? 10 : 0 };
       }
       case "time-warp": {
         const slow = (50 + .5 * points(level) + 8 * a) * expect(evolution, [1.45, 1, .8]);
         const vulnerability = 30 + 8 * c + 12 * d;
         return { slow: Math.min(95, slow), slowElite: Math.min(95, slow * 2 / 3), slowBoss: Math.min(95, slow / 3),
           enemyReduction: slow * .9, enemyReductionBoss: slow * .3, vuln: vulnerability, vulnBoss: vulnerability / 2,
-          duration: expect(evolution, [8, 15], 9 + 1.5 * c) };
+          duration: 9 + 1.5 * c + (evolution === 0 ? -4 : evolution === 1 ? 3 : 0) };
       }
       case "curse": {
         const normal = (35 + .4 * points(level) + 6 * a);
@@ -539,8 +547,8 @@ const battleFormulas = (() => {
           duration: evolution === 2 ? 10 : (8 + 3 * c) * (evolution === 0 ? .85 : 1) };
       }
       case "emergency-barrier": return {
-        threshold: expect(evolution, [25, 45], f ? 40 : 35),
-        icd: expect(evolution, [35, 15], 25 - 2 * e) * recoveryLevel(level),
+        threshold: 35 + (f ? 5 : 0) + (evolution === 0 ? -10 : evolution === 1 ? 10 : 0),
+        icd: (25 - 2 * e) * recoveryLevel(level) * expect(evolution, [1.4, .6, 1]),
         shield: (.1 * maxHp + 3 * magicPower) * growth * (1 + .1 * a) * expect(evolution, [1.8, .65]),
       };
       case "black-hole": return {
@@ -580,9 +588,9 @@ const battleFormulas = (() => {
       result[key] = hitValue(skill, build, target, coefficient);
     }
     if (skill.id === "arcane-beam" && skill.evolution === 0) result.chainHit = null;
-    if (skill.id === "chain-lightning" && skill.evolution === 0) {
-      result.targets = 10;
-      result.retention = 90;
+    if (skill.id === "chain-lightning") {
+      result.targets = 5 + skill.ranks[2] + (skill.evolution === 0 ? 5 : 0);
+      result.retention = 85 + 7 * skill.ranks[3] + (skill.evolution === 0 ? 5 : 0);
     }
     if (skill.id === "orbital-magic" && skill.evolution === 1) result.contact = 48 * (skill.ranks[1] ? 1.2 : 1);
     if (skill.id === "blizzard" && skill.evolution >= 0 && skill.evolution < 2) {
@@ -603,8 +611,12 @@ const battleFormulas = (() => {
     }
     if (skill.id === "magic-missile") {
       const stun = (1 + .1 * skill.ranks[2]) * (skill.evolution === 1 ? 2 : 1);
-      Object.assign(result, { stun: .5 * stun, stunElite: .24 * stun, stunBoss: .1 * stun });
+      const criticalStun = skill.ranks[3] ? 1 + .5 * criticalStats(build, target).critChance : 1;
+      Object.assign(result, { stun: .5 * stun * criticalStun,
+        stunElite: .24 * stun * criticalStun, stunBoss: .1 * stun * criticalStun });
       if (skill.ranks[1]) result.stunnedBonus = 25;
+      if (skill.ranks[2]) { result.vuln = 7 * skill.ranks[2]; result.extraVulnTime = 1; }
+      if (skill.ranks[3]) result.critStunBonus = 50;
     }
     if (skill.id === "echo-stomp" && skill.evolution !== 2) {
       const stun = 1 + .3 * skill.ranks[2];
@@ -679,6 +691,8 @@ const battleFormulas = (() => {
     const maxHp = build.combat.maxHp;
     const hit = target.clan === "boss" && !Number.isFinite(target.receivedHit)
       ? 0 : incomingHit(build, target) * (target.attackScale ?? 1);
+    const auraSlow = target.titan ? 0 : build.auras.reduce((slow, aura) =>
+      Math.max(slow, target.boss ? (aura.actionSlowBoss ?? 0) : (aura.actionSlow ?? 0)), 0);
     if (![maxHp, target.attackInterval].every(value => Number.isFinite(value) && value > 0) ||
       !Number.isFinite(hit) || (target.clan === "boss" ? hit < 0 : hit <= 0) ||
       (!target.titan && (!Number.isFinite(target.health) || target.health <= 0))) return null;
@@ -687,7 +701,7 @@ const battleFormulas = (() => {
       nextEnemy: target.clan === "tower" ? .5 : target.titan ? 1 : Math.min(.3, target.attackInterval), shield: 0, shieldUntil: 0,
       reflectUntil: 0, reflection: null, healUntil: 0, barrierUntil: 0,
       breakReductionUntil: 0, breakReduction: 0, breakHealing: 0, breakBlast: 0, berserkUntil: 0, berserkAttackSpeed: 0,
-      slowUntil: 0, slow: 0, areaSlowUntil: 0, areaSlow: 0,
+      slowUntil: 0, slow: 0, areaSlowUntil: 0, areaSlow: 0, auraSlow,
       returnReductionUntil: 0, orbitalReductionUntil: 0, disabledUntil: 0,
       curseUntil: 0, curseMultiplier: 1, vulnerableUntil: 0, vulnerability: 1,
       time: 0, peakHit: 0, blocked: 0, received: 0, healed: 0, damageDealt: 0,
@@ -796,7 +810,7 @@ const battleFormulas = (() => {
       }
     } else if (neighbors && id === "chain-lightning") {
       const chainLength = 5 + ranks[2] + (evolution === 0 ? 5 : 0);
-      const retention = evolution === 0 ? .9 : ranks[3] ? .92 : .85;
+      const retention = .85 + .07 * ranks[3] + (evolution === 0 ? .05 : 0);
       for (let hop = 1; hop < Math.min(targets, chainLength); hop++) {
         add(chainHit * retention ** hop, 0);
       }
@@ -1086,6 +1100,12 @@ const battleFormulas = (() => {
       }
       damageTarget(fight, event.damage * multiplier, false, mob ? fight.nightMobs.indexOf(mob) : 0,
         !weaponSpells.has(spell.skill.id), spell);
+      if (spell.skill.id === "magic-missile" && spell.vuln && !event.echo) {
+        const subject = mob ?? fight;
+        const previous = now < (subject.vulnerableUntil ?? 0) ? (subject.vulnerability ?? 1) : 1;
+        subject.vulnerability = Math.max(previous, 1 + spell.vuln / 100);
+        subject.vulnerableUntil = Math.max(subject.vulnerableUntil ?? 0, now + (spell.extraVulnTime ?? 1));
+      }
       if (spell.skill.id === "implosion" && spell.skill.evolution === 2 && !event.echo) {
         const vulnerability = 1 + (target.boss ? spell.vulnBoss : spell.vuln) / 100;
         const until = now + spell.vulnDuration;
@@ -1209,7 +1229,7 @@ const battleFormulas = (() => {
   }
 
   function activeEnemySlow(fight, now) {
-    return Math.max(now < fight.slowUntil ? fight.slow : 0,
+    return Math.max(fight.auraSlow ?? 0, now < fight.slowUntil ? fight.slow : 0,
       now < fight.areaSlowUntil ? fight.areaSlow : 0);
   }
 
@@ -1274,15 +1294,17 @@ const battleFormulas = (() => {
     if (now < fight.disabledUntil || fight.bossHp <= 0 || fight.hp <= 0) return mana;
     const readyMagic = now + 1e-8 >= fight.nextTowerMagic;
     const readyPhysical = now + 1e-8 >= fight.nextEnemy;
+    const slow = activeEnemySlow(fight, now);
+    const attackSpeed = slow > 0 ? Math.max(.05, 1 - slow) : 1;
     if (readyMagic) {
-      fight.nextTowerMagic = now + 3;
+      fight.nextTowerMagic = now + 3 / attackSpeed;
       if (fight.hp > 0) {
         const hit = incomingHit(build, { ...target, attackPower: target.magicAttackPower }, true);
         if (Number.isFinite(hit)) mana = resolveEnemyHit(fight, build, target, now, mana, hit, "Магический удар стража", undefined, false, { magical: true });
       }
     }
     if (readyPhysical && fight.hp > 0 && fight.bossHp > 0) {
-      fight.nextEnemy = now + .5;
+      fight.nextEnemy = now + .5 / attackSpeed;
       const dodge = nonnegative(build.combat.dodgeRating);
       const hitShare = 1 - .5 * dodge / Math.max(1, dodge + 1.5 * target.hitRating);
       if (fight.hp > 0 && enemyHitLands(fight, { hitShare })) {
@@ -1405,7 +1427,7 @@ const battleFormulas = (() => {
   function advanceDuelSpacing(fighters, spacing, now) {
     const delta = fighters.reduce((sum, { build, fight }) => {
       if (now < Math.max(fight.rootedUntil ?? 0, fight.heroDisabledUntil) || fight.duel.windupUntil > now) return sum;
-      const speed = nonnegative(build.combat.speed) || 4.4 * (build.combat.moveSpeedMultiplier || 1);
+      const speed = (nonnegative(build.combat.speed) || 4.4 * (build.combat.moveSpeedMultiplier || 1)) * (build.movement ?? 1);
       const ward = now < fight.berserkUntil ? fight.berserk.movement / 100 : 0;
       const step = speed * (1 + ward) * (1 - (fight.duelSlow ?? 0)) / 60;
       const { weaponRange, nextAttackAt, tactic } = fight.duel;
