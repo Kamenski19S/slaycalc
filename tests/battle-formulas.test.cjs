@@ -253,3 +253,14 @@ test("Cleave Splash e3 doubles every third skill strike", () => {
   assert.equal(harvest.practiceDamage / base.practiceDamage,
     (harvest.casts + bonusCasts) / harvest.casts);
 });
+
+
+test("Arcane Beam prism e2 is capped at three total targets", () => {
+  const two = cast("arcane-beam", [0, 0, 0, 0, 0, 0], "e2", 2);
+  const three = cast("arcane-beam", [0, 0, 0, 0, 0, 0], "e2", 3);
+  const ten = cast("arcane-beam", [0, 0, 0, 0, 0, 0], "e2", 10);
+  const first = plan => plan[0].damage;
+  assert.ok(Math.abs(first(three.plan) - (three.hit + 2 * three.chainHit)) < 1e-8);
+  assert.ok(Math.abs(first(ten.plan) - first(three.plan)) < 1e-8);
+  assert.ok(Math.abs(first(two.plan) - (two.hit + two.chainHit)) < 1e-8);
+});
