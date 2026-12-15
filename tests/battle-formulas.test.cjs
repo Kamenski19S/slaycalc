@@ -373,3 +373,84 @@ test("Slowness Aura reduces attack cadence against a clan tower guardian", () =>
   assert.equal(make(false).fight.enemyHits, 4);
   assert.equal(make(true).fight.enemyHits, 3);
 });
+
+
+test("Black Hole branch applies its post-pull boss slow and vulnerability", () => {
+  const magic = [{ id: "black-hole", level: 20, mastery: [0, 0, 0, 1, 0, 0], clanBossSlot: 1 }];
+  const b = formulas.loadout({ combat: { ...combat, manaPerSecond: 10000 }, magic }, "clanBossSlot");
+  const enemy = { ...target, boss: true, clan: "boss", health: 1e9, attackInterval: 1, receivedHit: 0 };
+  const result = formulas.stationaryRun(b, enemy, 5.1);
+  assert.ok(Math.abs(result.fight.slow - .1) < 1e-10);
+  assert.ok(result.fight.slowUntil >= 6.5);
+  assert.ok(Math.abs(result.fight.blackHoleVulnerability - 1.06) < 1e-10);
+});
+
+test("Meteor mastery slows a boss before its delayed impact", () => {
+  const magic = [{ id: "meteor", level: 20, mastery: [0, 0, 0, 1, 0, 0], clanBossSlot: 1 }];
+  const b = formulas.loadout({ combat: { ...combat, manaPerSecond: 10000 }, magic }, "clanBossSlot");
+  const enemy = { ...target, boss: true, clan: "boss", health: 1e9, attackInterval: 1, receivedHit: 0 };
+  const result = formulas.stationaryRun(b, enemy, .2);
+  assert.ok(Math.abs(result.fight.slow - .15) < 1e-10);
+  assert.ok(result.fight.slowUntil >= .6);
+});
+
+test("Implosion mastery slows after its final collapse impact", () => {
+  const magic = [{ id: "implosion", level: 20, mastery: [0, 0, 0, 1, 0, 0], clanBossSlot: 1 }];
+  const b = formulas.loadout({ combat: { ...combat, manaPerSecond: 10000 }, magic }, "clanBossSlot");
+  const enemy = { ...target, boss: true, clan: "boss", health: 1e9, attackInterval: 1, receivedHit: 0 };
+  const result = formulas.stationaryRun(b, enemy, .1);
+  assert.ok(Math.abs(result.fight.slow - .1) < 1e-10);
+  assert.ok(result.fight.slowUntil >= 2);
+});
+
+test("Echo Stomp mastery applies its slow after the stun expires", () => {
+  const magic = [{ id: "echo-stomp", level: 20, mastery: [0, 0, 0, 1, 0, 0], clanBossSlot: 1 }];
+  const b = formulas.loadout({ combat: { ...combat, manaPerSecond: 10000 }, magic }, "clanBossSlot");
+  const enemy = { ...target, boss: true, clan: "boss", health: 1e9, attackInterval: 1, receivedHit: 0 };
+  const result = formulas.stationaryRun(b, enemy, 1.1);
+  assert.ok(Math.abs(result.fight.slow - .15) < 1e-10);
+  assert.ok(result.fight.slowUntil >= 3);
+});
+
+test("Reflection mastery slows the attacker when its shield reflection triggers", () => {
+  const magic = [
+    { id: "magic-shield", level: 20, clanBossSlot: 1 },
+    { id: "reflection", level: 20, mastery: [0, 0, 0, 1, 0, 0], clanBossSlot: 2 },
+  ];
+  const b = formulas.loadout({ combat: { ...combat, manaPerSecond: 10000 }, magic }, "clanBossSlot");
+  const enemy = { ...target, boss: true, clan: "boss", health: 1e9, attackInterval: 1, receivedHit: 1000 };
+  const result = formulas.stationaryRun(b, enemy, .4);
+  assert.ok(Math.abs(result.fight.slow - .05) < 1e-10);
+  assert.ok(result.fight.slowUntil > .3);
+});
+
+test("Blizzard mastery reduces the enemy's outgoing damage for its effect window", () => {
+  const magic = [{ id: "blizzard", level: 20, mastery: [0, 0, 0, 1, 0, 0], clanBossSlot: 1 }];
+  const b = formulas.loadout({ combat: { ...combat, manaPerSecond: 10000 }, magic }, "clanBossSlot");
+  const enemy = { ...target, boss: true, clan: "boss", health: 1e9, attackInterval: 1, receivedHit: 1000 };
+  const result = formulas.stationaryRun(b, enemy, .4);
+  assert.ok(Math.abs(result.fight.enemyDamageReduction - .075) < 1e-10);
+  assert.ok(result.fight.enemyDamageReductionUntil >= 1.2);
+  assert.ok(Math.abs(result.fight.received - 925) < 1e-8);
+});
+
+test("Curse mastery leaves vulnerability after the final curse expires", () => {
+  const magic = [{ id: "curse", level: 20, mastery: [0, 0, 0, 1, 0, 0], clanBossSlot: 1 }];
+  const b = formulas.loadout({ combat: { ...combat, maxMp: 50, manaPerSecond: 0 }, magic }, "clanBossSlot");
+  const enemy = { ...target, boss: true, clan: "boss", health: 1e9, attackInterval: 1, receivedHit: 0 };
+  const result = formulas.stationaryRun(b, enemy, 8.1);
+  assert.equal(result.spells[0].casts, 1);
+  assert.ok(result.fight.curseUntil <= 8.01);
+  assert.ok(Math.abs(result.fight.vulnerability - 1.08) < 1e-10);
+  assert.ok(result.fight.vulnerableUntil >= 10);
+});
+
+test("Blink Strike mastery adds its guard reduction and extended duration", () => {
+  const magic = [{ id: "blink-strike", level: 20, mastery: [0, 0, 2, 1, 0, 0], clanBossSlot: 1 }];
+  const b = formulas.loadout({ combat: { ...combat, manaPerSecond: 10000 }, magic }, "clanBossSlot");
+  const enemy = { ...target, boss: true, clan: "boss", health: 1e9, attackInterval: 1, receivedHit: 1000 };
+  const result = formulas.stationaryRun(b, enemy, .4);
+  assert.ok(Math.abs(result.fight.guardReduction - .16) < 1e-10);
+  assert.ok(result.fight.guardReductionUntil >= 2);
+  assert.ok(Math.abs(result.fight.received - 840) < 1e-8);
+});
