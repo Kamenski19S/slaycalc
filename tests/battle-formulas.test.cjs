@@ -119,3 +119,56 @@ test("Frozen Orb piercing width matches the current client", () => {
   const data = fs.readFileSync(path.join(__dirname, "..", "spell-data.js"), "utf8");
   assert.match(data, /set\("pierceWidth", 1\.4\)/);
 });
+
+
+// Compare the continuous single-target event engine with the one-target preview.
+function continuous(id, mastery = [], evolution, overflow = false) {
+  const magic = [{ id, level: 20, mastery, evolution, clanBossSlot: 1 }];
+  if (overflow) magic.push({ id: "mana-overflow", level: 20, clanBossSlot: 2 });
+  const b = formulas.loadout({ combat: { ...combat, maxMp: 100000, manaPerSecond: 10000 }, magic }, "clanBossSlot");
+  const enemy = { ...target, boss: true, clan: "boss", attackInterval: 1 };
+  const estimate = formulas.practiceRun(b, enemy, 15, 15);
+  return { spell: estimate.spells[0], b, enemy };
+}
+
+for (const [id, mastery, evolution] of [
+  ["implosion", [0, 1, 0, 0, 0, 0], "e1"],
+  ["black-hole", [0, 1, 0, 0, 0, 0], "e1"],
+  ["orbital-magic", [0, 0, 0, 0, 0, 0], "e2"],
+]) {
+  test(id + " single-target engine matches preview damage and timing", () => {
+    const { spell, b, enemy } = continuous(id, mastery, evolution);
+    const preview = formulas.dungeonSpell(spell.skill, b, enemy, 1);
+    assert.equal(spell.plan.length, preview.plan.length);
+    for (let i = 0; i < spell.plan.length; i++) {
+      assert.ok(Math.abs(spell.plan[i].damage - preview.plan[i].damage) < 1e-8);
+      assert.equal(spell.plan[i].delay, preview.plan[i].delay);
+    }
+    assert.ok(spell.practiceDamage > 0);
+  });
+}
+
+test("Mana Overflow boosts magical but not physical spell damage in continuous combat", () => {
+  for (const id of ["blade-storm", "fireball"]) {
+    const base = continuous(id).spell.practiceDamage;
+    const boosted = continuous(id, [], undefined, true).spell.practiceDamage;
+    assert.ok(base > 0);
+    if (id === "blade-storm") assert.equal(boosted, base);
+    else assert.ok(boosted > base);
+  }
+});
+
+test("Mana Overflow boosts magical but not physical spells in count-only practice", () => {
+  for (const id of ["blade-storm", "fireball"]) {
+    const calc = overflow => {
+      const magic = [{ id, level: 20, slot: 1 }];
+      if (overflow) magic.push({ id: "mana-overflow", level: 20, slot: 2 });
+      const b = formulas.loadout({ combat: { ...combat, maxMp: 100000, manaPerSecond: 10000 }, magic }, "slot");
+      return formulas.practiceRun(b, target, 3, 15).spells[0].practiceDamage;
+    };
+    const base = calc(false), boosted = calc(true);
+    assert.ok(base > 0);
+    if (id === "blade-storm") assert.equal(boosted, base);
+    else assert.ok(boosted > base);
+  }
+});
