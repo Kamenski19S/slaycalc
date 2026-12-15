@@ -150,7 +150,7 @@ const spellCalculator = (() => {
     battleResults.replaceChildren();
     const { title, original, same } = comparison();
     battleStatus.textContent = !calculation ? "Загрузи профиль, чтобы сравнить сборки."
-      : !original ? "Это заклинание ещё не изучено в загруженном профиле."
+      : !original ? "В профиле нет данных об этом заклинании. Для сравнения сборок добавь его через «Примерить сборку»."
       : title + (same ? "Выбери другой уровень, ветку мастерства или эволюцию." : "Готово к сравнению.");
     battleButton.disabled = !calculation || !original || same;
   }
@@ -204,8 +204,8 @@ const spellCalculator = (() => {
     evolutionNote.textContent = level === 20 ? spell.evolutions[evolution]?.description ?? "" : "";
     const fromProfile = calculation && original;
     document.querySelector("#spell-before-heading").textContent = fromProfile
-      ? "В игре · ур. " + original.level : "Без мастерства · ур. " + level;
-    document.querySelector("#spell-after-heading").textContent = "Примерка · ур. " + level;
+      ? "Из профиля · ур. " + original.level : "Без мастерства · ур. " + level;
+    document.querySelector("#spell-after-heading").textContent = (calculation && !original ? "Расчётный · ур. " : "Примерка · ур. ") + level;
     const baseline = fromProfile ? evaluate(spell, original.level, original.ranks, original.evolution)
       : evaluate(spell, level, zero, -1);
     const result = evaluate(spell, level, ranks, evolution);
@@ -290,7 +290,8 @@ const spellCalculator = (() => {
 
   function renderContext() {
     const known = profileSpells.find(entry => find(entry.id) === spell);
-    const actualLevel = known?.level ? " · В профиле ур. " + known.level : "";
+    const actualLevel = known?.level > 0 ? " · Из профиля · ур. " + known.level
+      : calculation ? " · Расчётный · уровень для примерки" : "";
     const referenceNotice = known?.level && !calculation && ![spell.level, spell.level + 1, 20].includes(known.level)
       ? " Для этого уровня нет сохранённого примера." : "";
     context.textContent = kinds[spell.kind] + " · Тир " + spell.tier + actualLevel +
@@ -310,7 +311,7 @@ const spellCalculator = (() => {
     const known = profileSpells.find(entry => find(entry.id) === spell);
     const actualRanks = Array.isArray(known?.mastery) && known.mastery.length === 6
       ? known.mastery : undefined;
-    ranks = [...(actualRanks ?? spell.example ?? zero)];
+    ranks = [...(actualRanks ?? (calculation ? zero : spell.example ?? zero))];
     for (let index = 1; index < ranks.length; index += 2) {
       if (ranks[index - 1] < 2) ranks[index] = 0;
     }
@@ -369,6 +370,7 @@ const spellCalculator = (() => {
 
     homeContext.textContent = equipped ? "Слот " + equipped[homeMode] + " · уровень " + level
       : "Для настройки веток сначала поставь заклинание в «Примерить сборку».";
+    if (!known) homeContext.textContent += " · Расчётный вариант. Прокачка в профиле неизвестна.";
     const formatter = (key, value) => value == null ? "—" :
       typeof value === "number" ? number.format(value) + (labels.get(key)?.unit ?? "") : value;
     function appendChange(parent, title, description, before, after) {
@@ -498,7 +500,11 @@ const spellCalculator = (() => {
     const equipped = homeEquipped;
     homeSelect.replaceChildren(...[...spellCatalog].sort((a, b) =>
       Number(equipped.has(b.id)) - Number(equipped.has(a.id)) || a.name.localeCompare(b.name, "ru"))
-      .map(entry => new Option(entry.name + (equipped.has(entry.id) ? " · в сборке" : ""), entry.id)));
+      .map(entry => {
+        const known = profileSpells.some(skill => find(skill.id) === entry && skill.level > 0);
+        const source = known ? "" : " · расчётный";
+        return new Option(entry.name + (equipped.has(entry.id) ? " · в сборке" : "") + source, entry.id);
+      }));
     if (current) homeSelect.value = current;
     homeMode = mode;
     compactSelects.refresh(homeSelect);

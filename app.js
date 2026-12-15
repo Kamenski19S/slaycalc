@@ -1709,7 +1709,7 @@ function renderLoadoutEditor(container, entry, modeKey, onChange) {
   const fromGame = Array.isArray(entry.character.magic) ? entry.character.magic : [];
   const magic = entry.trial ?? fromGame;
   const byId = new Map(magic.filter(item => item.level > 0 && identity(item)).map(item => [identity(item), item]));
-  const known = new Set(fromGame.filter(item => item.level > 0).map(identity));
+  const known = new Map(fromGame.filter(item => item.level > 0).map(item => [identity(item), item]));
   const equippedAt = slot => magic.find(item => item[modeKey] === slot);
   const position = arenaSelect("Слот", Array.from({ length: 10 }, (_, index) => {
     const slot = index + 1;
@@ -1718,7 +1718,7 @@ function renderLoadoutEditor(container, entry, modeKey, onChange) {
   }));
   const replacement = arenaSelect("Заклинание на замену", [["", "Пусто"], ...[...spellCatalog]
     .sort((a, b) => Number(known.has(b.id)) - Number(known.has(a.id)) || a.name.localeCompare(b.name, "ru"))
-    .map(({ id, name }) => [id, name + (known.has(id) ? " · ур. " + byId.get(id)?.level : " · из каталога")])]);
+    .map(({ id, name }) => [id, name + (known.has(id) ? " · из профиля · ур. " + known.get(id).level : " · расчётный")])]);
   const levelLabel = makeElement("label", "Уровень для примерки");
   const level = document.createElement("input");
   level.type = "number";
@@ -1820,7 +1820,7 @@ function renderHomeTrial() {
   const before = new Map(assignedTo(original, key).map(item => [item[key], item]));
   const options = [["", "Пусто"], ...[...spellCatalog]
     .sort((a, b) => Number(learned.has(b.id)) - Number(learned.has(a.id)) || a.name.localeCompare(b.name, "ru"))
-    .map(({ id, name }) => [id, name])];
+    .map(({ id, name }) => [id, name + (learned.has(id) ? "" : " · расчётный")])];
   for (const [id, item] of learned) {
     if (!spellCalculator.find(id)) options.push([id, spellTitle(item)]);
   }

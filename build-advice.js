@@ -194,7 +194,7 @@ const buildAdvice = (() => {
         for (const [index, equipped] of slots.entries()) {
           const slot = index + 1;
           if (refine && slot !== refine.slot) continue;
-          const action = "Если изучишь «" + name(id) + "», на " + level + "-м уровне проверь это заклинание в слоте " +
+          const action = "Расчётный вариант · «" + name(id) + "» · ур. " + level + " · слот " +
             slot + (equipped ? " вместо «" + name(equipped.id) + "»." : ".");
           const spells = magic.filter(spell => spellCalculator.find(spell.id)?.id !== id)
             .map(spell => spell === equipped ? { ...spell, [mode]: 0 } : spell);
@@ -441,7 +441,7 @@ const buildAdvice = (() => {
       advice.push(action + " В модели герой " + duration + time(estimate) +
         " (+" + number.format(estimate.duration - result.duration) + " с)." + mana);
     }
-    if (!best.length) advice.push("Проверенные замены, перестановки и уровни изученных заклинаний не продлили бой при этих настройках.");
+    if (!best.length) advice.push("Проверенные замены, перестановки и уровни заклинаний из профиля не продлили бой при этих настройках.");
     if (alternative?.duration > result.duration + .01) {
       advice.push((circling ? "Бой стоя" : "Бег по кругу") + " с текущей сборкой · " + time(alternative) + " в модели.");
     }
@@ -731,7 +731,7 @@ const buildAdvice = (() => {
     if (best !== start && improved) {
       advice.push((target.clan === "tower" ? "С кандидатом в одиночной модели · " : "С проверенной сборкой в модели · ") + describe(best.run), ...slotNotes(magic, best.magic, mode));
     } else {
-      advice.push("Среди проверенных замен и перестановок изученных заклинаний выигрыш по урону или мане не найден.");
+      advice.push("Среди проверенных замен и перестановок заклинаний из профиля выигрыш по урону или мане не найден.");
     }
     if (target.clan === "boss" && !Number.isFinite(target.receivedHit) && locked.some(spell => spell.id === "magic-shield")) {
       advice.push("Магический щит сохранён в кандидатах, пока нет данных об ответных ударах.");
