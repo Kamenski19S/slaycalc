@@ -1820,9 +1820,9 @@ function renderHomeTrial() {
   const before = new Map(assignedTo(original, key).map(item => [item[key], item]));
   const options = [["", "Пусто"], ...[...spellCatalog]
     .sort((a, b) => Number(learned.has(b.id)) - Number(learned.has(a.id)) || a.name.localeCompare(b.name, "ru"))
-    .map(({ id, name }) => [id, name + (learned.has(id) ? "" : " · расчётный")])];
+    .map(({ id, name }) => [id, name + (learned.has(id) ? " · из профиля" : " · расчётный")])];
   for (const [id, item] of learned) {
-    if (!spellCalculator.find(id)) options.push([id, spellTitle(item)]);
+    if (!spellCalculator.find(id)) options.push([id, spellTitle(item) + " · из профиля"]);
   }
   const rows = Array.from({ length: 10 }, (_, index) => {
     const slot = index + 1;
