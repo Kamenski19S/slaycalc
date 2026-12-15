@@ -711,6 +711,10 @@ function renderRotation(calculation) {
   }));
 }
 
+function encounterKey(mode, target) {
+  return target?.waveBoss ? mode + ":" + target.waveBoss.id : mode;
+}
+
 function getCalculation() {
   if (!combatCharacter) return undefined;
   const key = mode.value;
@@ -718,8 +722,8 @@ function getCalculation() {
     { ...combatCharacter, magic: clanChampions.profilePreset(combatCharacter) } : undefined;
   const build = battleFormulas.loadout(championsCharacter ?? combatCharacter, key);
   const baseTarget = key === "storySlot" ? { ...battleFormulas.storyTargets(Number(storyFields.chapter.value), Number(storyFields.circle.value)).mob,
-    wave: undefined, health: undefined, attackPower: undefined } : battleFormulas.targetForMode(combatCharacter, key, selectedWaves.get(key));
-  const custom = selectedEncounters.get(key) ?? {};
+    wave: undefined, health: undefined, attackPower: undefined } : battleFormulas.targetForMode(combatCharacter, key, selectedWaves.get(key), selectedWaveBoss);
+  const custom = selectedEncounters.get(encounterKey(key, baseTarget)) ?? {};
   const settings = { ...baseTarget, ...custom };
   const target = baseTarget.night ? battleFormulas.nightTarget(settings) :
     baseTarget.clan ? battleFormulas.clanTarget(settings) : battleFormulas.adventureTarget(settings);
@@ -727,7 +731,7 @@ function getCalculation() {
     ? " · волна " + number.format(target.wave) : target.adventure
       ? (Number.isFinite(target.health) ? " · заданный сценарий" : " · проверка маны") : " · до сопротивления цели";
   const clanLabel = target.clanBuff ? " · с бафом" : " · без бафа";
-  const label = modes[key] + (target.clan
+  const label = modes[key] + (target.waveBoss ? " · " + target.waveBoss.title : "") + (target.clan
     ? (target.clan === "tower" ? " · этаж " + number.format(target.clanFloor) : Number.isFinite(target.clanBossLevel) ? " · уровень " + number.format(target.clanBossLevel) : "") + clanLabel : qualifier);
   const movement = selectedMovement.get(key) ?? battleFormulas.circleDefaults;
   return { build, target, label, baseTarget, custom, movement, frontierGroupSize };
@@ -735,6 +739,10 @@ function getCalculation() {
 
 const scenarioForm = document.querySelector("#analysis-scenario");
 const waveInput = document.querySelector("#analysis-wave");
+const waveBossSelect = document.querySelector("#wave-boss");
+let selectedWaveBoss = "auto";
+for (const boss of battleFormulas.waveBosses) waveBossSelect.add(new Option(boss.title, boss.id));
+compactSelects.refresh(waveBossSelect);
 const titanCurseInput = document.querySelector("#titan-curse");
 const circleSettings = document.querySelector("#circle-settings");
 const circleAvoidInput = document.querySelector("#circle-avoid");
@@ -802,7 +810,7 @@ const scenarioStatus = document.querySelector("#analysis-status");
 const analysisOutput = document.querySelector("#analysis-output");
 
 function markScenarioPending(event) {
-  if (event.target === analysisDuration || !event.target.matches("input, select, textarea")) return;
+  if (event.target === analysisDuration || event.target === waveBossSelect || !event.target.matches("input, select, textarea")) return;
   if (!analysisOutput.hidden) invalidateScenarioComparisons();
   analysisOutput.hidden = true;
   scenarioStatus.classList.remove("error");
@@ -830,8 +838,26 @@ storyFields.chapter.value = "12";
 let storyResult;
 scenarioForm.addEventListener("input", markScenarioPending);
 scenarioForm.addEventListener("change", markScenarioPending);
+waveBossSelect.addEventListener("change", () => {
+  if (mode.value !== "bossSlot" || !combatCharacter) return;
+  if (waveInput.validity.valid && Number.isInteger(waveInput.valueAsNumber)) {
+    selectedWaves.set("bossSlot", waveInput.valueAsNumber);
+  }
+  selectedWaveBoss = waveBossSelect.value;
+  invalidateScenarioComparisons();
+  const calculation = getCalculation();
+  spellCalculator.setCalculation(calculation);
+  syncScenario(calculation);
+  renderRotation(calculation);
+  renderAnalysis(calculation);
+});
 
 function syncScenario(calculation) {
+  const showWaveBoss = calculation?.build.mode === "bossSlot";
+  document.querySelector("#wave-boss-field").hidden = !showWaveBoss;
+  waveBossSelect.disabled = !showWaveBoss;
+  waveBossSelect.value = selectedWaveBoss;
+  compactSelects.refresh(waveBossSelect);
   const titan = !!calculation?.target.titan;
   const night = !!calculation?.target.night;
   const hasWave = Number.isFinite(calculation?.target.wave);
@@ -907,12 +933,17 @@ function syncScenario(calculation) {
   }
   document.querySelector("#enemy-input-hint").textContent = clan === "boss"
     ? "Если знаешь силу и интервал ответных ударов босса, заполни эти поля. При пустых полях считаем только твой урон."
+    : calculation?.target.waveBoss
+    ? "Оставь поля пустыми, чтобы брать характеристики выбранного босса по номеру волны."
     : adventure
     ? "Для боя достаточно здоровья босса и урона его обычного удара по герою без щита. Вместо урона можно указать базовую силу атаки. Защита и сопротивление нужны для расчёта твоего урона. Пустой интервал использует 0,5 с как допущение для обычных ударов."
     : "Оставь поля пустыми для автоматического расчёта. На волнах берутся данные типовой цели. В других режимах при отсутствии данных противника доступна проверка маны по сборке.";
   if (adventure) {
     const notes = adventure.attacks.map(attack => attack.title + ". " + attack.note);
-    notes.push("Коэффициенты босса: здоровье ×58,8, сила атаки ×1,45, защита ×" +
+    if (calculation.target.waveBoss) {
+      if (adventure.note) notes.push(adventure.note);
+      notes.push("Дистанция, траектории и телепорты в боевом тесте приближённые.");
+    } else notes.push("Коэффициенты босса: здоровье ×58,8, сила атаки ×1,45, защита ×" +
       number.format(adventure.defense) + ", сопротивление магии ×" + number.format(adventure.mres) + ".");
     if (adventure.pillars) notes.push("Три столба по 6 % HP босса. Пока стоит хотя бы один, Голем поглощает 40 % урона. Первый призыв — с 5 с, перезарядка — 14 с.");
     document.querySelector("#adventure-attacks").replaceChildren(...notes.map(note => makeElement("li", note)));
@@ -1171,6 +1202,8 @@ function renderFight(result, calculation, seconds, circling) {
     }
   }
   if (calculation.target.adventure) {
+    if (fight.reinforcementsSpawned) sheet.append(...metricCards(
+      { adds: "Призвано копейщиков" }, { adds: fight.reinforcementsSpawned }));
     limit.textContent = "Модель получила попаданий спецатак: " + number.format(fight.specialHits) + "." +
       (fight.pillars ? " Призывов столбов: " + number.format(fight.pillarWaves) + "." : "") +
       " Ответные атаки считаются по готовности. Движение, траектории и телепорты упрощены." +
@@ -1261,7 +1294,7 @@ function renderAnalysis(calculation) {
   document.querySelector("#analysis-submit").hidden = frontier;
   document.querySelector("#analysis-submit").textContent = calculation?.build.mode === "storySlot" ? "Рассчитать сюжет" : calculation?.target.champions
     ? "Рассчитать 5 на 5" : calculation?.target.titan
-    ? "Оценить попытку" : calculation?.target.night && !calculation.target.wavePack ? "Рассчитать выживание" : waveTest ? "Проверить бой на волне" : calculation?.target.wave ? "Рассчитать волну" : "Пересчитать";
+    ? "Оценить попытку" : calculation?.target.night && !calculation.target.wavePack ? "Рассчитать выживание" : waveTest ? "Проверить бой на волне" : calculation?.target.waveBoss ? "Проверить босса" : calculation?.target.wave ? "Рассчитать волну" : "Пересчитать";
   const singleFight = encounter?.fight && !calculation.target.titan && !calculation.target.night && !calculation.target.clan;
   targetLabel.textContent = (calculation?.label ?? "") + (calculation?.target.wavePack ? " · " + number.format(calculation.target.nightPackSize) + " противников" : singleFight ? " · 1 противник" : "");
   const waveNote = document.querySelector("#wave-test-note");
@@ -1406,7 +1439,8 @@ scenarioForm.addEventListener("submit", event => {
     return;
   }
   const wave = waveInput.valueAsNumber;
-  const custom = key === "titanSlot" ? {
+  const previous = getCalculation()?.baseTarget;
+  let custom = key === "titanSlot" ? {
     cursePercent: Number.isFinite(titanCurseInput.valueAsNumber) ? titanCurseInput.valueAsNumber : battleFormulas.titanRules.baseCursePercent,
   } : Object.fromEntries(Object.entries({ ...enemyInputs, ...adventureInputs, ...nightInputs,
     ...(key === "clanTowerSlot" ? clanTowerInputs : key === "clanBossSlot" ? clanBossInputs : {}) })
@@ -1426,7 +1460,10 @@ scenarioForm.addEventListener("submit", event => {
   }
   if (!waveInput.closest("label").hidden && Number.isInteger(wave)) selectedWaves.set(key, wave);
   if (!pillarOption.disabled) custom.attackPillars = pillarOption.checked;
-  selectedEncounters.set(key, custom);
+  const next = battleFormulas.targetForMode(combatCharacter, key, selectedWaves.get(key), selectedWaveBoss);
+  const fieldKey = encounterKey(key, next);
+  if (encounterKey(key, previous) !== fieldKey) custom = selectedEncounters.get(fieldKey) ?? {};
+  selectedEncounters.set(fieldKey, custom);
   if (!circleAvoidInput.disabled) {
     const defaults = battleFormulas.circleDefaults;
     selectedMovement.set(key, {
@@ -2701,8 +2738,8 @@ function compareConfiguredLoadouts(character, mode, original, draft, { wave, spe
   }
   const waveMode = mode === "slot" || mode === "bossSlot";
   const scenarioWave = waveMode && Number.isInteger(wave) ? wave : selectedWaves.get(mode);
-  const base = f.targetForMode(character, mode, scenarioWave);
-  const settings = { ...base, ...selectedEncounters.get(mode) };
+  const base = f.targetForMode(character, mode, scenarioWave, selectedWaveBoss);
+  const settings = { ...base, ...selectedEncounters.get(encounterKey(mode, base)) };
   const target = base.night ? f.nightTarget(settings) : base.clan ? f.clanTarget(settings)
     : f.waveGroupTarget(mode, f.adventureTarget(settings), targets);
   const movement = selectedMovement.get(mode) ?? f.circleDefaults;
@@ -2735,6 +2772,7 @@ function compareConfiguredLoadouts(character, mode, original, draft, { wave, spe
   }
   if (target.clan === "tower") title += " · этаж " + number.format(target.clanFloor);
   if (target.clan === "boss" && Number.isFinite(target.clanBossLevel)) title += " · уровень " + number.format(target.clanBossLevel);
+  if (target.waveBoss) title += " · " + target.waveBoss.title;
   if (target.wave) title += " · волна " + number.format(target.wave);
   if (target.wavePack) title += " · " + number.format(target.nightPackSize) + " противников";
   if (target.night && !target.wavePack) title += " · волна " + number.format(target.nightWave);

@@ -76,6 +76,61 @@ const battleFormulas = (() => {
       ],
     },
   };
+  // Wave rotation and encounter coefficients from the SlayLands build.
+  // The shared adventure engine approximates timing and geometric hit conditions.
+  const waveBosses = [
+    {
+      id: "necromancer", title: "Некромант", unlock: 5, hp: 1, power: 1.275, melee: .75,
+      attacks: [
+        { id: "fireball", title: "Огненный шар", first: .5, period: 1.8, power: 1.5, travel: .35, near: true,
+          note: "Магический снаряд средней дальности. Период в тесте приближённый." },
+        { id: "barrage", title: "Дальний залп", first: .5, period: 1.8, power: 3, far: true,
+          note: "Залп из 12 снарядов на большой дистанции. В тесте оценивается попадание одного снаряда." },
+      ],
+      note: "Телепортируется каждые 5 с. Траектория телепорта вне боевого теста.",
+    },
+    {
+      id: "stone_giant", title: "Каменный гигант", unlock: 150, hp: 1, power: 1.45 * .4, melee: 1, noDodge: true,
+      attacks: adventures.stoneGiantSlot.attacks,
+    },
+    {
+      id: "golem", title: "Кристальный голем", unlock: 300, hp: .7, power: 1.45 * .62, melee: .75,
+      magicDefense: 1.15 / 1.75, noDodge: true, pillars: adventures.golemSlot.pillars,
+      attacks: adventures.golemSlot.attacks.map(attack => attack.id === "blizzard" ? { ...attack, near: false } : attack),
+      note: "Телепортируется каждые 5 с. Траектория телепорта вне боевого теста.",
+    },
+    {
+      id: "demon", title: "Демон", unlock: 450, hp: 1, power: .972 * .4, melee: .5 / .4, noDodge: true,
+      summons: { first: 8, period: 13, count: 3, cap: 6 },
+      attacks: [
+        { id: "rift", title: "Пространственный удар", first: 8, period: 7, power: 8.8 / 8, travel: .55, far: true,
+          note: "Рывок к цели на дистанции 5–12 ед. Предупреждение 0,55 с, радиус удара 1,8 ед." },
+        { id: "nova", title: "Огненное кольцо", first: 3, period: 6, power: 1.4, travel: .8, near: true,
+          note: "Взрыв вокруг Демона в радиусе 5 ед. Предупреждение 0,8 с." },
+        { id: "meteors", title: "Метеоритный дождь", first: 6, period: 9, power: 3.2, travel: 1.1, ticks: 3, tickInterval: .18,
+          note: "Три удара около цели. Первый через 1,1 с, следующие с интервалом 0,18 с." },
+      ],
+      note: "Призывает до 6 копейщиков. В тесте учитываются их удары и приблизительный урон по ним от навыков по площади.",
+    },
+  ];
+
+  function waveBossTarget(wave, bossId) {
+    const reference = waveTarget(wave, true);
+    if (!Number.isFinite(reference.wave)) return reference;
+    const available = waveBosses.filter(boss => boss.unlock <= reference.wave);
+    const boss = waveBosses.find(boss => boss.id === bossId) ??
+      available.find(boss => boss.unlock === reference.wave) ??
+      available[Math.floor(reference.wave / 5) % available.length] ?? waveBosses[0];
+    const rawWavePower = reference.attackPower / (1.275 * .75);
+    return {
+      ...reference, waveBoss: boss, adventure: boss,
+      health: Math.round(reference.health * boss.hp),
+      rawWavePower, attackPower: rawWavePower * boss.power * boss.melee,
+      dodgeRating: boss.noDodge ? 0 : reference.dodgeRating,
+      mres: reference.mres * (boss.magicDefense ?? 1),
+    };
+  }
+
   const selfCasts = new Set(["magic-shield", "reflection", "minor-heal"]);
   const still = Object.freeze({ hitShare: 1, attackShare: 1 });
   const bossModes = new Set(["bossSlot", "stoneGiantSlot", "golemSlot", "clanBossSlot", "clanTowerSlot"]);
@@ -334,7 +389,7 @@ const battleFormulas = (() => {
     };
   }
 
-  function targetForMode(character, mode, selectedWave) {
+  function targetForMode(character, mode, selectedWave, bossId) {
     if (mode === "nightSlot") return nightTarget(nightRules);
     if (mode === "clanChampionsSlot") return { champions: true, pvp: true };
     if (mode === "frontierSlot") return { frontier: true, boss: false };
@@ -348,9 +403,9 @@ const battleFormulas = (() => {
     }
     if (mode === "slot") return waveTarget(selectedWave ?? character?.currentWave);
     if (mode === "bossSlot") {
-      const currentWave = character?.currentWave;
-      const wave = selectedWave ?? (Number.isFinite(currentWave) ? Math.max(5, Math.ceil(currentWave / 5) * 5) : undefined);
-      return waveTarget(wave, true);
+      const currentWave = character?.currentWave ?? character?.maxWave;
+      const wave = selectedWave ?? (Number.isFinite(currentWave) ? Math.max(5, Math.ceil(currentWave / 5) * 5) : 5);
+      return waveBossTarget(wave, bossId);
     }
     const adventure = adventures[mode];
     if (adventure) return { boss: true, adventure, attackInterval: .5, dodgeRating: 0, luck: 0 };
@@ -360,6 +415,12 @@ const battleFormulas = (() => {
   function adventureTarget(target) {
     if (!target.adventure) return target;
     const { adventure, rawAttackPower, baseDefense, baseMres } = target;
+    if (target.waveBoss) return {
+      ...target,
+      attackPower: (rawAttackPower ?? target.rawWavePower) * adventure.power * adventure.melee,
+      defense: baseDefense ?? target.defense,
+      mres: baseMres ?? target.mres,
+    };
     return {
       ...target,
       attackPower: Number.isFinite(rawAttackPower) ? rawAttackPower * 1.45 * adventure.melee : undefined,
@@ -771,6 +832,8 @@ const battleFormulas = (() => {
       lightningEnds: target.lightningStart + target.lightningDuration,
       adventureAttacks: target.adventure ? adventureDamage(build, target, hit) : [],
       impacts: [], specialHits: 0, heroDisabledUntil: 0, heroSlowedUntil: 0,
+      reinforcements: target.waveBoss?.summons ? [] : undefined,
+      nextReinforcements: target.waveBoss?.summons?.first, reinforcementsSpawned: 0, bossRecoveryUntil: 0,
       pillars: target.adventure?.pillars, nextPillars: target.adventure?.pillars?.first,
       pillarHealth: 0, pillarWaves: 0, attackPillars: target.attackPillars ?? true,
     };
@@ -1222,6 +1285,15 @@ const battleFormulas = (() => {
           fight.vulnerableUntil = Math.max(fight.vulnerableUntil, until);
         }
       }
+      if (fight.reinforcements?.length) {
+        const { id } = spell.skill;
+        const splash = fullArea.has(id) ? 1 : (id === "cleave-splash" || id === "fireball") && spell.hit > 0
+          ? spell.splash / spell.hit : 0;
+        if (splash) {
+          for (const enemy of fight.reinforcements) enemy.hp -= event.damage * splash;
+          fight.reinforcements = fight.reinforcements.filter(enemy => enemy.hp > 0);
+        }
+      }
       if (!fight.nightMobs && fight.bossHp <= 0) return;
       const stun = mob?.champion ? spell.stunElite : target.boss ? spell.stunBoss : spell.stun;
       if (stun && !event.echo) {
@@ -1231,21 +1303,49 @@ const battleFormulas = (() => {
     }
   }
 
-  function updatePillars(fight, now) {
+  function updatePillars(fight, target, now) {
     if (!fight.pillars || fight.pillarHealth > 0 || now < fight.nextPillars) return;
+    if (target.waveBoss && now < Math.max(fight.disabledUntil, fight.bossRecoveryUntil)) return;
+    if (target.waveBoss) fight.bossRecoveryUntil = now + .5;
     const { period, amount, hpShare } = fight.pillars;
     fight.nextPillars = now + period;
     fight.pillarHealth = fight.enemyMaxHp * amount * hpShare;
     fight.pillarWaves++;
   }
 
+  function demonReinforcements(fight, build, target, now, mana, movement) {
+    const { summons } = target.waveBoss;
+    const enemies = fight.reinforcements;
+    if (now >= fight.nextReinforcements && now >= Math.max(fight.disabledUntil, fight.bossRecoveryUntil) &&
+        enemies.length + summons.count <= summons.cap) {
+      fight.bossRecoveryUntil = now + .5;
+      const basic = waveTarget(target.wave);
+      const hp = Math.max(1, Math.round(basic.health * (29.4 / 67.6) * .85));
+      const hit = incomingHit(build, { ...basic, attackPower: target.rawWavePower * target.waveBoss.power * 1.1 });
+      for (let index = 0; index < summons.count; index++) enemies.push({ hp, hit, next: now + .5 + index * .15 });
+      fight.reinforcementsSpawned += summons.count;
+      fight.nextReinforcements = now + summons.period;
+    }
+    for (const enemy of enemies) {
+      if (!fight.hp || now < enemy.next) continue;
+      enemy.next = now + .5;
+      if (!enemyHitLands(fight, movement)) continue;
+      mana = resolveEnemyHit(fight, build, target, now, mana, enemy.hit, "Копейщик Демона");
+    }
+    return mana;
+  }
+
   function adventureStrike(fight, build, target, now, mana, movement, inRange) {
-    if (now >= fight.disabledUntil) {
+    if (now >= Math.max(fight.disabledUntil, fight.bossRecoveryUntil)) {
       for (const attack of fight.adventureAttacks) {
-        if (now < attack.next || attack.near && !inRange) continue;
+        if (now < attack.next || attack.near && !inRange || attack.far && inRange) continue;
         attack.next = now + attack.period;
         for (let tick = 0; tick < (attack.ticks ?? 1); tick++) {
-          fight.impacts.push({ time: now + (attack.travel ?? 0) + tick, attack });
+          fight.impacts.push({ time: now + (attack.travel ?? 0) + tick * (attack.tickInterval ?? 1), attack });
+        }
+        if (target.waveBoss) {
+          fight.bossRecoveryUntil = now + Math.max(.5, attack.travel ?? 0);
+          break;
         }
       }
     }
@@ -1271,7 +1371,7 @@ const battleFormulas = (() => {
       if (attack.slow) fight.heroSlowedUntil = now + attack.slow;
     }
     fight.impacts = pending;
-    return mana;
+    return fight.reinforcements ? demonReinforcements(fight, build, target, now, mana, movement) : mana;
   }
 
   // Separate cumulative area damage into individual hits so overkill cannot spill into a neighbor.
@@ -1698,7 +1798,7 @@ const battleFormulas = (() => {
       } else weaponReady = false;
       if (fight) {
         fight.time = now;
-        if (target.adventure) updatePillars(fight, now);
+        if (target.adventure) updatePillars(fight, target, now);
         if (now >= fight.shieldUntil) fight.shield = 0;
         const shieldRegen = fight.shield > 0 && defensePassive ? 1 + .25 * defensePassive.ranks[2] : 1;
         if (fight.hp > 0) applyHealing(fight, nonnegative(build.combat.healthPerSecond) * shieldRegen * (now < fight.healUntil ? 1.2 : 1) * interval);
@@ -2065,5 +2165,5 @@ const battleFormulas = (() => {
     return result;
   }
 
-  return { normalize, loadout, maxMobCount, waveGroupTarget, inAuraRange, hostileAuraIds, combineAuras, hostileAuraSlow, berserkImpact, echoStats, echoPackets, isPhysicalSpell: id => weaponSpells.has(id), storyTargets, storyApproach, storyIncoming, pvpHealthScale, targetForMode, adventureTarget, arenaTarget, arenaFight, arenaTactics, arenaDefaultTactic, arenaSample, arenaSampleSize, calculate, dungeonSpell, dungeonWeapon, incomingHit, healAmount, overflowMultiplier, singleTargetMode, practiceRun, manaRun, stationaryRun, circlingRun, winScenarios, titanRules, nightRules, nightTarget, clanTarget, clanBuffPercent, clanDamageMultiplier, circleDefaults };
+  return { normalize, loadout, waveBosses, maxMobCount, waveGroupTarget, inAuraRange, hostileAuraIds, combineAuras, hostileAuraSlow, berserkImpact, echoStats, echoPackets, isPhysicalSpell: id => weaponSpells.has(id), storyTargets, storyApproach, storyIncoming, pvpHealthScale, targetForMode, adventureTarget, arenaTarget, arenaFight, arenaTactics, arenaDefaultTactic, arenaSample, arenaSampleSize, calculate, dungeonSpell, dungeonWeapon, incomingHit, healAmount, overflowMultiplier, singleTargetMode, practiceRun, manaRun, stationaryRun, circlingRun, winScenarios, titanRules, nightRules, nightTarget, clanTarget, clanBuffPercent, clanDamageMultiplier, circleDefaults };
 })();

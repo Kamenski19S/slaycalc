@@ -7,16 +7,16 @@
   <title>SLAY CALC — калькулятор SlayLands</title>
   <link rel="preload" as="image" href="./slay-calc-gate.webp" media="(prefers-reduced-motion: no-preference)">
   <link rel="stylesheet" href="./styles.css?v=language-1">
-  <script defer src="./strings-en.js?v=wave-combat-test"></script>
+  <script defer src="./strings-en.js?v=wave-bosses-1"></script>
   <script defer src="./language.js?v=language-1"></script>
   <script defer src="./spell-data.js?v=spell-catalog"></script>
-  <script defer src="./battle-formulas.js?v=wave-combat-test"></script>
+  <script defer src="./battle-formulas.js?v=wave-bosses-1"></script>
   <script defer src="./compact-select.js?v=language-1"></script>
   <script defer src="./spell-calculator.js?v=remembered-spells"></script>
   <script defer src="./champions.js?v=auras-20261215"></script>
   <script defer src="./build-advice.js?v=wave-combat-test"></script>
   <script defer src="./dungeon-simulator.js?v=mob-cap-50"></script>
-  <script defer src="./app.js?v=wave-combat-test"></script>
+  <script defer src="./app.js?v=wave-bosses-1"></script>
 </head>
 <body data-screen="home">
   <div class="splash" id="splash" aria-hidden="true" hidden>
@@ -175,6 +175,9 @@
                 <label class="mode-label" id="titan-curse-field" hidden>Проклятие, % HP/с <input id="titan-curse" type="number" min="2" max="4" step="any" inputmode="decimal" disabled></label>
                 <button class="primary analysis-submit" id="analysis-submit" type="submit">Рассчитать волну</button>
               </div>
+              <label class="mode-label" id="wave-boss-field" hidden>Босс волны
+                <select id="wave-boss" disabled><option value="auto">Авто по номеру волны</option></select>
+              </label>
               <p id="wave-test-note" class="analysis-note" hidden></p>
               <div class="build-switch" id="frontier-options" role="group" aria-label="Цели для проверки Рубежа" hidden>
                 <span class="mode-label">Целей</span>
@@ -627,7 +630,7 @@
         <section>
           <h3>Что вводить в каждом режиме</h3>
           <dl class="screen-help-modes">
-            <dt>Волны и босс волн</dt><dd>В «Волнах» укажи номер волны и число целей. Боевой тест рассчитает схватку с типовыми противниками. Для прохождения в игре нужно собрать 20 кристаллов до конца таймера. В режиме «Босс волн» отдельно считается бой с боссом. Если знаешь здоровье противника, силу и частоту ударов, уточни эти поля.</dd>
+            <dt>Волны и босс волн</dt><dd>В «Волнах» боевой тест использует типовых противников. Для зачёта волны собери 20 кристаллов. В «Боссе волн» можно оставить выбор по номеру волны или вручную проверить одного из четырёх боссов с его атаками. Если знаешь фактические характеристики, уточни их в параметрах противника.</dd>
             <dt>Каменный гигант и Кристальный голем</dt><dd>Укажи здоровье и входящий урон или базовую силу атаки. Если знаешь защиту и сопротивление, добавь их. Для Голема можно выбрать, будешь ли сначала разбивать столбы. Если данных о цели мало, доступна проверка маны.</dd>
             <dt>Клановый босс</dt><dd>Выбери, действует ли баф Алтаря. Введи уровень для подписи, здоровье босса в начале и число попыток. Для каждой попытки считается бой до минуты. Если босс погибает раньше, она заканчивается. Сумма за несколько попыток предполагает одинаковые условия. Защиту и сопротивление вводи отдельно, если они известны.</dd>
             <dt>Клановая башня</dt><dd>Укажи стартовый этаж, оставшееся здоровье стража, если оно известно, и баф. Полный личный заход длится 9 минут. В «Башне по минутам» видны урон, пройденные этажи и смерти за каждую минуту.</dd>
