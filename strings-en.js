@@ -1,4 +1,3 @@
-// English display text for the Russian UI and in-game spell catalog.
 const slayEnglishStrings = {
   "% HP в бою.": "% HP in combat.",
   "% времени. Эти оценки можно менять.": "% of the time. You can edit these estimates.",
@@ -346,6 +345,7 @@ const slayEnglishStrings = {
   "Великий удар": "Greater Strike",
   "Вернуть вход по Telegram": "Restore Telegram sign-in",
   "Вернуть сборку из игры": "Restore in-game build",
+  "Версия SlayCalc": "SlayCalc version",
   "Ветка": "Branch",
   "Ветки добавлены в примерку.": "Branches added to the trial build.",
   "Ветки и эволюции заклинаний": "Spell branches and evolutions",

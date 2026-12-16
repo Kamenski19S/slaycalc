@@ -115,6 +115,9 @@ let telegramProfileId;
 let savedTelegramProfile;
 const lastProfileKey = "slaycalc-last-profile-id";
 const telegramProfileKey = () => lastProfileKey + ":telegram:" + telegramProfileId;
+const telegramCloudProfileKey = "slaycalc-profile-id";
+const defaultTelegramProfile = "telegram";
+let profilePreferenceVersion = 0;
 const localProfileKey = () => telegramLaunch ? lastProfileKey + ":telegram" : lastProfileKey;
 
 const profileLaunchActions = document.querySelector("#profile-launch-actions");
@@ -1599,6 +1602,7 @@ function lookupError(statusCode) {
 }
 
 const validId = /^[1-9]\d{0,19}$/;
+const isStoredProfileId = value => typeof value === "string" && validId.test(value);
 const loadingMessage = "Загружаю профиль из SlayLands. При первом запуске это может занять до минуты…";
 
 function rememberProfileSpells(id, character) {
@@ -1676,6 +1680,42 @@ function loadError(error) {
   return error.message;
 }
 
+function telegramProfileStorage(method, value) {
+  return new Promise(resolve => {
+    const storage = window.Telegram?.WebApp?.CloudStorage;
+    if (!storage?.[method]) {
+      resolve(undefined);
+      return;
+    }
+    const timeout = setTimeout(() => resolve(undefined), 1800);
+    const done = (error, result) => {
+      clearTimeout(timeout);
+      resolve(error ? undefined : result);
+    };
+    try {
+      if (method === "getItem") storage.getItem(telegramCloudProfileKey, done);
+      else storage.setItem(telegramCloudProfileKey, value, done);
+    } catch {
+      done(true);
+    }
+  });
+}
+
+function localTelegramPreference(value) {
+  try {
+    localStorage.setItem(telegramProfileKey(), value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function setTelegramPreference(value) {
+  savedTelegramProfile = isStoredProfileId(value) ? value : undefined;
+  const local = localTelegramPreference(value);
+  return telegramProfileStorage("setItem", value).then(synced => local || synced === true);
+}
+
 function shouldResetTelegramProfile(id) {
   return Boolean(savedTelegramProfile && (id === savedTelegramProfile || id === telegramProfileId));
 }
@@ -1686,23 +1726,31 @@ function renderProfileLaunchAction() {
   profileLaunchSave.textContent = shouldResetTelegramProfile(id) ? "Вернуть вход по Telegram" : "Запомнить для входа";
 }
 
-profileLaunchSave.addEventListener("click", () => {
+profileLaunchSave.addEventListener("click", async () => {
   const id = overviewProfile?.id;
   if (!id) return;
-  try {
-    if (shouldResetTelegramProfile(id)) {
-      localStorage.removeItem(telegramProfileKey());
-      savedTelegramProfile = undefined;
-      showStatus("При следующем входе загрузится профиль по ID Telegram.");
-    } else {
-      localStorage.setItem(telegramProfileId ? telegramProfileKey() : localProfileKey(), id);
-      if (telegramProfileId) savedTelegramProfile = id;
-      showStatus("При следующем входе загрузится профиль " + id + ".");
+  const version = ++profilePreferenceVersion;
+  const reset = shouldResetTelegramProfile(id);
+  if (telegramProfileId) {
+    profileLaunchSave.disabled = true;
+    const saved = await setTelegramPreference(reset ? defaultTelegramProfile : id);
+    profileLaunchSave.disabled = false;
+    if (version !== profilePreferenceVersion) return;
+    if (!saved) {
+      showStatus("Не удалось сохранить ID на этом устройстве.", true);
+      return;
     }
-    renderProfileLaunchAction();
-  } catch {
-    showStatus("Не удалось сохранить ID на этом устройстве.", true);
+  } else {
+    try {
+      localStorage.setItem(localProfileKey(), id);
+    } catch {
+      showStatus("Не удалось сохранить ID на этом устройстве.", true);
+      return;
+    }
   }
+  showStatus(reset ? "При следующем входе загрузится профиль по ID Telegram." :
+    "При следующем входе загрузится профиль " + id + ".");
+  renderProfileLaunchAction();
 });
 
 async function loadOverviewProfile(playerId) {
@@ -2556,10 +2604,12 @@ spellMode.addEventListener("change", () => {
 matrixView.addEventListener("change", () => renderMatrixView(true));
 document.querySelector("#clear-profile").addEventListener("click", () => {
   beginLoad();
-  try {
-    if (telegramProfileId) localStorage.removeItem(telegramProfileKey());
-    else localStorage.removeItem(localProfileKey());
-  } catch { /* Optional storage. */ }
+  profilePreferenceVersion++;
+  if (telegramProfileId) {
+    void setTelegramPreference(defaultTelegramProfile);
+  } else {
+    try { localStorage.removeItem(localProfileKey()); } catch { /* Optional storage. */ }
+  }
   savedTelegramProfile = undefined;
   profile.hidden = true;
   overviewProfile = undefined;
@@ -2608,7 +2658,7 @@ function loadSavedLocalProfile() {
   if (id) loadInitialProfile(id);
 }
 
-function connectTelegram() {
+async function connectTelegram() {
   const app = window.Telegram?.WebApp;
   app?.ready?.();
   app?.expand?.();
@@ -2618,10 +2668,27 @@ function connectTelegram() {
     return;
   }
   telegramProfileId = String(id);
-  try {
-    const savedId = localStorage.getItem(telegramProfileKey());
-    if (savedId && validId.test(savedId)) savedTelegramProfile = savedId;
-  } catch { /* Optional storage. */ }
+  let local;
+  try { local = localStorage.getItem(telegramProfileKey()); } catch { /* Optional storage. */ }
+  if (isStoredProfileId(local) || local === defaultTelegramProfile) {
+    // Keep existing preferences and migrate them for future launches with empty browser storage.
+    savedTelegramProfile = isStoredProfileId(local) ? local : undefined;
+    renderProfileLaunchAction();
+    loadInitialProfile(savedTelegramProfile ?? telegramProfileId);
+    const version = profilePreferenceVersion;
+    const remote = await telegramProfileStorage("getItem");
+    if (remote === "" && version === profilePreferenceVersion) {
+      void telegramProfileStorage("setItem", local);
+    }
+    return;
+  }
+  const version = profilePreferenceVersion;
+  const remote = await telegramProfileStorage("getItem");
+  if (version !== profilePreferenceVersion) return;
+  if (isStoredProfileId(remote) || remote === defaultTelegramProfile) {
+    savedTelegramProfile = isStoredProfileId(remote) ? remote : undefined;
+    localTelegramPreference(remote);
+  }
   renderProfileLaunchAction();
   loadInitialProfile(savedTelegramProfile ?? telegramProfileId);
 }
