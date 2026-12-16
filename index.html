@@ -7,17 +7,18 @@
   <title>SLAY CALC — калькулятор SlayLands</title>
   <link rel="preload" as="image" href="./slay-calc-gate.webp" media="(prefers-reduced-motion: no-preference)">
   <link rel="stylesheet" href="./styles.css?v=2026.12.16.2">
-  <script defer src="./strings-en.js?v=2026.12.16.2a"></script>
-  <script defer src="./strings-lt.js?v=2026.12.16.2a"></script>
+  <script defer src="./strings-en.js?v=2026.12.16.3"></script>
+  <script defer src="./strings-lt.js?v=2026.12.16.3"></script>
   <script defer src="./language.js?v=2026.12.16.1"></script>
   <script defer src="./spell-data.js?v=spell-catalog"></script>
-  <script defer src="./battle-formulas.js?v=wave-bosses-1"></script>
+  <script defer src="./battle-formulas.js?v=2026.12.16.3"></script>
   <script defer src="./compact-select.js?v=language-1"></script>
   <script defer src="./spell-calculator.js?v=remembered-spells"></script>
   <script defer src="./champions.js?v=auras-20261215"></script>
-  <script defer src="./build-advice.js?v=wave-combat-test"></script>
+  <script defer src="./build-advice.js?v=2026.12.16.3"></script>
   <script defer src="./dungeon-simulator.js?v=dungeon-bosses-1"></script>
-  <script defer src="./app.js?v=2026.12.16.2"></script>
+  <script defer src="./gear-comparison.js?v=2026.12.16.3"></script>
+  <script defer src="./app.js?v=2026.12.16.3"></script>
 </head>
 <body data-screen="home">
   <div class="splash" id="splash" aria-hidden="true" hidden>
@@ -171,6 +172,21 @@
               <span id="titan-duration" class="mode-label" hidden>Попытка · 3 мин</span>
               <label class="mode-label" id="analysis-duration-field">Прогон <select id="analysis-duration"><option value="10">10 с</option><option value="30" selected>30 с</option><option value="60">60 с</option><option value="120">120 с</option><option value="540" hidden disabled>9 мин</option></select></label>
             </div>
+            <details class="fold" id="gear-comparison" hidden>
+              <summary>Сравнить экипировку</summary>
+              <p class="analysis-note">Загрузи профиль в нужной экипировке и сохрани его под именем, например «Жезл». Переодень героя в игре, снова загрузи профиль и сравни с сохранённым вариантом. Снимки хранятся на этом устройстве.</p>
+              <form id="gear-save" class="catalog-fields">
+                <label>Название варианта <input id="gear-name" type="text" maxlength="32" required></label>
+                <button class="text-button" type="submit">Сохранить текущую экипировку</button>
+              </form>
+              <form id="gear-compare" class="catalog-fields">
+                <label>Сохранённый вариант <select id="gear-choice" translate="no"></select></label>
+                <button class="text-button" type="submit">Сравнить</button>
+                <button class="text-button" type="button" id="gear-remove">Удалить вариант</button>
+              </form>
+              <p id="gear-status" class="analysis-note" role="status"></p>
+              <div id="gear-results"></div>
+            </details>
             <form id="analysis-scenario">
               <div class="analysis-target-row">
                 <p id="analysis-target"></p>
@@ -182,6 +198,15 @@
               <label class="mode-label" id="wave-boss-field" hidden>Босс волны
                 <select id="wave-boss" disabled><option value="auto">Авто по номеру волны</option></select>
               </label>
+              <details class="fold" id="titan-allies" hidden>
+                <summary>Ауры союзников на Титане</summary>
+                <p class="analysis-note">Укажи уровень ауры, которая действует на тебя или Титана. Пустое поле означает, что ауры нет. Модель предполагает, что ауры в радиусе весь бой, и считает их базовые эффекты без веток и эволюций союзника.</p>
+                <div class="catalog-fields">
+                  <label>Аура силы <input data-ally-aura="aura-of-power" type="number" min="1" max="20" inputmode="numeric" disabled></label>
+                  <label>Аура ускорения <input data-ally-aura="aura-of-haste" type="number" min="1" max="20" inputmode="numeric" disabled></label>
+                  <label>Аура уязвимости <input data-ally-aura="aura-of-frailty" type="number" min="1" max="20" inputmode="numeric" disabled></label>
+                </div>
+              </details>
               <p id="wave-test-note" class="analysis-note" hidden></p>
               <div class="build-switch" id="frontier-options" role="group" aria-label="Цели для проверки Рубежа" hidden>
                 <span class="mode-label">Целей</span>
@@ -710,7 +735,7 @@
     <div class="section-head screen-help-header">
       <div>
         <h2 id="release-notes-title">Что нового</h2>
-        <small class="app-version" translate="no">v2026.12.16.2</small>
+        <small class="app-version" translate="no">v2026.12.16.3</small>
       </div>
       <form method="dialog"><button class="text-button" type="submit" autofocus>Закрыть</button></form>
     </div>
@@ -718,6 +743,7 @@
       <section>
         <h3><time datetime="2026-12-16">16 декабря 2026</time></h3>
         <ul>
+          <li>На Титане можно оценить базовые эффекты аур союзников. В Титане, клановом боссе и башне можно сравнить боевые показатели двух вариантов экипировки.</li>
           <li>История обновлений открывается по значку рядом с «?». Здесь же указан номер текущей сборки.</li>
           <li>Добавлены английский и литовский языки. Выбранный язык запоминается, а сохранённый игровой ID резервируется в Telegram, чтобы его можно было восстановить.</li>
           <li>В режиме «Босс волн» можно проверить Некроманта, Каменного гиганта, Кристального голема и Демона по отдельности. Модель учитывает их атаки и защиту.</li>

@@ -732,10 +732,10 @@ function getCalculation() {
   const key = mode.value;
   const championsCharacter = key === clanChampions.mode ?
     { ...combatCharacter, magic: clanChampions.profilePreset(combatCharacter) } : undefined;
-  const build = battleFormulas.loadout(championsCharacter ?? combatCharacter, key);
   const baseTarget = key === "storySlot" ? { ...battleFormulas.storyTargets(Number(storyFields.chapter.value), Number(storyFields.circle.value)).mob,
     wave: undefined, health: undefined, attackPower: undefined } : battleFormulas.targetForMode(combatCharacter, key, selectedWaves.get(key), selectedWaveBoss);
   const custom = selectedEncounters.get(encounterKey(key, baseTarget)) ?? {};
+  const build = battleFormulas.loadout(championsCharacter ?? combatCharacter, key, undefined, custom.allyAuras);
   const settings = { ...baseTarget, ...custom };
   const target = baseTarget.night ? battleFormulas.nightTarget(settings) :
     baseTarget.clan ? battleFormulas.clanTarget(settings) : battleFormulas.adventureTarget(settings);
@@ -756,6 +756,8 @@ let selectedWaveBoss = "auto";
 for (const boss of battleFormulas.waveBosses) waveBossSelect.add(new Option(boss.title, boss.id));
 compactSelects.refresh(waveBossSelect);
 const titanCurseInput = document.querySelector("#titan-curse");
+const titanAllies = document.querySelector("#titan-allies");
+const titanAllyInputs = [...titanAllies.querySelectorAll("[data-ally-aura]")];
 const circleSettings = document.querySelector("#circle-settings");
 const circleAvoidInput = document.querySelector("#circle-avoid");
 const circleRangeInput = document.querySelector("#circle-range");
@@ -824,6 +826,7 @@ const analysisOutput = document.querySelector("#analysis-output");
 function markScenarioPending(event) {
   if (event.target === analysisDuration || event.target === waveBossSelect || !event.target.matches("input, select, textarea")) return;
   if (!analysisOutput.hidden) invalidateScenarioComparisons();
+  gearComparison.invalidate();
   analysisOutput.hidden = true;
   scenarioStatus.classList.remove("error");
   scenarioStatus.textContent = "Параметры изменены. Нажми «" + slayLanguage.originalText(document.querySelector("#analysis-submit")) + "».";
@@ -920,6 +923,11 @@ function syncScenario(calculation) {
   }
   circleAvoidInput.value = String(calculation?.movement.avoidedPercent ?? battleFormulas.circleDefaults.avoidedPercent);
   circleRangeInput.value = String(calculation?.movement.inRangePercent ?? battleFormulas.circleDefaults.inRangePercent);
+  titanAllies.hidden = !titan;
+  for (const input of titanAllyInputs) {
+    input.disabled = !titan;
+    input.value = titan ? calculation.build.allyAuras.find(aura => aura.id === input.dataset.allyAura)?.level ?? "" : "";
+  }
   titanCurseInput.disabled = !titan;
   titanCurseInput.value = titan ? String(calculation.target.cursePercent) : "";
   document.querySelector("#analysis-wave-field").hidden = !hasWave;
@@ -964,8 +972,8 @@ function syncScenario(calculation) {
   scenarioStatus.classList.remove("error");
 }
 
-function renderTitan(result, heading, sheet, explanation, limit) {
-  limit.textContent = "Модель личного вклада с постоянной целью в радиусе. Общий прогресс рейда и урон других игроков зависят от текущего Титана.";
+function renderTitan(calculation, result, heading, sheet, explanation, limit) {
+  limit.textContent = "Расчёт показывает личный урон. Эффект аур союзников учитывается по значениям, указанным в сценарии.";
   if (!result?.fight) {
     heading.textContent = "Для оценки нужны HP и мана из профиля";
     explanation.textContent = "Попытка длится 180 секунд. Проклятие снимает долю максимального HP каждую секунду.";
@@ -977,6 +985,12 @@ function renderTitan(result, heading, sheet, explanation, limit) {
   sheet.append(...metricCards({
     damage: "Личный урон", player: "HP на финише", curse: "Проклятие за тик",
   }, { damage: Math.round(fight.damageDealt), player: Math.round(fight.hp), curse: Math.round(fight.incoming) }));
+  if (calculation.build.allyAuras.length) {
+    const soloBuild = battleFormulas.loadout(combatCharacter, "titanSlot");
+    const solo = battleFormulas.stationaryRun(soloBuild, calculation.target, battleFormulas.titanRules.duration);
+    if (solo) sheet.append(...metricCards({ solo: "Урон без аур союзников" },
+      { solo: Math.round(solo.fight.damageDealt) }));
+  }
   if (fullAttempt) {
     explanation.textContent = "Щиты поглотили " + number.format(Math.round(fight.blocked)) +
       " HP проклятия, исцеление и регенерация вернули " + number.format(Math.round(fight.healed)) + " HP.";
@@ -1092,7 +1106,7 @@ function renderFight(result, calculation, seconds, circling) {
     return;
   }
   if (calculation.target.titan) {
-    renderTitan(result, heading, sheet, explanation, limit);
+    renderTitan(calculation, result, heading, sheet, explanation, limit);
     return;
   }
   if (calculation.target.frontier) {
@@ -1278,6 +1292,7 @@ function renderAnalysis(calculation) {
   if (waveTest && groupSize > 1) {
     calculation = { ...calculation, target: battleFormulas.waveGroupTarget("slot", calculation.target, groupSize) };
   }
+  gearComparison.sync(calculation);
   const pills = document.querySelector("#analysis-metrics");
   const targetLabel = document.querySelector("#analysis-target");
   const shortage = document.querySelector("#shortage");
@@ -1454,6 +1469,8 @@ scenarioForm.addEventListener("submit", event => {
   const previous = getCalculation()?.baseTarget;
   let custom = key === "titanSlot" ? {
     cursePercent: Number.isFinite(titanCurseInput.valueAsNumber) ? titanCurseInput.valueAsNumber : battleFormulas.titanRules.baseCursePercent,
+    allyAuras: titanAllyInputs.filter(input => !input.disabled && Number.isInteger(input.valueAsNumber))
+      .map(input => ({ id: input.dataset.allyAura, level: input.valueAsNumber })),
   } : Object.fromEntries(Object.entries({ ...enemyInputs, ...adventureInputs, ...nightInputs,
     ...(key === "clanTowerSlot" ? clanTowerInputs : key === "clanBossSlot" ? clanBossInputs : {}) })
     .filter(([, input]) => !input.disabled && Number.isFinite(input.valueAsNumber))
@@ -2621,6 +2638,7 @@ document.querySelector("#clear-profile").addEventListener("click", () => {
   overviewProfile = undefined;
   renderProfileLaunchAction();
   delete profile.dataset.id;
+  gearComparison.sync();
   metrics.replaceChildren();
   extraMetrics.replaceChildren();
   spells.replaceChildren();
@@ -2761,7 +2779,8 @@ function compareConfiguredLoadouts(character, mode, original, draft, { wave, spe
   const playerId = profile.dataset.id;
   const story = Object.fromEntries(Object.entries(storyFields).map(([field, input]) => [field, Number(input.value)]));
   story.champion = storyFields.champion.checked;
-  const builds = [original, draft].map(magic => f.loadout({ ...character, magic }, mode));
+  const allyAuras = selectedEncounters.get(mode)?.allyAuras;
+  const builds = [original, draft].map(magic => f.loadout({ ...character, magic }, mode, undefined, allyAuras));
   if (mode === "pvpSlot") {
     const entries = ["fighter-one", "fighter-two"].map(slot => arenaEntries.get(slot));
     const own = entries.findIndex(entry => entry?.id === playerId);

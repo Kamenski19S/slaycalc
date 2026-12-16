@@ -226,14 +226,16 @@ const battleFormulas = (() => {
     return 1 - auraPressure(build, target).reduce((share, aura) => share * (1 - (aura[key] ?? 0)), 1);
   }
 
-  function loadout(character, mode, nearbyAuras) {
+  function loadout(character, mode, nearbyAuras, allyAuras = []) {
     const combat = character?.combat ?? {};
     const entries = Array.isArray(character?.magic) ? character.magic : [];
     const skills = entries.filter(entry => typeof entry?.id === "string" && Number.isInteger(entry[mode]) && entry[mode] > 0)
       .sort((a, b) => a[mode] - b[mode])
       .map(entry => ({ ...normalize(entry), slot: entry[mode] }));
-    const ownAuras = skills.filter(skill => skill.id.startsWith("aura-of-")).map(auraEffects);
-    const auras = nearbyAuras ? combineAuras(nearbyAuras) : ownAuras;
+    const ownAuraSkills = skills.filter(skill => skill.id.startsWith("aura-of-"));
+    const ownAuras = ownAuraSkills.map(auraEffects);
+    const auras = nearbyAuras ? combineAuras(nearbyAuras) :
+      allyAuras.length ? combineAuras([...ownAuraSkills, ...allyAuras.map(normalize)]) : ownAuras;
     const overflow = skills.find(skill => skill.id === "mana-overflow");
     const freeShare = ownAuras.reduce((value, aura) => value * (1 - aura.reserve), 1);
     const add = key => auras.reduce((sum, aura) => sum + (aura[key] ?? 0), 0);
@@ -241,7 +243,7 @@ const battleFormulas = (() => {
     const maxMana = Math.max(1, Math.round(combat.maxMp * (1 + .05 * (overflow?.ranks[2] ?? 0))));
     const cooldownBeforeCap = nonnegative(combat.cooldownReduction) + add("activeCdr");
     return {
-      combat, skills, auras, overflow, mode,
+      combat, skills, auras, overflow, mode, allyAuras,
       luck: combat.luck ?? (Number.isFinite(character?.baseStats?.luck) ? 3 * character.baseStats.luck : undefined),
       maxMana, usableMana: Math.max(1, Math.round(maxMana * freeShare)),
       // SlayLands tower rules (Uc -> Hc): reserveReducesManaRegen = false.
