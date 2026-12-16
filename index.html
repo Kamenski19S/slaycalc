@@ -7,18 +7,19 @@
   <title>SLAY CALC — калькулятор SlayLands</title>
   <link rel="preload" as="image" href="./slay-calc-gate.webp" media="(prefers-reduced-motion: no-preference)">
   <link rel="stylesheet" href="./styles.css?v=2026.12.16.2">
-  <script defer src="./strings-en.js?v=2026.12.16.3"></script>
-  <script defer src="./strings-lt.js?v=2026.12.16.3"></script>
+  <script defer src="./strings-en.js?v=2026.12.16.4"></script>
+  <script defer src="./strings-lt.js?v=2026.12.16.4"></script>
   <script defer src="./language.js?v=2026.12.16.1"></script>
   <script defer src="./spell-data.js?v=spell-catalog"></script>
-  <script defer src="./battle-formulas.js?v=2026.12.16.3"></script>
+  <script defer src="./battle-formulas.js?v=2026.12.16.4"></script>
   <script defer src="./compact-select.js?v=language-1"></script>
   <script defer src="./spell-calculator.js?v=remembered-spells"></script>
   <script defer src="./champions.js?v=auras-20261215"></script>
-  <script defer src="./build-advice.js?v=2026.12.16.3"></script>
+  <script defer src="./build-advice.js?v=2026.12.16.4"></script>
   <script defer src="./dungeon-simulator.js?v=dungeon-bosses-1"></script>
-  <script defer src="./gear-comparison.js?v=2026.12.16.3"></script>
-  <script defer src="./app.js?v=2026.12.16.3"></script>
+  <script defer src="./gear-comparison.js?v=2026.12.16.4"></script>
+  <script defer src="./inventory-view.js?v=2026.12.16.4"></script>
+  <script defer src="./app.js?v=2026.12.16.4"></script>
 </head>
 <body data-screen="home">
   <div class="splash" id="splash" aria-hidden="true" hidden>
@@ -86,6 +87,13 @@
             </details>
           </section>
 
+          <details class="panel fold" id="profile-inventory">
+            <summary>Экипировка и инвентарь</summary>
+            <p class="analysis-note" id="inventory-status" role="status">Для просмотра вещей загрузи JSON профиля SlayLands с инвентарём.</p>
+            <label class="mode-label">Импорт JSON профиля <input id="inventory-file" type="file" accept=".json,application/json"></label>
+            <div id="inventory-advice"></div>
+            <ul id="inventory-items" class="spell-notes"></ul>
+          </details>
           <section class="panel spell-panel" aria-labelledby="build-title">
             <div class="section-head">
               <h2 id="build-title">Сборки по режимам</h2>
@@ -199,12 +207,14 @@
                 <select id="wave-boss" disabled><option value="auto">Авто по номеру волны</option></select>
               </label>
               <details class="fold" id="titan-allies" hidden>
-                <summary>Ауры союзников на Титане</summary>
-                <p class="analysis-note">Укажи уровень ауры, которая действует на тебя или Титана. Пустое поле означает, что ауры нет. Модель предполагает, что ауры в радиусе весь бой, и считает их базовые эффекты без веток и эволюций союзника.</p>
+                <summary>Ауры союзников</summary>
+                <p class="analysis-note">Укажи уровни известных аур и долю боя в их радиусе. Модель усредняет вклад союзников и использует базовые эффекты их аур.</p>
                 <div class="catalog-fields">
                   <label>Аура силы <input data-ally-aura="aura-of-power" type="number" min="1" max="20" inputmode="numeric" disabled></label>
                   <label>Аура ускорения <input data-ally-aura="aura-of-haste" type="number" min="1" max="20" inputmode="numeric" disabled></label>
                   <label>Аура уязвимости <input data-ally-aura="aura-of-frailty" type="number" min="1" max="20" inputmode="numeric" disabled></label>
+                  <label>Аура защиты <input data-ally-aura="aura-of-protection" type="number" min="1" max="20" inputmode="numeric" disabled></label>
+                  <label>Время в радиусе, % <input id="raid-aura-uptime" type="number" min="0" max="100" value="100" inputmode="numeric" disabled></label>
                 </div>
               </details>
               <p id="wave-test-note" class="analysis-note" hidden></p>
@@ -259,6 +269,7 @@
                   <label>HP босса в начале попытки <input id="clan-boss-hp" type="number" min="1" max="4000000000000000000" step="any" inputmode="decimal" placeholder="Если известны" disabled></label>
                   <label>Количество попыток (1–9) <input id="clan-boss-attempts" type="number" min="1" max="9" step="1" inputmode="numeric" value="9" required disabled></label>
                   <p class="analysis-note" style="grid-column: 1 / -1">До 60 с на попытку. Уровень пока не определяет характеристики автоматически.</p>
+                  <p class="analysis-note" style="grid-column: 1 / -1">Учитываются ауры твоей сборки и выбранный баф Алтаря.</p>
                 </div>
               </div>
               <details class="fold" id="analysis-overrides">
@@ -735,7 +746,7 @@
     <div class="section-head screen-help-header">
       <div>
         <h2 id="release-notes-title">Что нового</h2>
-        <small class="app-version" translate="no">v2026.12.16.3</small>
+        <small class="app-version" translate="no">v2026.12.16.4</small>
       </div>
       <form method="dialog"><button class="text-button" type="submit" autofocus>Закрыть</button></form>
     </div>
@@ -743,6 +754,7 @@
       <section>
         <h3><time datetime="2026-12-16">16 декабря 2026</time></h3>
         <ul>
+          <li>Исправлен учёт Проклятия для обычных ударов на Титане и в башне. На Титане и в башне можно указать время в радиусе аур союзников. Импорт JSON профиля показывает вещи и даёт подсказки по их свойствам.</li>
           <li>На Титане можно оценить базовые эффекты аур союзников. В Титане, клановом боссе и башне можно сравнить боевые показатели двух вариантов экипировки.</li>
           <li>История обновлений открывается по значку рядом с «?». Здесь же указан номер текущей сборки.</li>
           <li>Добавлены английский и литовский языки. Выбранный язык запоминается, а сохранённый игровой ID резервируется в Telegram, чтобы его можно было восстановить.</li>

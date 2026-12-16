@@ -735,7 +735,7 @@ function getCalculation() {
   const baseTarget = key === "storySlot" ? { ...battleFormulas.storyTargets(Number(storyFields.chapter.value), Number(storyFields.circle.value)).mob,
     wave: undefined, health: undefined, attackPower: undefined } : battleFormulas.targetForMode(combatCharacter, key, selectedWaves.get(key), selectedWaveBoss);
   const custom = selectedEncounters.get(encounterKey(key, baseTarget)) ?? {};
-  const build = battleFormulas.loadout(championsCharacter ?? combatCharacter, key, undefined, custom.allyAuras);
+  const build = battleFormulas.loadout(championsCharacter ?? combatCharacter, key, undefined, custom.allyAuras, custom.auraUptime);
   const settings = { ...baseTarget, ...custom };
   const target = baseTarget.night ? battleFormulas.nightTarget(settings) :
     baseTarget.clan ? battleFormulas.clanTarget(settings) : battleFormulas.adventureTarget(settings);
@@ -757,6 +757,7 @@ for (const boss of battleFormulas.waveBosses) waveBossSelect.add(new Option(boss
 compactSelects.refresh(waveBossSelect);
 const titanCurseInput = document.querySelector("#titan-curse");
 const titanAllies = document.querySelector("#titan-allies");
+const raidAuraUptime = document.querySelector("#raid-aura-uptime");
 const titanAllyInputs = [...titanAllies.querySelectorAll("[data-ally-aura]")];
 const circleSettings = document.querySelector("#circle-settings");
 const circleAvoidInput = document.querySelector("#circle-avoid");
@@ -923,11 +924,14 @@ function syncScenario(calculation) {
   }
   circleAvoidInput.value = String(calculation?.movement.avoidedPercent ?? battleFormulas.circleDefaults.avoidedPercent);
   circleRangeInput.value = String(calculation?.movement.inRangePercent ?? battleFormulas.circleDefaults.inRangePercent);
-  titanAllies.hidden = !titan;
+  const party = titan || clan === "tower";
+  titanAllies.hidden = !party;
   for (const input of titanAllyInputs) {
-    input.disabled = !titan;
-    input.value = titan ? calculation.build.allyAuras.find(aura => aura.id === input.dataset.allyAura)?.level ?? "" : "";
+    input.disabled = !party;
+    input.value = party ? calculation.build.allyAuras.find(aura => aura.id === input.dataset.allyAura)?.level ?? "" : "";
   }
+  raidAuraUptime.disabled = !party;
+  raidAuraUptime.value = party ? String(Math.round(calculation.build.auraUptime * 100)) : "100";
   titanCurseInput.disabled = !titan;
   titanCurseInput.value = titan ? String(calculation.target.cursePercent) : "";
   document.querySelector("#analysis-wave-field").hidden = !hasWave;
@@ -1137,6 +1141,12 @@ function renderFight(result, calculation, seconds, circling) {
     }
     const fight = result.fight;
     const damage = fight?.damageDealt ?? result.totalDamage ?? result.spells.reduce((sum, spell) => sum + spell.practiceDamage, 0);
+    if (tower && calculation.build.allyAuras.length && calculation.build.auraUptime > 0) {
+      const solo = battleFormulas.loadout(combatCharacter, "clanTowerSlot");
+      const withoutAllies = battleFormulas.stationaryRun(solo, target, seconds);
+      if (withoutAllies) sheet.append(...metricCards({ solo: "Урон без аур союзников" },
+        { solo: Math.round(withoutAllies.fight.damageDealt) }));
+    }
     const attempts = Math.max(1, Math.min(9, Math.trunc(target.clanBossAttempts ?? 9)));
     const labels = tower ? { damage: "Урон за прогон", kills: "Этажей пройдено", last: "Текущий этаж" }
       : { damage: fight ? "Урон за попытку" : "Оценка урона за попытку", duration: "Длительность, с",
@@ -1469,14 +1479,17 @@ scenarioForm.addEventListener("submit", event => {
   const previous = getCalculation()?.baseTarget;
   let custom = key === "titanSlot" ? {
     cursePercent: Number.isFinite(titanCurseInput.valueAsNumber) ? titanCurseInput.valueAsNumber : battleFormulas.titanRules.baseCursePercent,
-    allyAuras: titanAllyInputs.filter(input => !input.disabled && Number.isInteger(input.valueAsNumber))
-      .map(input => ({ id: input.dataset.allyAura, level: input.valueAsNumber })),
   } : Object.fromEntries(Object.entries({ ...enemyInputs, ...adventureInputs, ...nightInputs,
     ...(key === "clanTowerSlot" ? clanTowerInputs : key === "clanBossSlot" ? clanBossInputs : {}) })
     .filter(([, input]) => !input.disabled && Number.isFinite(input.valueAsNumber))
     .map(([field, input]) => [field, input.valueAsNumber]));
   if (key === "clanBossSlot" || key === "clanTowerSlot") {
     custom.clanBuff = !!selectedEncounters.get(key)?.clanBuff;
+  }
+  if (key === "titanSlot" || key === "clanTowerSlot") {
+    custom.allyAuras = titanAllyInputs.filter(input => !input.disabled && Number.isInteger(input.valueAsNumber))
+      .map(input => ({ id: input.dataset.allyAura, level: input.valueAsNumber }));
+    custom.auraUptime = Number.isFinite(raidAuraUptime.valueAsNumber) ? raidAuraUptime.valueAsNumber / 100 : 1;
   }
   if (key === "nightSlot") {
     const start = parseNightStart(nightStartInput.value);
@@ -1574,6 +1587,7 @@ function renderProfile(exported, playerId) {
     selectedMovement.clear();
   }
   profile.dataset.id = playerId;
+  inventoryView.setProfile(playerId, character.inventory ?? exported.inventory);
   const details = [];
   if (Number.isFinite(character.level)) details.push("Уровень " + number.format(character.level));
   if (Number.isFinite(character.currentWave)) {
@@ -2638,6 +2652,7 @@ document.querySelector("#clear-profile").addEventListener("click", () => {
   overviewProfile = undefined;
   renderProfileLaunchAction();
   delete profile.dataset.id;
+  inventoryView.setProfile();
   gearComparison.sync();
   metrics.replaceChildren();
   extraMetrics.replaceChildren();
@@ -2779,8 +2794,8 @@ function compareConfiguredLoadouts(character, mode, original, draft, { wave, spe
   const playerId = profile.dataset.id;
   const story = Object.fromEntries(Object.entries(storyFields).map(([field, input]) => [field, Number(input.value)]));
   story.champion = storyFields.champion.checked;
-  const allyAuras = selectedEncounters.get(mode)?.allyAuras;
-  const builds = [original, draft].map(magic => f.loadout({ ...character, magic }, mode, undefined, allyAuras));
+  const { allyAuras, auraUptime } = selectedEncounters.get(mode) ?? {};
+  const builds = [original, draft].map(magic => f.loadout({ ...character, magic }, mode, undefined, allyAuras, auraUptime));
   if (mode === "pvpSlot") {
     const entries = ["fighter-one", "fighter-two"].map(slot => arenaEntries.get(slot));
     const own = entries.findIndex(entry => entry?.id === playerId);

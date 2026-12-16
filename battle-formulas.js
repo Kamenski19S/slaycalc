@@ -226,7 +226,7 @@ const battleFormulas = (() => {
     return 1 - auraPressure(build, target).reduce((share, aura) => share * (1 - (aura[key] ?? 0)), 1);
   }
 
-  function loadout(character, mode, nearbyAuras, allyAuras = []) {
+  function loadout(character, mode, nearbyAuras, allyAuras = [], auraUptime = 1) {
     const combat = character?.combat ?? {};
     const entries = Array.isArray(character?.magic) ? character.magic : [];
     const skills = entries.filter(entry => typeof entry?.id === "string" && Number.isInteger(entry[mode]) && entry[mode] > 0)
@@ -234,8 +234,15 @@ const battleFormulas = (() => {
       .map(entry => ({ ...normalize(entry), slot: entry[mode] }));
     const ownAuraSkills = skills.filter(skill => skill.id.startsWith("aura-of-"));
     const ownAuras = ownAuraSkills.map(auraEffects);
-    const auras = nearbyAuras ? combineAuras(nearbyAuras) :
-      allyAuras.length ? combineAuras([...ownAuraSkills, ...allyAuras.map(normalize)]) : ownAuras;
+    let auras = nearbyAuras ? combineAuras(nearbyAuras) : ownAuras;
+    if (!nearbyAuras && allyAuras.length && auraUptime > 0) {
+      const solo = combineAuras(ownAuraSkills);
+      const combined = combineAuras([...ownAuraSkills, ...allyAuras.map(normalize)]);
+      auras = combined.map((effects, index) => Object.fromEntries(Object.entries(effects).map(([key, value]) => {
+        const own = solo[index]?.[key] ?? 0;
+        return [key, own + (value - own) * auraUptime];
+      })));
+    }
     const overflow = skills.find(skill => skill.id === "mana-overflow");
     const freeShare = ownAuras.reduce((value, aura) => value * (1 - aura.reserve), 1);
     const add = key => auras.reduce((sum, aura) => sum + (aura[key] ?? 0), 0);
@@ -243,7 +250,7 @@ const battleFormulas = (() => {
     const maxMana = Math.max(1, Math.round(combat.maxMp * (1 + .05 * (overflow?.ranks[2] ?? 0))));
     const cooldownBeforeCap = nonnegative(combat.cooldownReduction) + add("activeCdr");
     return {
-      combat, skills, auras, overflow, mode, allyAuras,
+      combat, skills, auras, overflow, mode, allyAuras, auraUptime,
       luck: combat.luck ?? (Number.isFinite(character?.baseStats?.luck) ? 3 * character.baseStats.luck : undefined),
       maxMana, usableMana: Math.max(1, Math.round(maxMana * freeShare)),
       // SlayLands tower rules (Uc -> Hc): reserveReducesManaRegen = false.
@@ -1044,7 +1051,7 @@ const battleFormulas = (() => {
     }
     // Spell events already carry the target debuffs. Other sources (weapon,
     // reflection and shield burst) need the same target vulnerability here.
-    if (fight.clan === "boss" && !spell) {
+    if (fight.raidDebuffs && !spell) {
       damage *= fight.time < fight.vulnerableUntil ? fight.vulnerability : 1;
       if (fight.time < fight.blackHoleUntil) damage *= fight.blackHoleVulnerability;
       if (fight.time < fight.curseUntil) {
@@ -1709,7 +1716,10 @@ const battleFormulas = (() => {
     let weaponHit = fight ? hitValue(weapon, build, target, 1) : 0;
     if (fight) {
       fight.echo = echoStats(build);
-      if (target.clan === "boss") fight.auraVulnerability = auraVulnerability;
+      if (target.clan || target.titan) {
+        fight.raidDebuffs = true;
+        fight.auraVulnerability = auraVulnerability;
+      }
     }
     const practiceEcho = practiceTargets ? echoStats(build) : undefined;
     const echoState = {};

@@ -7,6 +7,7 @@ const vm = require("node:vm");
 const source = fs.readFileSync(path.join(__dirname, "..", "battle-formulas.js"), "utf8");
 const context = {};
 vm.createContext(context);
+vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "spell-data.js"), "utf8"), context);
 vm.runInContext(source + "\nthis.battleFormulas = battleFormulas;", context);
 const formulas = context.battleFormulas;
 
@@ -279,19 +280,19 @@ test("Frozen Orb e2 splash is 40 percent of its reduced main hit", () => {
   assert.ok(Math.abs(spell.splash / spell.hit - .4) < 1e-10);
 });
 
-test("Power Aura e3 boss bonus includes personal mastery", () => {
+test("Power Aura e3 boss bonus scales the shared bonus", () => {
   const skill = formulas.normalize({ id: "aura-of-power", level: 20,
     mastery: [1, 0, 0, 0, 1, 0], evolution: "e3" });
   const result = formulas.calculate(skill, build, target);
-  assert.equal(result.bossBonus, 37.8);
+  assert.equal(result.bossBonus, 34.2);
 });
 
-test("Weakness Aura e2 doubles the boss branch after mastery additions", () => {
+test("Weakness Aura e2 adds mastery to the boss coefficient", () => {
   const skill = formulas.normalize({ id: "aura-of-weakness", level: 20,
     mastery: [0, 0, 0, 0, 1, 1], evolution: "e2" });
   const result = formulas.calculate(skill, build, target);
   assert.ok(Math.abs(result.enemyReduction - 10.92) < 1e-8);
-  assert.ok(Math.abs(result.enemyReductionBoss - 23.4) < 1e-8);
+  assert.ok(Math.abs(result.enemyReductionBoss - 19.5) < 1e-8);
 });
 
 test("Slowness Aura boss capstone scales boss slow by 25 percent", () => {
@@ -453,4 +454,31 @@ test("Blink Strike mastery adds its guard reduction and extended duration", () =
   assert.ok(Math.abs(result.fight.guardReduction - .16) < 1e-10);
   assert.ok(result.fight.guardReductionUntil >= 2);
   assert.ok(Math.abs(result.fight.received - 840) < 1e-8);
+});
+
+
+test("Titan and Tower basic attacks use Curse while the debuff is active", () => {
+  const hero = { combat: { ...combat, maxHp: 1_000_000, healthPerSecond: 25_000 } };
+  for (const mode of ["titanSlot", "clanTowerSlot"]) {
+    const target = formulas.targetForMode(hero, mode);
+    if (target.clan) target.health = target.floorHp = 100_000_000;
+    const plain = formulas.loadout(hero, mode);
+    const cursed = formulas.loadout({ ...hero, magic: [{ id: "curse", level: 1, [mode]: 1 }] }, mode);
+    assert.ok(formulas.stationaryRun(cursed, target, 12).fight.damageDealt >
+      formulas.stationaryRun(plain, target, 12).fight.damageDealt, mode);
+  }
+});
+
+test("raid aura coverage changes allied effects and leaves personal mana reservation intact", () => {
+  const hero = { combat, magic: [{ id: "aura-of-power", level: 5, titanSlot: 1 }] };
+  const ally = [{ id: "aura-of-power", level: 20 }, { id: "aura-of-protection", level: 20 }];
+  const solo = formulas.loadout(hero, "titanSlot");
+  const zero = formulas.loadout(hero, "titanSlot", undefined, ally, 0);
+  const half = formulas.loadout(hero, "titanSlot", undefined, ally, .5);
+  const full = formulas.loadout(hero, "titanSlot", undefined, ally, 1);
+  const target = formulas.targetForMode(hero, "titanSlot");
+  assert.equal(zero.magical, solo.magical);
+  assert.ok(solo.magical < half.magical && half.magical < full.magical);
+  assert.equal(full.usableMana, solo.usableMana);
+  assert.ok(formulas.incomingHit(full, target) < formulas.incomingHit(half, target));
 });

@@ -98,7 +98,7 @@ const gearComparison = (() => {
     const { build, target } = calculation;
     const alternative = battleFormulas.loadout({
       ...combatCharacter, combat: saved.combat, baseStats: saved.baseStats,
-    }, build.mode, undefined, build.allyAuras);
+    }, build.mode, undefined, build.allyAuras, build.auraUptime);
     const runs = [build, alternative].map(item => simulate(item, target, calculation.movement));
     results.replaceChildren();
     if (runs.some(run => !run)) {
