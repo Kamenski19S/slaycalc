@@ -9,6 +9,21 @@ function numericFields(value) {
   );
 }
 
+function publicInventory(items) {
+  if (!Array.isArray(items)) return undefined;
+  const attributes = ["stats", "percentStats", "superiorModifiers"];
+  return items.slice(0, 500).filter(item => typeof item?.itemType === "string").map(item => ({
+    itemType: item.itemType.slice(0, 35),
+    equipped: item.equipped === true,
+    equippedSlot: typeof item.equippedSlot === "string" ? item.equippedSlot.slice(0, 25) : undefined,
+    tier: Number.isFinite(item.tier) ? item.tier : undefined,
+    enhancementLevel: Number.isFinite(item.enhancementLevel) ? item.enhancementLevel : undefined,
+    ...Object.fromEntries(attributes.map(key => [key, (Array.isArray(item[key]) ? item[key].slice(0, 40) : [])
+      .filter(stat => typeof stat?.type === "string" && Number.isFinite(stat.value))
+      .map(stat => ({ type: stat.type.slice(0, 40), value: stat.value }))])),
+  }));
+}
+
 function publicProfile(data) {
   const character = data?.character;
   const combat = numericFields(character?.combat);
@@ -24,6 +39,7 @@ function publicProfile(data) {
       maxWave: Number.isFinite(character.maxWave) ? character.maxWave : undefined,
       combat,
       baseStats: numericFields(character.baseStats),
+      inventory: publicInventory(character.inventory),
       magic: Array.isArray(character.magic) ? character.magic
         .filter(spell => typeof spell?.id === "string")
         .map(spell => ({
