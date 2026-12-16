@@ -1,12 +1,12 @@
 "use strict";
 
 const inventoryView = (() => {
-  const source = document.querySelector("#inventory-source");
+  const reset = document.querySelector("#inventory-reset");
   const summary = document.querySelector("#inventory-status");
   const list = document.querySelector("#inventory-items");
-  const advice = document.querySelector("#inventory-advice");
+  const note = document.querySelector("#inventory-advice");
   const kinds = {
-    wand: "Жезл", staff: "Посох", dagger: "Кинжал", bow: "Лук", sword: "Меч", axe: "Топор", mace: "Булава",
+    wand: "Жезл", staff: "Посох", dagger: "Кинжал", bow: "Лук", sword: "Меч", axe: "Топор", mace: "Булава", spear: "Копьё", knife: "Нож",
     shield: "Щит", helmet: "Шлем", chest_armor: "Доспех", pants: "Штаны", boots: "Сапоги", belt: "Пояс",
     bracers: "Наручи", gloves: "Перчатки", ring: "Кольцо", amulet: "Амулет",
   };
@@ -23,9 +23,17 @@ const inventoryView = (() => {
     observation: "Наблюдательность", movementSpeed: "Скорость передвижения",
   };
   const attributes = ["stats", "percentStats", "superiorModifiers"];
-  let profileItems = [];
-  let importedItems = [];
-  let showImported = false;
+  const slots = {
+    weapon: "Основное оружие", offhand: "Вторая рука", helmet: "Шлем", chest: "Доспех",
+    gloves: "Перчатки", bracers: "Наручи", belt: "Пояс", pants: "Штаны", boots: "Сапоги",
+    amulet: "Амулет", ring1: "Кольцо 1", ring2: "Кольцо 2", ring3: "Кольцо 3", ring4: "Кольцо 4",
+  };
+  const historyLimit = 120;
+  let character;
+  let original = new Map();
+  let equipped = new Map();
+  let available = [];
+  const selections = new Map();
 
   function sanitize(raw) {
     if (!Array.isArray(raw)) return [];
@@ -43,83 +51,150 @@ const inventoryView = (() => {
   }
 
   const title = item => kinds[item.itemType] ?? item.itemType;
-  const slot = item => {
-    const explicit = item.equippedSlot.replace(/^ring\d+$/, "ring");
-    if (explicit) return explicit;
-    if (["bow", "wand", "staff", "dagger", "sword", "axe", "mace"].includes(item.itemType)) return "weapon";
-    return ({ chest_armor: "chest", shield: "offhand" })[item.itemType] ?? item.itemType;
+  const group = slot => /^ring[1-4]$/.test(slot) ? "ring" : slot;
+  const naturalSlot = item => {
+    if (item.equippedSlot && Object.hasOwn(slots, item.equippedSlot)) return group(item.equippedSlot);
+    if (["wand", "dagger", "shield"].includes(item.itemType)) return "offhand";
+    if (["bow", "staff", "knife", "sword", "axe", "mace", "spear"].includes(item.itemType)) return "weapon";
+    return item.itemType === "chest_armor" ? "chest" : item.itemType;
   };
+  const signature = item => JSON.stringify([
+    item.itemType, item.tier, item.enhancementLevel,
+    ...attributes.map(key => item[key].map(({ type, value }) => type + ":" + value).sort()),
+  ]);
   const stats = item => attributes.flatMap(key => item[key].map(stat => ({
     ...stat, percent: key === "percentStats" || stat.type.endsWith("Percent"),
   })));
   const statLabel = type => labels[type.replace(/Percent$/, "")] ?? type;
-  const amount = (item, key) => stats(item).reduce((total, stat) => stat.type === key ? total + stat.value : total, 0);
+  const describe = item => [
+    title(item), Number.isFinite(item.tier) ? "T" + item.tier : "",
+    Number.isFinite(item.enhancementLevel) ? "+" + item.enhancementLevel : "",
+  ].filter(Boolean).join(" · ");
 
-  function render(items) {
-    list.replaceChildren();
-    advice.replaceChildren();
-    summary.textContent = items.length
-      ? showImported ? "Показан сохранённый список вещей." : "Вещи загружены вместе с профилем."
-      : "В загруженном профиле нет списка вещей.";
-    source.hidden = !profileItems.length || !importedItems.length;
-    source.textContent = showImported ? "Показать вещи из профиля" : "Показать сохранённый список";
-    for (const item of [...items].sort((a, b) => Number(b.equipped) - Number(a.equipped))) {
-      const card = document.createElement("li");
-      const titleLine = makeElement("strong", title(item));
-      const state = makeElement("span", item.equipped ? "Надето" : "В инвентаре");
-      const level = [item.tier === undefined ? "" : "T" + item.tier,
-        item.enhancementLevel === undefined ? "" : "+" + item.enhancementLevel].filter(Boolean);
-      card.append(titleLine, " · ", state, ...(level.length ? [" · " + level.join(" · ")] : []));
-      const properties = makeElement("ul", "");
-      for (const stat of stats(item)) {
-        const line = makeElement("li", "");
-        line.append(makeElement("span", statLabel(stat.type)), " " + number.format(stat.value) + (stat.percent ? "%" : ""));
-        properties.append(line);
-      }
-      if (properties.childElementCount) card.append(properties);
-      list.append(card);
+  function card(item, empty) {
+    const box = makeElement("div", "", "inventory-card");
+    if (!item) {
+      box.append(makeElement("p", empty, "analysis-note"));
+      return box;
     }
-    const candidates = items.filter(item => !item.equipped);
-    if (!items.length) return;
-    const equipped = items.filter(item => item.equipped);
-    const recommended = makeElement("ul", "", "spell-notes");
-    for (const item of candidates) {
-      const peers = equipped.filter(current => slot(current) === slot(item));
-      if (!peers.length) continue;
-      const priorities = ["bossDamage", "magicPower", "attack", "attackSpeed", "armorPenetration", "focus",
-        "manaRegeneration", "absorption"];
-      const better = priorities.filter(key => amount(item, key) > Math.max(...peers.map(peer => amount(peer, key))));
-      if (!better.length) continue;
-      const row = makeElement("li", "");
-      row.append(makeElement("strong", title(item)), " · ",
-        makeElement("span", "Стоит сравнить по указанным свойствам"));
-      for (const key of better) row.append(" · ", makeElement("span", labels[key]));
-      recommended.append(row);
+    box.append(makeElement("strong", describe(item)));
+    const properties = makeElement("ul", "");
+    for (const stat of stats(item)) {
+      const line = makeElement("li", "");
+      line.append(makeElement("span", statLabel(stat.type)), " " + number.format(stat.value) + (stat.percent ? "%" : ""));
+      properties.append(line);
     }
-    if (recommended.childElementCount) {
-      advice.append(makeElement("p", "Подсказки по предметам", "analysis-note"), recommended,
-        makeElement("p", "Подсказки сравнивают свойства вещей. Итог боя проверь по двум снимкам экипировки.", "analysis-note"));
-    } else {
-      advice.append(makeElement("p", candidates.length ? "По имеющимся свойствам явных кандидатов на замену нет." :
-        "В профиле видны надетые вещи. Чтобы сравнить замену, переодень героя в игре и снова загрузи профиль.", "analysis-note"));
-    }
+    box.append(properties);
+    return box;
   }
 
-  const key = id => "slaycalc-inventory-v1:" + id;
-  function setProfile(id, supplied) {
-    profileItems = sanitize(supplied);
-    importedItems = [];
-    if (id) {
-      try { importedItems = sanitize(JSON.parse(localStorage.getItem(key(id)) ?? "[]")); } catch { /* Optional storage. */ }
-    }
-    showImported = !profileItems.length && importedItems.length > 0;
-    render(showImported ? importedItems : profileItems);
+  function candidates(slot) {
+    const wearing = new Set([...equipped.values()].map(signature));
+    return available.filter(item => naturalSlot(item) === group(slot) && !wearing.has(signature(item)));
   }
 
-  source.addEventListener("click", () => {
-    showImported = !showImported;
-    render(showImported ? importedItems : profileItems);
+  function change(slot, item, side) {
+    if (item) equipped.set(slot, item);
+    else equipped.delete(slot);
+    applyEquipmentPreview(gearProjection.apply(character, original, equipped));
+    render();
+    const row = list.querySelector('[data-equipment-slot="' + slot + '"]');
+    row?.querySelector(side === "put-on" ? ".inventory-take-off" : ".inventory-put-on")?.focus({ preventScroll: true });
+  }
+
+  function renderSlot(slot, label) {
+    const row = makeElement("li", "", "inventory-slot");
+    row.dataset.equipmentSlot = slot;
+    const title = makeElement("h3", label);
+    const columns = makeElement("div", "", "inventory-columns");
+    const current = equipped.get(slot);
+    const left = makeElement("div", "", "inventory-side");
+    const right = makeElement("div", "", "inventory-side");
+
+    const remove = makeElement("button", "Снять", "text-button inventory-take-off");
+    remove.type = "button";
+    remove.disabled = !current;
+    remove.addEventListener("click", () => change(slot, undefined, "take-off"));
+    left.append(makeElement("div", "Надето", "mode-label"), remove, card(current, "Пустой слот"));
+
+    const options = candidates(slot);
+    const picker = document.createElement("select");
+    picker.setAttribute("aria-label", "Запасная вещь");
+    const selected = options.find(item => signature(item) === selections.get(slot)) ?? options[0];
+    const equip = makeElement("button", "Надеть", "text-button inventory-put-on");
+    equip.type = "button";
+    equip.disabled = !selected;
+    equip.addEventListener("click", () => {
+      const item = options[Number(picker.value)] ?? selected;
+      if (item) change(slot, item, "put-on");
+    });
+    right.append(makeElement("div", "Запасная вещь", "mode-label"), equip);
+    if (options.length > 1) {
+      picker.replaceChildren(...options.map((item, index) => {
+        const option = new Option(describe(item), String(index));
+        option.selected = item === selected;
+        return option;
+      }));
+      picker.addEventListener("change", () => {
+        const item = options[Number(picker.value)];
+        if (!item) return;
+        selections.set(slot, signature(item));
+        right.lastElementChild.replaceWith(card(item, "Нет запасной вещи"));
+      });
+      right.append(picker);
+    }
+    right.append(card(selected, "Нет запасной вещи"));
+    columns.append(left, right);
+    row.append(title, columns);
+    return row;
+  }
+
+  function render() {
+    const changed = original.size !== equipped.size || [...original].some(([slot, item]) => equipped.get(slot) !== item);
+    reset.hidden = !changed;
+    summary.textContent = !original.size ? "В загруженном профиле нет списка вещей." :
+      changed ? "Примерка экипировки активна." : "Вещи загружены вместе с профилем.";
+    const seenSpare = [...original.keys()].some(slot => candidates(slot).length);
+    note.textContent = !original.size ? "" : seenSpare
+      ? "Запасные вещи появляются из данных профиля и ранее загруженной экипировки. В примерке характеристики и урон расчётные."
+      : "Чтобы добавить новую запасную вещь, один раз надень её в игре и загрузи профиль. SlayCalc запомнит её для примерки.";
+    const rows = Object.entries(slots).filter(([slot]) => original.has(slot) || equipped.has(slot) || candidates(slot).length);
+    list.replaceChildren(...rows.map(([slot, label]) => renderSlot(slot, label)));
+  }
+
+  reset.addEventListener("click", () => {
+    equipped = new Map(original);
+    applyEquipmentPreview(character);
+    render();
   });
+
+  function setProfile(id, supplied, loaded) {
+    character = loaded;
+    const items = sanitize(supplied);
+    const key = "slaycalc-gear-items-v1:" + id;
+    let previous = [];
+    if (id) {
+      try {
+        const data = JSON.parse(localStorage.getItem(key) ?? "[]");
+        const legacy = JSON.parse(localStorage.getItem("slaycalc-inventory-v1:" + id) ?? "[]");
+        previous = [...sanitize(data), ...sanitize(legacy)];
+      } catch { /* Optional history. */ }
+    }
+    original = new Map(items.filter(item => item.equipped && Object.hasOwn(slots, item.equippedSlot))
+      .map(item => [item.equippedSlot, item]));
+    equipped = new Map(original);
+    selections.clear();
+    const distinct = new Map();
+    for (const item of [...items, ...previous]) {
+      const identity = group(naturalSlot(item)) + ":" + signature(item);
+      if (!distinct.has(identity)) distinct.set(identity, item);
+    }
+    available = [...distinct.values()];
+    if (id && items.length) {
+      try { localStorage.setItem(key, JSON.stringify(available.slice(0, historyLimit))); } catch { /* Optional history. */ }
+    }
+    render();
+  }
 
   return { setProfile };
 })();

@@ -1563,19 +1563,41 @@ function appendMetricGroup(title, cards) {
   extraMetrics.append(group);
 }
 
-function renderProfile(exported, playerId) {
-  const character = exported?.character;
+function renderCombatMetrics(character) {
   const primary = metricCards(stats, character?.combat);
   const additional = metricCards(additionalStats, character?.combat);
   if (!primary.length && !additional.length) {
     throw new Error("В профиле нет боевых показателей SlayLands.");
   }
-
   metrics.replaceChildren(...primary);
   extraMetrics.replaceChildren();
   appendMetricGroup("Дополнительные боевые показатели", additional);
   appendMetricGroup("Базовые характеристики", metricCards(baseStats, character?.baseStats));
+  const headline = metricCards({ cp: "Боевая мощь", maxHp: "Здоровье", maxMp: "Мана", magicPower: "Сила магии" },
+    { ...character.combat, magicPower: character.combat.cp === undefined ? character.combat.magicPower : undefined });
+  document.querySelector("#headline-metrics").replaceChildren(...headline);
+}
 
+function applyEquipmentPreview(character) {
+  const previous = combatCharacter;
+  combatCharacter = character;
+  combat = character.combat;
+  championsMatch = undefined;
+  for (const entry of homeTrialEntries.values()) {
+    if (entry.profile !== previous) continue;
+    entry.profile = character;
+    entry.character = { ...entry.character, combat, baseStats: character.baseStats };
+  }
+  invalidateScenarioComparisons();
+  renderCombatMetrics(character);
+  document.querySelector("#equipment-preview-status").hidden = character === overviewProfile?.data.character;
+  renderSpells();
+}
+
+function renderProfile(exported, playerId) {
+  const character = exported?.character;
+  renderCombatMetrics(character);
+  document.querySelector("#equipment-preview-status").hidden = true;
   const profileTitle = document.querySelector("#profile-title");
   const playerName = exported.user?.firstName?.trim();
   if (playerName) profileTitle.setAttribute("translate", "no");
@@ -1587,7 +1609,7 @@ function renderProfile(exported, playerId) {
     selectedMovement.clear();
   }
   profile.dataset.id = playerId;
-  inventoryView.setProfile(playerId, character.inventory ?? exported.inventory);
+  inventoryView.setProfile(playerId, character.inventory ?? exported.inventory, character);
   const details = [];
   if (Number.isFinite(character.level)) details.push("Уровень " + number.format(character.level));
   if (Number.isFinite(character.currentWave)) {
@@ -1603,8 +1625,6 @@ function renderProfile(exported, playerId) {
   championsReplay.value = "";
   homeTrialEntries.clear();
   combatCharacter = character;
-  const headline = metricCards({ cp: "Боевая мощь", maxHp: "Здоровье", maxMp: "Мана" }, combat);
-  document.querySelector("#headline-metrics").replaceChildren(...headline);
   magic = Array.isArray(character.magic) ? character.magic.filter(spell => typeof spell?.id === "string") : [];
   mode.value = "slot";
   compactSelects.refresh(mode);

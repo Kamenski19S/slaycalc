@@ -644,3 +644,14 @@ body:has(#profile:not([hidden])) #home .screen-heading p { display: none; }
   opacity: .55; cursor: default;
 }
 
+
+.inventory-slots { display: grid; gap: .65rem; padding: 0; list-style: none; }
+.inventory-slot { border-top: 1px solid var(--line); padding-top: .65rem; min-width: 0; }
+.inventory-slot h3 { margin: 0 0 .45rem; }
+.inventory-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem; }
+.inventory-side { min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: .28rem; }
+.inventory-side button { min-height: 44px; }
+.inventory-side select { width: 100%; font-size: .88rem; }
+.inventory-card { padding: .4rem; border: 1px solid var(--line); background: var(--surface); min-width: 0; overflow-wrap: anywhere; }
+.inventory-card ul { margin: .25rem 0 0; padding: 0; list-style: none; font-size: .83rem; color: var(--muted); }
+.inventory-card li + li { margin-top: .14rem; }
