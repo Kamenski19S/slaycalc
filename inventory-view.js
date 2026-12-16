@@ -3,6 +3,7 @@
 const inventoryView = (() => {
   const input = document.querySelector("#inventory-file");
   const exportForm = document.querySelector("#inventory-export");
+  const source = document.querySelector("#inventory-source");
   const summary = document.querySelector("#inventory-status");
   const list = document.querySelector("#inventory-items");
   const advice = document.querySelector("#inventory-advice");
@@ -23,6 +24,9 @@ const inventoryView = (() => {
   };
   const attributes = ["stats", "percentStats", "superiorModifiers"];
   let profileId;
+  let profileItems = [];
+  let importedItems = [];
+  let showImported = false;
 
   function sanitize(raw) {
     if (!Array.isArray(raw)) return [];
@@ -52,8 +56,11 @@ const inventoryView = (() => {
   function render(items) {
     list.replaceChildren();
     advice.replaceChildren();
-    summary.textContent = items.length ? "Показаны предметы, которые присутствуют в данных профиля." :
-      "Для просмотра вещей загрузи JSON профиля SlayLands с инвентарём.";
+    summary.textContent = items.length
+      ? showImported ? "Показан сохранённый список вещей." : "Вещи загружены вместе с профилем."
+      : "В загруженном профиле нет списка вещей.";
+    source.hidden = !profileItems.length || !importedItems.length;
+    source.textContent = showImported ? "Показать вещи из профиля" : "Показать сохранённый список";
     for (const item of [...items].sort((a, b) => Number(b.equipped) - Number(a.equipped))) {
       const card = document.createElement("li");
       const titleLine = makeElement("strong", title(item));
@@ -92,7 +99,7 @@ const inventoryView = (() => {
         makeElement("p", "Подсказки сравнивают свойства вещей. Итог боя проверь по двум снимкам экипировки.", "analysis-note"));
     } else {
       advice.append(makeElement("p", candidates.length ? "По имеющимся свойствам явных кандидатов на замену нет." :
-        "В этих данных есть только надетые вещи. Для подсказок по замене нужны предметы из рюкзака.", "analysis-note"));
+        "В профиле видны надетые вещи. Чтобы сравнить замену, переодень героя в игре и снова загрузи профиль.", "analysis-note"));
     }
   }
 
@@ -102,20 +109,19 @@ const inventoryView = (() => {
     exportForm.hidden = !id;
     if (id) exportForm.action = "https://slaylands.top/api/profile/" + encodeURIComponent(id) + "/view";
     else exportForm.removeAttribute("action");
-    if (!id) {
-      render([]);
-      return;
+    profileItems = sanitize(supplied);
+    importedItems = [];
+    if (id) {
+      try { importedItems = sanitize(JSON.parse(localStorage.getItem(key(id)) ?? "[]")); } catch { /* Optional storage. */ }
     }
-    if (Array.isArray(supplied)) {
-      render(sanitize(supplied));
-      return;
-    }
-    try {
-      render(sanitize(JSON.parse(localStorage.getItem(key(id)) ?? "[]")));
-    } catch {
-      render([]);
-    }
+    showImported = !profileItems.length && importedItems.length > 0;
+    render(showImported ? importedItems : profileItems);
   }
+
+  source.addEventListener("click", () => {
+    showImported = !showImported;
+    render(showImported ? importedItems : profileItems);
+  });
 
   input.addEventListener("change", async () => {
     const file = input.files?.[0];
@@ -133,6 +139,8 @@ const inventoryView = (() => {
       }
       const items = sanitize(data.character?.inventory ?? data.inventory);
       if (!items.length) throw new Error();
+      importedItems = items;
+      showImported = true;
       render(items);
       try { localStorage.setItem(key(id), JSON.stringify(items)); } catch { /* Session-only import. */ }
     } catch {
