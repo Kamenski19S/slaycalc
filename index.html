@@ -7,8 +7,8 @@
   <title>SLAY CALC — калькулятор SlayLands</title>
   <link rel="preload" as="image" href="./slay-calc-gate.webp" media="(prefers-reduced-motion: no-preference)">
   <link rel="stylesheet" href="./styles.css?v=2026.12.16.2">
-  <script defer src="./strings-en.js?v=2026.12.16.4"></script>
-  <script defer src="./strings-lt.js?v=2026.12.16.4"></script>
+  <script defer src="./strings-en.js?v=2026.12.16.4a"></script>
+  <script defer src="./strings-lt.js?v=2026.12.16.4a"></script>
   <script defer src="./language.js?v=2026.12.16.1"></script>
   <script defer src="./spell-data.js?v=spell-catalog"></script>
   <script defer src="./battle-formulas.js?v=2026.12.16.4"></script>
@@ -18,7 +18,7 @@
   <script defer src="./build-advice.js?v=2026.12.16.4"></script>
   <script defer src="./dungeon-simulator.js?v=dungeon-bosses-1"></script>
   <script defer src="./gear-comparison.js?v=2026.12.16.4"></script>
-  <script defer src="./inventory-view.js?v=2026.12.16.4"></script>
+  <script defer src="./inventory-view.js?v=2026.12.16.4a"></script>
   <script defer src="./app.js?v=2026.12.16.4"></script>
 </head>
 <body data-screen="home">
@@ -90,6 +90,10 @@
           <details class="panel fold" id="profile-inventory">
             <summary>Экипировка и инвентарь</summary>
             <p class="analysis-note" id="inventory-status" role="status">Для просмотра вещей загрузи JSON профиля SlayLands с инвентарём.</p>
+            <form id="inventory-export" method="post" target="_blank" rel="noopener">
+              <button class="text-button" type="submit">Открыть JSON профиля в SlayLands</button>
+            </form>
+            <p class="analysis-note">Открой JSON, сохрани его как файл и импортируй ниже. В публичном профиле могут быть только надетые вещи.</p>
             <label class="mode-label">Импорт JSON профиля <input id="inventory-file" type="file" accept=".json,application/json"></label>
             <div id="inventory-advice"></div>
             <ul id="inventory-items" class="spell-notes"></ul>

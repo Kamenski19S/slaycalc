@@ -2,6 +2,7 @@
 
 const inventoryView = (() => {
   const input = document.querySelector("#inventory-file");
+  const exportForm = document.querySelector("#inventory-export");
   const summary = document.querySelector("#inventory-status");
   const list = document.querySelector("#inventory-items");
   const advice = document.querySelector("#inventory-advice");
@@ -98,6 +99,9 @@ const inventoryView = (() => {
   const key = id => "slaycalc-inventory-v1:" + id;
   function setProfile(id, supplied) {
     profileId = id;
+    exportForm.hidden = !id;
+    if (id) exportForm.action = "https://slaylands.top/api/profile/" + encodeURIComponent(id) + "/view";
+    else exportForm.removeAttribute("action");
     if (!id) {
       render([]);
       return;
