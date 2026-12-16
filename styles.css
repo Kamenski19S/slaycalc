@@ -103,9 +103,8 @@ button, summary, select { cursor: pointer; }
   clip-path: polygon(0 0, 50% 30%, 100% 0, 88% 45%, 56% 68%, 50% 100%, 44% 68%, 12% 45%);
   background: linear-gradient(#2a0a13, #f75857 48%, #810e24 77%);
 }
-.topbar-tools { display: grid; justify-items: end; gap: .12rem; }
 .language-picker { display: flex; align-items: center; gap: .3rem; }
-.app-version { color: var(--muted); font-size: .65rem; font-variant-numeric: tabular-nums; }
+.app-version { color: var(--muted); font-size: .78rem; font-variant-numeric: tabular-nums; }
 .language-picker { flex: none; }
 .language-picker button {
   min-width: 2.65rem; min-height: 2.75rem; padding: .2rem;
@@ -593,6 +592,14 @@ body:has(#profile:not([hidden])) #home .screen-heading p { display: none; }
   font: 800 1.65rem/1 system-ui, sans-serif;
 }
 .screen-help-button:hover { filter: brightness(1.1); }
+.screen-heading-actions { display: flex; align-items: center; flex: none; gap: .5rem; }
+.release-notes-button {
+  color: var(--gothic-help); background: var(--surface);
+  border-color: var(--border); box-shadow: none;
+  font-size: 1.55rem;
+}
+.release-notes-body ul { margin: .4rem 0 0; padding-inline-start: 1.25rem; }
+.release-notes-body li + li { margin-top: .6rem; }
 .screen-help {
   width: min(36rem, calc(100% - 1.4rem)); max-height: 84dvh;
   padding: 0; color: var(--text); overflow: hidden;

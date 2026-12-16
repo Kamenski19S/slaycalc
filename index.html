@@ -6,9 +6,9 @@
   <meta name="theme-color" content="#171015">
   <title>SLAY CALC — калькулятор SlayLands</title>
   <link rel="preload" as="image" href="./slay-calc-gate.webp" media="(prefers-reduced-motion: no-preference)">
-  <link rel="stylesheet" href="./styles.css?v=2026.12.16.1">
-  <script defer src="./strings-en.js?v=2026.12.16.1"></script>
-  <script defer src="./strings-lt.js?v=2026.12.16.1"></script>
+  <link rel="stylesheet" href="./styles.css?v=2026.12.16.2">
+  <script defer src="./strings-en.js?v=2026.12.16.2"></script>
+  <script defer src="./strings-lt.js?v=2026.12.16.2"></script>
   <script defer src="./language.js?v=2026.12.16.1"></script>
   <script defer src="./spell-data.js?v=spell-catalog"></script>
   <script defer src="./battle-formulas.js?v=wave-bosses-1"></script>
@@ -17,7 +17,7 @@
   <script defer src="./champions.js?v=auras-20261215"></script>
   <script defer src="./build-advice.js?v=wave-combat-test"></script>
   <script defer src="./dungeon-simulator.js?v=dungeon-bosses-1"></script>
-  <script defer src="./app.js?v=2026.12.16.1"></script>
+  <script defer src="./app.js?v=2026.12.16.2"></script>
 </head>
 <body data-screen="home">
   <div class="splash" id="splash" aria-hidden="true" hidden>
@@ -37,13 +37,10 @@
   <div class="shell">
     <header class="topbar">
       <button class="wordmark" type="button" data-go="home" aria-label="SLAY CALC — главная"><span class="brand-emblem" aria-hidden="true"><span class="brand-helmet"></span></span><span>SLAY CALC</span></button>
-      <div class="topbar-tools">
-        <div class="language-picker" role="group" aria-label="Язык интерфейса">
-          <button type="button" data-language="ru" lang="ru" aria-label="Русский" aria-pressed="true">RU</button>
-          <button type="button" data-language="en" lang="en" aria-label="English" aria-pressed="false">EN</button>
-          <button type="button" data-language="lt" lang="lt" aria-label="Lietuvių" aria-pressed="false">LT</button>
-        </div>
-        <small class="app-version" title="Версия SlayCalc">v2026.12.16.1</small>
+      <div class="language-picker" role="group" aria-label="Язык интерфейса">
+        <button type="button" data-language="ru" lang="ru" aria-label="Русский" aria-pressed="true">RU</button>
+        <button type="button" data-language="en" lang="en" aria-label="English" aria-pressed="false">EN</button>
+        <button type="button" data-language="lt" lang="lt" aria-label="Lietuvių" aria-pressed="false">LT</button>
       </div>
     </header>
     <main>
@@ -51,7 +48,12 @@
         <header class="screen-heading">
           <div class="section-head">
             <h1 id="page-title">Обзор персонажа</h1>
-            <button type="button" class="screen-help-button" data-screen-help="home" aria-label="Справка · Главная" aria-haspopup="dialog" aria-controls="screen-help">?</button>
+            <div class="screen-heading-actions">
+              <button type="button" class="screen-help-button release-notes-button" id="show-release-notes" aria-label="Что нового" aria-haspopup="dialog" aria-controls="release-notes">
+                <span aria-hidden="true">⟳</span>
+              </button>
+              <button type="button" class="screen-help-button" data-screen-help="home" aria-label="Справка · Главная" aria-haspopup="dialog" aria-controls="screen-help">?</button>
+            </div>
           </div>
           <p>Профиль и сборки по режимам SlayLands.</p>
         </header>
@@ -702,6 +704,36 @@
           <p>Если нужен совет, там же нажми «Подобрать для» своего героя. Найденный вариант можно примерить кнопкой под советом.</p>
         </section>
       </div>
+    </div>
+  </dialog>
+  <dialog class="panel screen-help" id="release-notes" aria-labelledby="release-notes-title">
+    <div class="section-head screen-help-header">
+      <div>
+        <h2 id="release-notes-title">Что нового</h2>
+        <small class="app-version" translate="no">v2026.12.16.2</small>
+      </div>
+      <form method="dialog"><button class="text-button" type="submit" autofocus>Закрыть</button></form>
+    </div>
+    <div class="screen-help-body release-notes-body" tabindex="0">
+      <section>
+        <h3><time datetime="2026-12-16">16 декабря 2026</time></h3>
+        <ul>
+          <li>История обновлений открывается по значку рядом с «?». Здесь же указан номер текущей сборки.</li>
+          <li>Добавлен литовский язык. Выбранный язык запоминается, а сохранённый игровой ID резервируется в Telegram, чтобы его можно было восстановить.</li>
+          <li>В режиме «Босс волн» можно проверить Некроманта, Каменного гиганта, Кристального голема и Демона по отдельности. Модель учитывает их атаки и защиту.</li>
+          <li>В подземельях боссы учитываются автоматически. В шахте это Пепельный Демон, а в гробнице — Некромант, Каменный гигант и Кристальный голем.</li>
+          <li>В расчёте волн учитывается появление противников по ходу боя. Советы по сборке подбираются из изученных навыков на известных калькулятору уровнях.</li>
+        </ul>
+      </section>
+      <section>
+        <h3><time datetime="2026-12-15">15 декабря 2026</time></h3>
+        <ul>
+          <li>Добавлен английский язык. В расчётах с группами стало доступно до 50 противников.</li>
+          <li>В «Примерить сборку» список заклинаний стал серебристым, а установленные навыки выделены золотым. Уровни навыков запоминаются между загрузками профиля, расчётные навыки отмечены в списке.</li>
+          <li>В симуляции уточнены радиусы и эффекты аур, а также действие ряда веток мастерства и эволюций в бою.</li>
+          <li>В клановой башне уточнены интервалы атак стражей после заморозки, а в бою с клановым боссом — расход маны на защитные навыки.</li>
+        </ul>
+      </section>
     </div>
   </dialog>
   <nav class="bottom-nav" aria-label="Разделы SLAY CALC">

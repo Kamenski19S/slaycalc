@@ -421,6 +421,12 @@ for (const button of document.querySelectorAll("[data-screen-help]")) {
   });
 }
 
+const releaseNotes = document.querySelector("#release-notes");
+document.querySelector("#show-release-notes").addEventListener("click", () => {
+  releaseNotes.showModal();
+  releaseNotes.querySelector(".release-notes-body").scrollTop = 0;
+});
+
 const splash = document.querySelector("#splash");
 if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
   let seen = false;
