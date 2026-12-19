@@ -758,7 +758,7 @@ const buildAdvice = (() => {
   function storyAdviceScore({ approach, boss, shadow }, survival) {
     if (shadow) {
       const [hero, enemy] = shadow.sides;
-      return [storyResultRank[shadow.outcome] ?? 2,
+      return [storyResultRank[shadow.outcome],
         shadow.outcome === "victory" ? -shadow.duration : shadow.outcome === "defeat" ? shadow.duration : -enemy.hp,
         hero.hp, hero.minMana];
     }
@@ -776,7 +776,7 @@ const buildAdvice = (() => {
 
   function storyAdviceSummary({ approach, boss, shadow }) {
     const stat = value => number.format(Math.round(value));
-    const elapsed = run => (storyOutcomes[run.outcome] ?? "До появления мобов") + " · " + sec(run.duration);
+    const elapsed = run => storyOutcomes[run.outcome] + " · " + sec(run.storyElapsed ?? run.duration);
     if (shadow) {
       const [hero, enemy] = shadow.sides;
       return [elapsed(shadow) + ", HP героя " + stat(hero.hp) + ", HP Тени " + stat(enemy.hp) +
@@ -785,8 +785,9 @@ const buildAdvice = (() => {
     const mana = run => ", минимум маны " + stat(run.minimum) + ", задержек " + waits(run) + ".";
     const lines = ["Подход по кругу · " + elapsed(approach) + ", групп зачищено " + approach.fight.storyCleared +
       ", HP героя " + stat(approach.fight.hp) + mana(approach)];
-    if (boss) lines.push("Бой со стражем · " + elapsed(boss) + ", HP босса " + stat(boss.fight.bossHp) +
+    if (boss) lines.push("К концу главы · " + elapsed(boss) + ", HP босса " + stat(boss.fight.bossHp) +
       ", HP героя " + stat(boss.fight.hp) + mana(boss));
+    else lines.push("До босса не дошёл.");
     return lines;
   }
 
@@ -800,24 +801,27 @@ const buildAdvice = (() => {
     const notes = ["Подбор использует изученные навыки и их текущие известные уровни."];
     if (mission.mirror) {
       notes.push("Колодец активируется на 1:00. Тень повторяет и защитные, и атакующие заклинания.");
-      if (!Number.isFinite(options.wellActivated ? options.wellDamage : options.shadowMobDamage)) {
-        notes.push("Без значения урона замены в «Чёрном зените» проверяются до появления мобов.");
-      }
-    } else if (mission.needsObjectiveTime && !Number.isFinite(options.objectiveTime)) {
-      notes.push("Укажи время выполнения задачи, чтобы подбор учитывал и бой со стражем.");
-    } else if (mission.needsStone && !(options.stoneTime > 0)) {
-      notes.push("Укажи время на каменной плите, чтобы подбор учитывал и бой со стражем.");
+      if (!story.shadow.knownDamage) notes.push("Урон события на 1:00 неизвестен. Исход рассчитан без этого урона.");
+    } else {
+      notes.push("Бой со стражем использует остаток общего таймера в 30 минут.");
+      if (mission.needsObjectiveTime && !Number.isFinite(options.objectiveTime)) notes.push("Время задачи оценивается по времени зачистки групп. Можно ввести своё время.");
+      if (mission.needsStone && !(options.stoneTime > 0)) notes.push("Без введённого времени на плите страж считается уязвимым до конца таймера.");
     }
     notes.push("Текущая сборка", ...storyAdviceSummary(baseline));
 
     const baselineScore = score(baseline);
+    const orderKey = magic => slotsOf(magic, mode).filter(Boolean).join("|");
+    const seenOrders = new Set([orderKey(character.magic)]);
     let best;
     let checked = 0;
     for (const change of slotChanges(character.magic, mode)) {
-      if (++checked % (mission.mirror ? 2 : 4) === 0) await new Promise(resolve => setTimeout(resolve, 0));
-      if (!isCurrent()) return [];
       const magic = character.magic.map(spell => change.changes.has(spell)
         ? { ...spell, [mode]: change.changes.get(spell) } : spell);
+      const key = orderKey(magic);
+      if (seenOrders.has(key)) continue;
+      seenOrders.add(key);
+      if (mission.mirror || ++checked % 4 === 0) await new Promise(resolve => setTimeout(resolve, 0));
+      if (!isCurrent()) return [];
       const candidate = battleFormulas.loadout({ ...character, magic }, mode, undefined, build.allyAuras, build.auraUptime);
       let trial;
       if (mission.mirror) {

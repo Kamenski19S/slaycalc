@@ -1,4 +1,13 @@
 const slayLithuanianStrings = {
+  "Время задачи оценивается по времени зачистки групп. Можно ввести своё время.": "Užduoties trukmė įvertinama pagal tai, kiek laiko užtruko įveikti priešų grupes. Gali įvesti savo laiką.",
+  "Без введённого времени на плите страж считается уязвимым до конца таймера.": "Jei laikas ant plokštės neįvestas, laikoma, kad sargas pažeidžiamas iki laikmačio pabaigos.",
+  "Урон события на 1:00 неизвестен. Исход рассчитан без этого урона.": "Įvykio ties 1:00 žala nežinoma. Rezultatas apskaičiuotas be šios žalos.",
+  "Бой со стражем использует остаток общего таймера в 30 минут.": "Kovai su sargu naudojamas likęs bendro 30 minučių laikmačio laikas.",
+  "HP героя к концу расчёта": "Veikėjo gyvybės taškai simuliacijos pabaigoje",
+  "HP Тени к концу расчёта": "Šešėlio gyvybės taškai simuliacijos pabaigoje",
+  "После выполнения задачи расчёт боя со стражем начинается с полными HP и маной.": "Įvykdžius užduotį, kovos su sargu simuliacija pradedama turint visus gyvybės taškus ir maną.",
+  "К концу главы": "Skyriaus pabaigoje",
+  "Сюжет и подбор сборки рассчитывают все главы в пределах общего таймера 30 минут. При пустых полях используются указанные в результате допущения.": "Siužeto skaičiavimams ir komplektacijos rekomendacijoms visuose skyriuose taikomas bendras 30 minučių laikmatis. Rezultatuose nurodomos prielaidos, naudojamos palikus tuščius laukus.",
   "HP босса": "Boso gyvybės taškai",
   "Поставь": "Įdėk",
   "вместо": "vietoj",

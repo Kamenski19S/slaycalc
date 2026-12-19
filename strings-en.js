@@ -1,4 +1,13 @@
 const slayEnglishStrings = {
+  "Время задачи оценивается по времени зачистки групп. Можно ввести своё время.": "Objective time is estimated from the time to clear the groups. You can enter your own time.",
+  "Без введённого времени на плите страж считается уязвимым до конца таймера.": "If the slab time is left blank, the guardian is assumed vulnerable until the timer runs out.",
+  "Урон события на 1:00 неизвестен. Исход рассчитан без этого урона.": "Damage from the event at 1:00 is unknown. The result excludes that damage.",
+  "Бой со стражем использует остаток общего таймера в 30 минут.": "The guardian fight uses the remaining time on the shared 30-minute timer.",
+  "HP героя к концу расчёта": "Hero HP at end of simulation",
+  "HP Тени к концу расчёта": "Shadow HP at end of simulation",
+  "После выполнения задачи расчёт боя со стражем начинается с полными HP и маной.": "After the objective, the guardian simulation starts with full HP and mana.",
+  "К концу главы": "At the end of the chapter",
+  "Сюжет и подбор сборки рассчитывают все главы в пределах общего таймера 30 минут. При пустых полях используются указанные в результате допущения.": "Story calculations and build suggestions use the shared 30-minute limit for every chapter. The results state the assumptions used when fields are left blank.",
   "HP босса": "Boss HP",
   "Поставь": "Equip",
   "вместо": "in place of",

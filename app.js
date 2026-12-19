@@ -1179,8 +1179,7 @@ function renderFight(result, calculation, seconds, circling) {
       const run = estimate?.shadow;
       explanation.textContent = !estimate ? "Нажми «Рассчитать сюжет», чтобы оценить дуэль с Тенью." :
         !run ? "В профиле не хватает данных для расчёта боя." :
-        run.outcome ? fightOutcomes[run.outcome] + " · " + nightClock(run.duration) + " / 30:00" :
-        run.wellActivated ? "Колодец активирован. Чтобы оценить добивание Тени, укажи урон колодца." : "Колодец не активирован. Чтобы проверить, переживёт ли герой удар мобов, укажи полученный урон.";
+        fightOutcomes[run.outcome] + " · " + nightClock(run.duration) + " / 30:00";
       const mechanic = "Тень повторяет действия и заклинания героя. На 1:00 появляются мобы. Если активировать колодец, «Чёрная дыра» сразу стягивает мобов и наносит урон Тени.";
       if (run?.shadowWave) {
         sheet.append(...metricCards({
@@ -1190,6 +1189,11 @@ function renderFight(result, calculation, seconds, circling) {
           makeElement("div", (run.wellActivated ? "После колодца" : "После удара мобов") + " · 1:00"),
           makeElement("div", mechanic),
         );
+      } else if (run?.reachedWave && !run.knownDamage) {
+        const [hero, shadow] = run.sides;
+        sheet.append(...metricCards({ hero: "HP героя к концу расчёта", shadow: "HP Тени к концу расчёта" },
+          { hero: Math.round(hero.hp), shadow: Math.round(shadow.hp) }));
+        limit.replaceChildren(makeElement("div", "Урон события на 1:00 неизвестен. Исход рассчитан без этого урона."), makeElement("div", mechanic));
       } else {
         limit.textContent = mechanic;
       }
@@ -1210,11 +1214,7 @@ function renderFight(result, calculation, seconds, circling) {
     const approach = (label, run) => run?.fight ? label + " — " + describe(run) + "." : "";
     const bossFight = (label, run, approachRun) => {
       if (!approachRun?.fight) return "";
-      if (!run?.fight) {
-        if (targets.mission.needsObjectiveTime && !Number.isFinite(estimate.options.objectiveTime)) return "";
-        if (targets.mission.needsStone && !Number.isFinite(estimate.options.stoneTime)) return "";
-        return label + " — До босса не дошёл.";
-      }
+      if (!run?.fight) return label + " — До босса не дошёл.";
       return label + " — " + fightOutcomes[run.outcome] + " · " + nightClock(run.storyElapsed) +
         " / 30:00 · Получено ударов " + number.format(run.fight.enemyHits) + ".";
     };
@@ -1222,9 +1222,7 @@ function renderFight(result, calculation, seconds, circling) {
       explanation.replaceChildren(
         makeElement("span", [approach("Подход стоя", estimate.standing), approach("По кругу", estimate.running)].filter(Boolean).join(" ")),
         document.createElement("br"),
-        makeElement("span", targets.mission.needsObjectiveTime ? "Введи время на выполнение задачи, чтобы оценить бой со стражем в оставшееся время. Этот тест начинается с полными HP и маной." :
-          targets.mission.needsStone ? "Бой со стражем рассчитан только на указанный отрезок уязвимости на плите." :
-          "В бой с боссом переходят оставшиеся HP и мана. Перезарядки заклинаний и временные эффекты рассчитываются заново."),
+        makeElement("span", "Бой со стражем использует остаток общего таймера в 30 минут."),
         document.createElement("br"),
         makeElement("span", [bossFight("Стоя", estimate.bossStanding, estimate.standing), bossFight("По кругу", estimate.bossRunning, estimate.running)].filter(Boolean).join(" ")),
       );
@@ -1235,8 +1233,12 @@ function renderFight(result, calculation, seconds, circling) {
       explanation.textContent = "Нажми «Рассчитать сюжет», чтобы оценить подход и бой с боссом.";
     }
     const notes = ["В сюжетных группах учитываются радиус притяжения «Чёрной дыры» и примерное расстояние до героя при отходе."];
-    if (targets.mission.needsObjectiveTime || targets.mission.needsStone) notes.push("Проверка боя. Условие главы оценивается отдельно.");
-    if (targets.mission.needsStone && estimate && !Number.isFinite(estimate.options.stoneTime)) notes.push("Не задано время на каменной плите.");
+    if (estimate && targets.mission.needsObjectiveTime) {
+      notes.push(Number.isFinite(estimate.options.objectiveTime)
+        ? "После выполнения задачи расчёт боя со стражем начинается с полными HP и маной." : "Время задачи оценивается по времени зачистки групп. Можно ввести своё время.");
+    }
+    if (estimate && targets.mission.needsStone) notes.push(estimate.options.stoneTime > 0
+      ? "Бой со стражем рассчитан только на указанный отрезок уязвимости на плите." : "Без введённого времени на плите страж считается уязвимым до конца таймера.");
     if (targets.mission.survival) notes.push("Интервалы появления групп оценочные. Усиление героя за убитых врагов вне модели.");
     limit.replaceChildren(...notes.map(note => makeElement("div", note)));
     return;
@@ -3135,18 +3137,22 @@ function compareConfiguredLoadouts(character, mode, original, draft, { wave, spe
       const options = storyShadowOptions();
       const runs = builds.map(build => f.storyShadowRun(build, options));
       if (runs.some(run => !run)) return { title: mission.title, message: "В профиле не хватает данных для расчёта боя." };
-      if (runs.some(run => !run.outcome)) return { title: mission.title, message: options.wellActivated ? "Колодец активирован. Чтобы оценить добивание Тени, укажи урон колодца." : "Колодец не активирован. Чтобы проверить, переживёт ли герой удар мобов, укажи полученный урон." };
-      return { title: mission.title, message: runs.map(run =>
-        fightOutcomes[run.outcome] + " · " + nightClock(run.duration)).join(" → ") };
+      const message = runs.map(run => fightOutcomes[run.outcome] + " · " + nightClock(run.duration)).join(" → ");
+      const caveat = runs.some(run => run.reachedWave && !run.knownDamage) ? " Урон события на 1:00 неизвестен. Исход рассчитан без этого урона." : "";
+      return { title: mission.title, message: message + caveat };
     }
     const scenario = { mob, count: story.count || 20, packs: story.packs || 3, champion: story.champion };
     const tactic = standing ? undefined : movement;
     const approach = builds.map(build => f.storyApproach(build, mob, f.storyDuration, scenario.count, scenario.packs,
       tactic, scenario.champion));
-    const bossRuns = builds.map((build, index) => f.storyBossRun(build, targets, approach[index], tactic, storyOptions()));
+    const options = storyOptions();
+    const bossRuns = builds.map((build, index) => f.storyBossRun(build, targets, approach[index], tactic, options));
     const bossComparison = bossRuns.every(Boolean) ? " Бой с боссом. " + describeUpgradeBattle(...bossRuns.map(report)) : "";
+    const caveat = mission.needsObjectiveTime && !Number.isFinite(options.objectiveTime)
+      ? " Время задачи оценивается по времени зачистки групп. Можно ввести своё время."
+      : mission.needsStone && !(options.stoneTime > 0) ? " Без введённого времени на плите страж считается уязвимым до конца таймера." : "";
     return { title: title + " · волна " + number.format(wave),
-      message: "Подход. " + describeUpgradeBattle(...approach.map(report)) + bossComparison,
+      message: "Подход. " + describeUpgradeBattle(...approach.map(report)) + bossComparison + caveat,
       suggest: suggest(approach[1], { story: { ...scenario, running: approach[1] }, circling: !standing,
         calculation: { build: builds[1], target, movement: standing ? undefined : movement } }) };
   }

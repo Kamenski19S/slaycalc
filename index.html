@@ -7,20 +7,20 @@
   <title>SLAY CALC — калькулятор SlayLands</title>
   <link rel="preload" as="image" href="./slay-calc-gate.webp" media="(prefers-reduced-motion: no-preference)">
   <link rel="stylesheet" href="./styles.css?v=2026.12.20.1">
-  <script defer src="./strings-en.js?v=2026.12.20.10"></script>
-  <script defer src="./strings-lt.js?v=2026.12.20.10"></script>
+  <script defer src="./strings-en.js?v=2026.12.20.11"></script>
+  <script defer src="./strings-lt.js?v=2026.12.20.11"></script>
   <script defer src="./language.js?v=2026.12.16.1"></script>
   <script defer src="./spell-data.js?v=spell-catalog"></script>
-  <script defer src="./battle-formulas.js?v=2026.12.20.8"></script>
+  <script defer src="./battle-formulas.js?v=2026.12.20.11"></script>
   <script defer src="./compact-select.js?v=language-1"></script>
   <script defer src="./spell-calculator.js?v=remembered-spells"></script>
   <script defer src="./champions.js?v=auras-20261215"></script>
-  <script defer src="./build-advice.js?v=2026.12.20.10"></script>
+  <script defer src="./build-advice.js?v=2026.12.20.11"></script>
   <script defer src="./dungeon-simulator.js?v=dungeon-bosses-1"></script>
   <script defer src="./gear-comparison.js?v=2026.12.16.4"></script>
   <script defer src="./gear-projection.js?v=2026.12.16.7"></script>
   <script defer src="./inventory-view.js?v=2026.12.20.3"></script>
-  <script defer src="./app.js?v=2026.12.20.10"></script>
+  <script defer src="./app.js?v=2026.12.20.11"></script>
 </head>
 <body data-screen="home">
   <div class="splash" id="splash" aria-hidden="true" hidden>
@@ -792,7 +792,7 @@
     <div class="section-head screen-help-header">
       <div>
         <h2 id="release-notes-title">Что нового</h2>
-        <small class="app-version" translate="no">v2026.12.20.10</small>
+        <small class="app-version" translate="no">v2026.12.20.11</small>
       </div>
       <form method="dialog"><button class="text-button" type="submit" autofocus>Закрыть</button></form>
     </div>
@@ -800,6 +800,7 @@
       <section>
         <h3><time datetime="2026-12-20">20 декабря 2026</time></h3>
         <ul>
+          <li>Сюжет и подбор сборки рассчитывают все главы в пределах общего таймера 30 минут. При пустых полях используются указанные в результате допущения.</li>
           <li>В сюжете подбор предлагает замены изученных заклинаний и сравнивает сборки на подходе, у стража и в дуэли с Тенью.</li>
           <li>В «Чёрном зените» Тень повторяет действия героя, а на 1:00 можно активировать колодец против мобов. Урон колодца и мобов задаётся вручную.</li>
           <li>У глав сюжета появились игровые названия, цели и стражи. В «Яме» проверяется выживание до 4:00, «Чёрный зенит» считается отдельной дуэлью, а стянутые «Чёрной дырой» мобы временно не атакуют.</li>

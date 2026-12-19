@@ -380,15 +380,16 @@ const battleFormulas = (() => {
 
   function storyBossRun(build, targets, approach, movement, { objectiveTime, stoneTime } = {}) {
     const { boss, mission } = targets;
-    const elapsed = mission.needsObjectiveTime ? objectiveTime : approach?.duration;
-    if (!Number.isFinite(elapsed) || elapsed < 0 || (!mission.needsObjectiveTime && approach?.outcome !== "victory")) return null;
+    const measuredObjective = mission.needsObjectiveTime && Number.isFinite(objectiveTime) && objectiveTime >= 0;
+    if (!measuredObjective && approach?.outcome !== "victory") return null;
+    const elapsed = measuredObjective ? objectiveTime : approach.duration;
     const remaining = storyDuration - elapsed;
     if (remaining < 1 / 60) return null;
-    if (mission.needsStone && (!Number.isFinite(stoneTime) || stoneTime <= 0)) return null;
-    const duration = mission.needsStone ? Math.min(remaining, stoneTime) : remaining;
+    const measuredStone = mission.needsStone && Number.isFinite(stoneTime) && stoneTime > 0;
+    const duration = measuredStone ? Math.min(remaining, stoneTime) : remaining;
     const fight = makeFight(build, boss);
     if (!fight) return null;
-    if (!mission.needsObjectiveTime) {
+    if (!measuredObjective) {
       fight.hp = approach.fight.hp;
       fight.startMana = approach.mana;
     }
@@ -403,13 +404,13 @@ const battleFormulas = (() => {
     const damage = wellActivated ? wellDamage : shadowMobDamage;
     const knownDamage = Number.isFinite(damage) && damage >= 0;
     const duel = arenaFight([build, build], {
-      record: false, limit: knownDamage ? storyDuration : shadowWaveTime, escalate: false,
+      record: false, limit: storyDuration, escalate: false,
       shadowEncounter: { wellActivated, damage: knownDamage ? damage : undefined },
     });
     if (!duel) return null;
     const [hero, shadow] = duel.sides;
-    const outcome = !hero.hp ? "defeat" : !shadow.hp ? "victory" : knownDamage ? "timeout" : undefined;
-    return { ...duel, outcome, reachedWave: duel.duration >= shadowWaveTime - 1e-8, wellActivated };
+    const outcome = !hero.hp ? "defeat" : !shadow.hp ? "victory" : "timeout";
+    return { ...duel, outcome, reachedWave: duel.duration >= shadowWaveTime - 1e-8, wellActivated, knownDamage };
   }
 
   function nightWave(seconds) {
