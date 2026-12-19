@@ -321,7 +321,7 @@ const battleFormulas = (() => {
     { title: "Яма", guardian: "Распорядитель Ямы", objective: "Продержись 4 минуты до появления Распорядителя.", survival: 240 },
     { title: "Поле зеркал", guardian: "Стеклянный страж", objective: "Зажги три обелиска так, чтобы все горели одновременно.", needsObjectiveTime: true },
     { title: "Погребённый город", guardian: "Пожиратель теней", objective: "Вымани червя на каменную плиту. Он уязвим только на ней.", needsStone: true },
-    { title: "Чёрный зенит", guardian: "Твоя Тень", objective: "Сразись с Тенью, которая использует твоё оружие и магию.", mirror: true },
+    { title: "Чёрный зенит", guardian: "Твоя Тень", objective: "На 1:00 активируй колодец с жидкостью, чтобы стянуть мобов и ранить Тень.", mirror: true },
   ];
 
   function storyTargets(chapter, circle) {
@@ -397,15 +397,19 @@ const battleFormulas = (() => {
     return result;
   }
 
-  function storyShadowRun(build, mobile) {
+  const shadowWaveTime = 60;
+
+  function storyShadowRun(build, { wellActivated = true, wellDamage, shadowMobDamage } = {}) {
+    const damage = wellActivated ? wellDamage : shadowMobDamage;
+    const knownDamage = Number.isFinite(damage) && damage >= 0;
     const duel = arenaFight([build, build], {
-      tactics: [mobile ? "HIT_AND_RUN" : "APPROACH", arenaDefaultTactic(build)],
-      record: false, limit: storyDuration, escalate: false,
+      record: false, limit: knownDamage ? storyDuration : shadowWaveTime, escalate: false,
+      shadowEncounter: { wellActivated, damage: knownDamage ? damage : undefined },
     });
     if (!duel) return null;
     const [hero, shadow] = duel.sides;
-    const outcome = !hero.hp ? "defeat" : !shadow.hp ? "victory" : "timeout";
-    return { ...duel, outcome };
+    const outcome = !hero.hp ? "defeat" : !shadow.hp ? "victory" : knownDamage ? "timeout" : undefined;
+    return { ...duel, outcome, reachedWave: duel.duration >= shadowWaveTime - 1e-8, wellActivated };
   }
 
   function nightWave(seconds) {
@@ -1935,6 +1939,10 @@ const battleFormulas = (() => {
       const oldKills = fight?.nightKills;
       const hasTarget = !fight || (target.night ? fight.nightMobs.some(mob => mob.hp > 0) : fight.bossHp > 0);
       const duel = fight?.duel;
+      if (duel?.mirrorActions && !duel.mirrored) {
+        duel.mirrorActions.spells.clear();
+        duel.mirrorActions.weapon = false;
+      }
       if (duel) {
         const inAura = inAuraRange(duel.spacing.distance);
         if (inAura !== duelAurasInRange) {
@@ -1968,6 +1976,8 @@ const battleFormulas = (() => {
           weaponReady = false;
         }
       } else weaponReady = false;
+      if (duel?.mirrored) weaponReady = duel.mirrorActions.weapon;
+      else if (duel?.mirrorActions) duel.mirrorActions.weapon = weaponReady && weaponHit > 0;
       if (fight) {
         fight.time = now;
         if (target.adventure) updatePillars(fight, target, now);
@@ -1993,7 +2003,8 @@ const battleFormulas = (() => {
       const freezeTargets = fight?.nightMobs;
       for (const spell of spells) {
         const id = spell.skill.id;
-        if (!canAct || (target.clan === "boss" && fight?.bossHp === 0) || (!target.night && !target.clan && fight?.bossHp === 0) || now + 1e-8 < spell.nextAt ||
+        if (duel?.mirrored ? !duel.mirrorActions.spells.has(id) || fight.hp <= 0 :
+          !canAct || (target.clan === "boss" && fight?.bossHp === 0) || (!target.night && !target.clan && fight?.bossHp === 0) || now + 1e-8 < spell.nextAt ||
           (!hasTarget && !selfCasts.has(id)) ||
           (!inRange && !selfCasts.has(id)) ||
           (duel && !duelSpellReady(duel, spell.skill, now)) ||
@@ -2008,8 +2019,8 @@ const battleFormulas = (() => {
                 !living.some(mob => now >= (mob.freezeImmuneUntil ?? 0))) continue;
           } else if (now < (fight.freezeImmuneUntil ?? 0)) continue;
         }
-        if (fight && id === "magic-shield" && fight.shield > 0 && fight.shieldUntil - now >= 1) continue;
-        if (mana + 1e-8 < spell.mana) {
+        if (!duel?.mirrored && fight && id === "magic-shield" && fight.shield > 0 && fight.shieldUntil - now >= 1) continue;
+        if (!duel?.mirrored && mana + 1e-8 < spell.mana) {
           if (!spell.waiting) {
             firstDelay ??= { time: now, skill: spell.skill.id, needed: spell.mana - mana };
             spell.delays++;
@@ -2023,6 +2034,7 @@ const battleFormulas = (() => {
         mana = Math.max(0, mana - spell.mana);
         spent += spell.mana;
         spell.casts++;
+        if (duel?.mirrorActions && !duel.mirrored) duel.mirrorActions.spells.add(id);
         spell.castDamageScale = id === "cleave-splash" && spell.skill.evolution === 2 && spell.casts % 3 === 0 ? 2 : 1;
         spell.waiting = false;
         if (fight) castAtTarget(fight, spell, now, step, interval, mana / build.usableMana, build, battleTarget);
@@ -2111,7 +2123,7 @@ const battleFormulas = (() => {
     };
   }
 
-  function arenaFight(builds, { tactics, seed, record = true, shieldDelays, limit = arenaRules.duration, escalate = true } = {}) {
+  function arenaFight(builds, { tactics, seed, record = true, shieldDelays, limit = arenaRules.duration, escalate = true, shadowEncounter } = {}) {
     if (builds.length !== 2 || builds.some(({ combat, usableMana, regen, attackDelay }) =>
       ![combat.maxHp, usableMana, regen, attackDelay, combat.damage, combat.magicPower].every(Number.isFinite) || combat.maxHp <= 0)) return null;
     const targets = builds.map((build, index) => arenaTarget(builds[1 - index], build));
@@ -2127,9 +2139,12 @@ const battleFormulas = (() => {
       return { build, target, fight, simulation, timeline: [] };
     });
     const spacing = { distance: Math.hypot(6, 6) };
+    const mirrorActions = shadowEncounter ? { spells: new Set(), weapon: false } : undefined;
+    let shadowWave;
     fighters.forEach(({ build, fight }, index) => {
       fight.duel = { spacing, foe: fighters[1 - index].fight, foeBuild: fighters[1 - index].build,
         tactic: tactics?.[index] ?? arenaDefaultTactic(build),
+        mirrorActions, mirrored: Boolean(shadowEncounter && index === 1),
         shieldDelay: shieldDelays?.[index] ?? 0,
         journal: record ? [] : null,
         nextAttackAt: 0, weaponRange: 4.2 * (build.combat.attackRangeMultiplier || 1) * (build.combat.rangedAttack ? 1 : 1.1) };
@@ -2188,6 +2203,13 @@ const battleFormulas = (() => {
 
       landHits(packets);
       landHits(fighters.map(({ fight }) => fight.duelHits.splice(0)), true);
+      if (shadowEncounter && !shadowWave && Number.isFinite(shadowEncounter.damage) &&
+          now + 1e-8 >= shadowWaveTime && fighters.every(({ fight }) => fight.hp > 0)) {
+        const recipient = fighters[shadowEncounter.wellActivated ? 1 : 0].fight;
+        recipient.hp = Math.max(0, recipient.hp - recipient.maxHp * shadowEncounter.damage / 100);
+        recipient.minDuelHp = Math.min(recipient.minDuelHp, recipient.hp);
+        shadowWave = { time: shadowWaveTime, heroHp: fighters[0].fight.hp, shadowHp: fighters[1].fight.hp };
+      }
       const next = now + 1 / 60;
       fighters.forEach(({ fight }, index) => {
         const foe = fighters[1 - index].fight;
@@ -2220,7 +2242,7 @@ const battleFormulas = (() => {
     if (!summary) return null;
     const remaining = summary.map(side => side.hp / side.maxHp);
     const winner = Math.abs(remaining[0] - remaining[1]) < 1e-8 ? null : remaining[0] > remaining[1] ? 0 : 1;
-    return { duration, winner, closeAt, timedOut: summary.every(side => side.hp > 0), sides: summary };
+    return { duration, winner, closeAt, timedOut: summary.every(side => side.hp > 0), sides: summary, ...(shadowWave ? { shadowWave } : {}) };
   }
 
   const arenaSampleSize = 3;
