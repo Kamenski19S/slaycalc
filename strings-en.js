@@ -1,4 +1,8 @@
 const slayEnglishStrings = {
+  "Поражение по таймеру": "Defeat by timeout",
+  "Без урона события": "Without event damage",
+  "Исход с колодцем неизвестен: нет данных о его уроне.": "The outcome with the well is unknown because its damage is unavailable.",
+  "Исход после удара мобов неизвестен: нет данных об их уроне.": "The outcome after the enemy hit is unknown because its damage is unavailable.",
   "Время задачи оценивается по времени зачистки групп. Можно ввести своё время.": "Objective time is estimated from the time to clear the groups. You can enter your own time.",
   "Без введённого времени на плите страж считается уязвимым до конца таймера.": "If the slab time is left blank, the guardian is assumed vulnerable until the timer runs out.",
   "Урон события на 1:00 неизвестен. Исход рассчитан без этого урона.": "Damage from the event at 1:00 is unknown. The result excludes that damage.",
@@ -39,7 +43,7 @@ const slayEnglishStrings = {
   "После колодца": "After activating the well",
   "После удара мобов": "After the enemy hit",
   "HP Тени": "Shadow HP",
-  "В «Чёрном зените» Тень повторяет действия героя, а на 1:00 можно активировать колодец против мобов. Урон колодца и мобов задаётся вручную.": "Black Zenith now mirrors the hero’s actions. At 1:00, the well can stop the enemies. Well damage and mob damage are entered manually.",
+  "В «Чёрном зените» Тень повторяет действия героя, а на 1:00 можно активировать колодец против мобов.": "In Black Zenith, the Shadow mirrors the hero’s actions. At 1:00, activate the well to stop the mobs.",
   "Время выполнения задачи до босса, с": "Time to complete the objective before the boss, s",
   "Время уязвимости на каменной плите, с": "Time vulnerable on the stone slab, s",
   "На главу даётся 30 минут.": "Each chapter has a 30-minute limit.",

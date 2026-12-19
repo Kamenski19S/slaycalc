@@ -1,4 +1,8 @@
 const slayLithuanianStrings = {
+  "Поражение по таймеру": "Pralaimėjimas pasibaigus laikui",
+  "Без урона события": "Be įvykio žalos",
+  "Исход с колодцем неизвестен: нет данных о его уроне.": "Baigtis naudojant šulinį nežinoma, nes nėra duomenų apie jo žalą.",
+  "Исход после удара мобов неизвестен: нет данных об их уроне.": "Baigtis po priešų smūgio nežinoma, nes nėra duomenų apie jų žalą.",
   "Время задачи оценивается по времени зачистки групп. Можно ввести своё время.": "Užduoties trukmė įvertinama pagal tai, kiek laiko užtruko įveikti priešų grupes. Gali įvesti savo laiką.",
   "Без введённого времени на плите страж считается уязвимым до конца таймера.": "Jei laikas ant plokštės neįvestas, laikoma, kad sargas pažeidžiamas iki laikmačio pabaigos.",
   "Урон события на 1:00 неизвестен. Исход рассчитан без этого урона.": "Įvykio ties 1:00 žala nežinoma. Rezultatas apskaičiuotas be šios žalos.",
@@ -39,7 +43,7 @@ const slayLithuanianStrings = {
   "После колодца": "Aktyvavus šulinį",
   "После удара мобов": "Po priešų smūgio",
   "HP Тени": "Šešėlio gyvybės taškai",
-  "В «Чёрном зените» Тень повторяет действия героя, а на 1:00 можно активировать колодец против мобов. Урон колодца и мобов задаётся вручную.": "Juodajame zenite Šešėlis kartoja veikėjo veiksmus. Po 1:00 priešus galima sustabdyti šuliniu. Šulinio ir priešų žala įvedama rankiniu būdu.",
+  "В «Чёрном зените» Тень повторяет действия героя, а на 1:00 можно активировать колодец против мобов.": "Juodajame zenite Šešėlis kartoja veikėjo veiksmus. Ties 1:00 aktyvuok šulinį, kad sustabdytum priešus.",
   "Время выполнения задачи до босса, с": "Užduoties trukmė iki boso, s",
   "Время уязвимости на каменной плите, с": "Pažeidžiamumo ant akmens plokštės trukmė, s",
   "На главу даётся 30 минут.": "Skyriui skiriama 30 minučių.",

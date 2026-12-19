@@ -779,7 +779,9 @@ const buildAdvice = (() => {
     const elapsed = run => storyOutcomes[run.outcome] + " · " + sec(run.storyElapsed ?? run.duration);
     if (shadow) {
       const [hero, enemy] = shadow.sides;
-      return [elapsed(shadow) + ", HP героя " + stat(hero.hp) + ", HP Тени " + stat(enemy.hp) +
+      const result = shadow.outcome === "timeout" ? "Поражение по таймеру · " + sec(shadow.duration) : elapsed(shadow);
+      const assumption = shadow.reachedWave && !shadow.knownDamage ? "Без урона события · " : "";
+      return [assumption + result + ", HP героя " + stat(hero.hp) + ", HP Тени " + stat(enemy.hp) +
         ", минимум маны " + stat(hero.minMana) + "."];
     }
     const mana = run => ", минимум маны " + stat(run.minimum) + ", задержек " + waits(run) + ".";
