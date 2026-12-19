@@ -1,4 +1,8 @@
 const slayEnglishStrings = {
+  "В сюжетных группах учитываются радиус притяжения «Чёрной дыры» и примерное расстояние до героя при отходе. Маршрут по карте, зеркала и воскрешение героя вне модели.": "Story groups account for Black Hole’s pull radius and the distance to the hero while retreating. Map routes, mirrors and hero revival are outside the model.",
+  "В сюжетном бою «Чёрная дыра» стягивает мобов в пределах своего радиуса. Уточнено имя стража «Чёрного зенита» на IV круге.": "In story battles, Black Hole pulls enemies within its radius. The Black Zenith’s guardian name in Circle IV has been corrected.",
+  "Чёрный зенит": "Black Zenith",
+  "Твоя Тень": "Your Shadow",
   "На задание даётся 30 минут. Босс рассчитывается на время, оставшееся после зачистки групп.": "Each quest has a 30-minute limit. The boss fight uses the time remaining after the enemy groups are cleared.",
   "В бой с боссом переходят оставшиеся HP и мана. Перезарядки заклинаний и временные эффекты рассчитываются заново.": "Remaining HP and mana carry into the boss fight. Spell cooldowns and temporary effects restart.",
   "В сюжете действует общий таймер 30 минут на задание. После зачистки групп у босса остаётся неиспользованное время.": "Story quests share a 30-minute timer across the approach and boss fight. The boss uses the time left after clearing the groups.",

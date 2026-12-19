@@ -1,4 +1,8 @@
 const slayLithuanianStrings = {
+  "В сюжетных группах учитываются радиус притяжения «Чёрной дыры» и примерное расстояние до героя при отходе. Маршрут по карте, зеркала и воскрешение героя вне модели.": "Siužeto priešų grupėms skaičiuojamas „Juodosios skylės“ traukos spindulys ir atstumas iki besitraukiančio veikėjo. Maršrutas, veidrodžiai ir veikėjo prisikėlimas nemodeliuojami.",
+  "В сюжетном бою «Чёрная дыра» стягивает мобов в пределах своего радиуса. Уточнено имя стража «Чёрного зенита» на IV круге.": "Siužeto kovose „Juodoji skylė“ traukia priešus iš savo traukos spindulio. Patikslintas „Juodojo zenito“ sargo vardas IV rate.",
+  "Чёрный зенит": "Juodasis zenitas",
+  "Твоя Тень": "Tavo šešėlis",
   "На задание даётся 30 минут. Босс рассчитывается на время, оставшееся после зачистки групп.": "Užduočiai skiriama 30 minučių. Kovai su bosu lieka laikas, nepanaudotas įveikiant priešų grupes.",
   "В бой с боссом переходят оставшиеся HP и мана. Перезарядки заклинаний и временные эффекты рассчитываются заново.": "Į kovą su bosu pereina likusi gyvybė ir mana. Burtų atvėsimo laikai ir laikini poveikiai pradedami skaičiuoti iš naujo.",
   "В сюжете действует общий таймер 30 минут на задание. После зачистки групп у босса остаётся неиспользованное время.": "Siužeto užduočiai skiriamos 30 minučių, įskaitant priešų grupes ir bosą. Kovai su bosu lieka laikas po grupių įveikimo.",

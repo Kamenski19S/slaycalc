@@ -903,7 +903,8 @@ const storyFields = Object.fromEntries(["chapter", "circle", "count", "packs", "
   [key, document.querySelector("#story-" + key)]));
 for (let chapter = 1; chapter <= 14; chapter++) {
   const name = "Акт " + (chapter <= 7 ? "I" : "II") + " · глава " + ((chapter - 1) % 7 + 1);
-  storyFields.chapter.add(new Option(name + (chapter === 12 ? " · Поле зеркал" : ""), chapter));
+  const title = chapter === 12 ? " · Поле зеркал" : chapter === 14 ? " · Чёрный зенит" : "";
+  storyFields.chapter.add(new Option(name + title, chapter));
 }
 storyFields.chapter.value = "12";
 let storyResult;
@@ -1159,7 +1160,7 @@ function renderFight(result, calculation, seconds, circling) {
     } else {
       explanation.textContent = "Нажми «Рассчитать сюжет», чтобы оценить подход и бой с боссом.";
     }
-    limit.textContent = "В сюжете моделируются уклонение и время в радиусе атаки. Маршрут по карте, стягивание мобов «Чёрной дырой», зеркала и воскрешение героя вне модели. Поражение в тесте относится к выбранному сценарию боя.";
+    limit.textContent = "В сюжетных группах учитываются радиус притяжения «Чёрной дыры» и примерное расстояние до героя при отходе. Маршрут по карте, зеркала и воскрешение героя вне модели.";
     return;
   }
   if (calculation.target.champions) {

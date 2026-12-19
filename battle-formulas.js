@@ -321,7 +321,8 @@ const battleFormulas = (() => {
     const scale = chapter === 1 && circle === 1 ? 1 : storyMobScale[act][index] * flow * strength;
     const hp = Math.round(mob.health * scale);
     const champion = [8.4,8.4,10.5,24.5][index];
-    return { wave, name: storyBossNames[chapter - 1],
+    const name = chapter === 14 && circle === 4 ? "Твоя Тень" : storyBossNames[chapter - 1];
+    return { wave, name,
       mob: { ...mob, health: hp, attackPower: mob.attackPower * scale, storyChampionHp: champion },
       boss: { ...boss, health: Math.round(Math.max(boss.health * storyBossHp[chapter - 1] *
         [1,1,.6,1.3][index], chapter === 1 && circle === 1 ? 0 : hp * champion * 1.7 * 1.5)),
@@ -669,12 +670,16 @@ const battleFormulas = (() => {
         icd: (25 - 2 * e) * recoveryLevel(level) * expect(evolution, [1.4, .6, 1]),
         shield: (.1 * maxHp + 3 * magicPower) * growth * (1 + .1 * a) * expect(evolution, [1.8, .65]),
       };
-      case "black-hole": return {
-        duration: expect(evolution, [7, 4], 5), interval: evolution === 0 ? .7 : 1,
-        areaSlow: evolution === 2 ? 95 : 0, areaSlowBoss: evolution === 2 ? 20 : 0,
-        afterSlow: d ? 50 : 0, afterSlowBoss: d ? 10 : 0, afterSlowDuration: d ? 1.5 : 0,
-        vuln: d ? 15 : 0, vulnBoss: d ? 6 : 0, vulnDuration: d ? 3 : 0,
-      };
+      case "black-hole": {
+        const radius = 3.5 * (1 + .15 * c) * expect(evolution, [1.6, .75], 1);
+        return {
+          radius, pullRadius: radius * 1.25, coreRadius: b ? radius * .3 : 0,
+          duration: expect(evolution, [7, 4], 5), interval: evolution === 0 ? .7 : 1,
+          areaSlow: evolution === 2 ? 95 : 0, areaSlowElite: evolution === 2 ? 70 : 0, areaSlowBoss: evolution === 2 ? 20 : 0,
+          afterSlow: d ? 50 : 0, afterSlowBoss: d ? 10 : 0, afterSlowDuration: d ? 1.5 : 0,
+          vuln: d ? 15 : 0, vulnBoss: d ? 6 : 0, vulnDuration: d ? 3 : 0,
+        };
+      }
       case "arcane-echo": {
         const delay = Math.max(.05, .35 - .1 * e);
         const secondChance = evolution === 1 ? 100 : 10 * f;
@@ -1197,6 +1202,22 @@ const battleFormulas = (() => {
     const plan = target.night ? spell.nightPlan : spell.plan;
     const echoes = plan.length ? echoPackets(fight.echo, fight, id, now) : [];
     const impacts = [{ delay: 0, share: 1 }, ...echoes];
+    if (target.storyPack && id === "black-hole") {
+      const field = startStoryBlackHole(fight, spell, now);
+      if (!field) return;
+      for (let delay = 0; delay < spell.duration; delay += storyPullInterval) {
+        enqueue(delay, { storyField: field, effect: "pull" });
+      }
+      for (const impact of impacts) {
+        const ticks = Math.floor(spell.duration / spell.interval + 1e-8);
+        for (let tick = 0; tick < ticks; tick++) {
+          enqueue(tick * spell.interval + impact.delay,
+            { storyField: field, effect: "damage", spell, boost: boost * impact.share, echo: impact.delay > 0 });
+        }
+      }
+      if (spell.afterSlow || spell.vuln) enqueue(spell.duration, { storyField: field, effect: "end", spell });
+      return;
+    }
     if (id === "black-hole" && (spell.vuln || spell.afterSlow)) enqueue(spell.duration, { blackHole: spell, group: fight.storyPacks });
     if (id === "black-hole" && spell.areaSlow > 0) {
       const slow = (target.boss ? spell.areaSlowBoss : spell.areaSlow) / 100;
@@ -1227,6 +1248,10 @@ const battleFormulas = (() => {
     const events = fight.events[step] ?? [];
     delete fight.events[step];
     for (const event of events) {
+      if (event.storyField) {
+        applyStoryBlackHole(fight, events, event, now);
+        continue;
+      }
       if (event.blackHole) {
         if (target.storyPack && event.group !== fight.storyPacks) continue;
         const { vuln, vulnBoss, vulnDuration, afterSlow, afterSlowBoss, afterSlowDuration } = event.blackHole;
@@ -1460,6 +1485,7 @@ const battleFormulas = (() => {
       }
       if (target.storyPack) {
         fight.storyPacks++;
+        fight.storySpace = undefined;
         fight.storySpawns.push(now);
         fight.nextNightPack = Infinity;
       } else {
@@ -1478,6 +1504,75 @@ const battleFormulas = (() => {
       now < fight.areaSlowUntil ? fight.areaSlow : 0);
   }
 
+  // Approximate a retreat along one axis. Pull pulses and radii come from the game client.
+  const storyPullInterval = .12;
+  const storyPullSpeed = 3.6;
+  const storyMobSpeed = 2.5;
+  const storyMeleeReach = 1.5;
+
+  function startStoryBlackHole(fight, spell, now) {
+    const focus = fight.nightMobs.find(mob => mob.hp > 0);
+    if (!focus) return undefined;
+    if (!fight.storySpace) {
+      fight.storySpace = { hero: 0, escapeUntil: 0 };
+      fight.nightMobs.forEach((mob, index) => {
+        mob.storyPosition = storyMeleeReach + index * .15 * storyMobSpeed;
+      });
+    }
+    fight.storySpace.escapeUntil = Math.max(fight.storySpace.escapeUntil, now + spell.duration);
+    return { group: fight.storyPacks, center: focus.storyPosition, radius: spell.radius,
+      pullRadius: spell.pullRadius, coreRadius: spell.coreRadius };
+  }
+
+  function moveStoryMobs(fight, build, now, interval, inRange) {
+    const space = fight.storySpace;
+    if (!space) return;
+    if (!inRange && now < space.escapeUntil && now >= fight.heroDisabledUntil) {
+      const speed = nonnegative(build.combat.speed) || 4.4 * (build.combat.moveSpeedMultiplier || 1);
+      space.hero -= speed * (build.movement ?? 1) * interval;
+    }
+    for (const mob of fight.nightMobs) {
+      if (!mob.hp || now < Math.max(fight.disabledUntil, mob.disabledUntil ?? 0)) continue;
+      const pulling = now < (mob.storyPulledUntil ?? 0);
+      const destination = pulling ? mob.storyPullCenter : space.hero;
+      const delta = destination - mob.storyPosition;
+      const slow = Math.max(activeEnemySlow(fight, now), now < (mob.storySlowUntil ?? 0) ? mob.storySlow : 0);
+      const travel = pulling ? storyPullSpeed * interval :
+        Math.min(Math.max(0, Math.abs(delta) - storyMeleeReach), storyMobSpeed * (1 - slow) * interval);
+      mob.storyPosition += Math.sign(delta) * Math.min(Math.abs(delta), travel);
+    }
+  }
+
+  function applyStoryBlackHole(fight, events, event, now) {
+    const { storyField: field, effect, spell } = event;
+    if (field.group !== fight.storyPacks || !fight.storySpace) return;
+    for (const mob of fight.nightMobs) {
+      if (!mob.hp) continue;
+      const distance = Math.abs(mob.storyPosition - field.center);
+      if (effect === "pull") {
+        if (distance > field.pullRadius) continue;
+        mob.storyPullCenter = field.center;
+        mob.storyPulledUntil = now + storyPullInterval + .02;
+        continue;
+      }
+      if (distance > field.radius) continue;
+      if (effect === "end") {
+        mob.storySlow = spell.afterSlow / 100;
+        mob.storySlowUntil = now + spell.afterSlowDuration;
+        const previous = now < (mob.vulnerableUntil ?? 0) ? mob.vulnerability : 1;
+        mob.vulnerability = Math.max(previous, 1 + spell.vuln / 100);
+        mob.vulnerableUntil = Math.max(mob.vulnerableUntil ?? 0, now + spell.vulnDuration);
+        continue;
+      }
+      if (spell.areaSlow) {
+        mob.storySlow = (mob.champion ? spell.areaSlowElite : spell.areaSlow) / 100;
+        mob.storySlowUntil = now + spell.interval + .2;
+      }
+      const hit = distance <= field.coreRadius ? (spell.coreHit ?? spell.hit) : spell.hit;
+      events.push({ spell, mob, damage: hit * event.boost * (mob.champion ? spell.championDamageShare : 1), echo: event.echo });
+    }
+  }
+
   function nightMobStrikes(fight, build, target, now, mana, movement) {
     if (target.storyPack) {
       while (fight.storyBlasts.length && fight.storyBlasts[0].time <= now + 1e-8) {
@@ -1492,7 +1587,9 @@ const battleFormulas = (() => {
     const speed = slow > 0 ? Math.max(.05, 1 - slow) : 1;
     for (const mob of fight.nightMobs) {
       if (!mob.hp || !fight.hp || now + 1e-8 < Math.max(mob.nextHit, mob.disabledUntil ?? 0)) continue;
-      mob.nextHit = now + target.attackInterval / speed;
+      if (fight.storySpace && Math.abs(mob.storyPosition - fight.storySpace.hero) > storyMeleeReach + 1e-8) continue;
+      const localSlow = now < (mob.storySlowUntil ?? 0) ? mob.storySlow : 0;
+      mob.nextHit = now + target.attackInterval / Math.min(speed, Math.max(.05, 1 - localSlow));
       if (!enemyHitLands(fight, movement)) continue;
       mana = resolveEnemyHit(fight, build, target, now, mana, mob.hit, "Удар моба");
     }
@@ -1789,6 +1886,7 @@ const battleFormulas = (() => {
         fight.time = now;
         break;
       }
+      if (target.storyPack && fight) moveStoryMobs(fight, build, now, interval, inRange);
       const oldKills = fight?.nightKills;
       const hasTarget = !fight || (target.night ? fight.nightMobs.some(mob => mob.hp > 0) : fight.bossHp > 0);
       const duel = fight?.duel;
