@@ -1,4 +1,7 @@
 const slayLithuanianStrings = {
+  "В сюжете моделируются уклонение и время в радиусе атаки. Маршрут по карте, стягивание мобов «Чёрной дырой», зеркала и воскрешение героя вне модели. Поражение в тесте относится к выбранному сценарию боя.": "Siužeto kovose modeliuojami išvengti smūgiai ir laikas atakos nuotolyje. Judėjimo maršrutas, „Juodosios skylės“ priešų sutraukimas, veidrodžiai ir veikėjo prisikėlimas nemodeliuojami. Pralaimėjimas taikomas pasirinktam bandymo scenarijui.",
+  "В сюжете настройки бега теперь применяются к группам мобов и боссу. Результаты стоя и в движении показаны отдельно.": "Siužeto judėjimo nustatymai dabar taikomi priešų grupėms ir bosui. Rezultatai stovint ir judant rodomi atskirai.",
+  "Отдельный бой с боссом с полными HP и маной.": "Atskira kova su bosu turint visą gyvybę ir maną.",
   "Вставить экспорт из SlayStats": "Įklijuoti „SlayStats“ eksportą",
   "Скопируй текст экспорта профиля этого героя из SlayStats и вставь сюда.": "Nukopijuokite šio veikėjo profilio eksporto tekstą iš „SlayStats“ ir įklijuokite čia.",
   "В списке экипировки видно, когда из профиля пришли только надетые вещи. Текстовый импорт из SlayStats и история примерок перенесены под список слотов.": "Įrangos sąraše rodoma, kai profilyje gauti tik dėvimi daiktai. „SlayStats“ teksto importą ir išbandytos įrangos istoriją rasite po lizdų sąrašu.",

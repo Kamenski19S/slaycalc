@@ -1,4 +1,7 @@
 const slayEnglishStrings = {
+  "В сюжете моделируются уклонение и время в радиусе атаки. Маршрут по карте, стягивание мобов «Чёрной дырой», зеркала и воскрешение героя вне модели. Поражение в тесте относится к выбранному сценарию боя.": "Story battles model avoided hits and time in range. Routes across the map, Black Hole’s pull, mirrors and hero revival are outside the model. A defeat applies to the selected test scenario.",
+  "В сюжете настройки бега теперь применяются к группам мобов и боссу. Результаты стоя и в движении показаны отдельно.": "Story movement settings now apply to enemy groups and the boss. Results for standing still and moving are shown separately.",
+  "Отдельный бой с боссом с полными HP и маной.": "Separate boss fight with full HP and mana.",
   "Вставить экспорт из SlayStats": "Paste SlayStats export",
   "Скопируй текст экспорта профиля этого героя из SlayStats и вставь сюда.": "Copy this character’s profile export text from SlayStats and paste it here.",
   "В списке экипировки видно, когда из профиля пришли только надетые вещи. Текстовый импорт из SlayStats и история примерок перенесены под список слотов.": "The equipment list shows when the profile returned only equipped items. The SlayStats text import and gear history are now below the slots.",

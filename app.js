@@ -881,6 +881,7 @@ const analysisOutput = document.querySelector("#analysis-output");
 function markScenarioPending(event) {
   if (event.target === analysisDuration || event.target === waveBossSelect || !event.target.matches("input, select, textarea")) return;
   if (!analysisOutput.hidden) invalidateScenarioComparisons();
+  if (mode.value === "storySlot") storyResult = undefined;
   gearComparison.invalidate();
   analysisOutput.hidden = true;
   scenarioStatus.classList.remove("error");
@@ -1137,12 +1138,24 @@ function renderFight(result, calculation, seconds, circling) {
       incoming: "Удар моба до щитов", volley: "Вся группа по 1 удару до щитов", blast: "Взрыв до щитов" },
       { mob: targets.mob.health, boss: targets.boss.health, incoming: Math.round(hit),
         volley: Math.round(volley), blast: Math.round(blast) }));
-    explanation.textContent = estimate?.standing && estimate.running && estimate.boss
-      ? "Подход стоя — " + describe(estimate.standing, estimate.time) + ". По кругу — " + describe(estimate.running, estimate.time) +
-        ". Отдельный бой с боссом с полными HP и маной — " + fightOutcomes[estimate.boss.outcome] +
-        " за " + number.format(estimate.boss.duration) + " с."
-      : "Нажми «Рассчитать сюжет», чтобы оценить подход и бой с боссом.";
-    limit.textContent = "Группа из типовых мобов. Если отмечен усиленный враг, у него есть каменная кожа, взрыв и одно восстановление. В движении попадание взрыва оценивается по доле пропущенных ударов. Вспышки, зеркала и воскрешение героя пока вне модели.";
+    const approach = (label, run) => run?.fight ? label + " — " + describe(run, estimate.time) + "." : "";
+    const bossFight = (label, run) => run?.fight ? label + " — " + fightOutcomes[run.outcome] +
+      " за " + number.format(run.duration) + " с · Получено ударов " + number.format(run.fight.enemyHits) + "." : "";
+    if (estimate) {
+      explanation.replaceChildren(
+        makeElement("span", [approach("Подход стоя", estimate.standing), approach("По кругу", estimate.running)].filter(Boolean).join(" ")),
+        document.createElement("br"),
+        makeElement("span", "Отдельный бой с боссом с полными HP и маной."),
+        document.createElement("br"),
+        makeElement("span", [bossFight("Стоя", estimate.bossStanding), bossFight("По кругу", estimate.bossRunning)].filter(Boolean).join(" ")),
+      );
+      if (!estimate.running?.fight && !estimate.bossRunning?.fight) {
+        explanation.textContent = "В профиле не хватает данных для расчёта боя.";
+      }
+    } else {
+      explanation.textContent = "Нажми «Рассчитать сюжет», чтобы оценить подход и бой с боссом.";
+    }
+    limit.textContent = "В сюжете моделируются уклонение и время в радиусе атаки. Маршрут по карте, стягивание мобов «Чёрной дырой», зеркала и воскрешение героя вне модели. Поражение в тесте относится к выбранному сценарию боя.";
     return;
   }
   if (calculation.target.champions) {
@@ -1352,6 +1365,7 @@ adviceDialog.addEventListener("click", event => {
 });
 
 function renderAnalysis(calculation) {
+  const storyMode = calculation?.build.mode === "storySlot";
   const waveTest = calculation?.build.mode === "slot";
   if (waveTest && groupSize > 1) {
     calculation = { ...calculation, target: battleFormulas.waveGroupTarget("slot", calculation.target, groupSize) };
@@ -1372,14 +1386,14 @@ function renderAnalysis(calculation) {
       choice.setAttribute("aria-pressed", String(Number(choice.dataset.frontierTargets) === frontierGroupSize));
     }
   }
-  const standing = calculation && battleFormulas.stationaryRun(calculation.build, calculation.target, seconds);
+  const standing = calculation && !storyMode ? battleFormulas.stationaryRun(calculation.build, calculation.target, seconds) : undefined;
   const circle = standing && battleFormulas.circlingRun(calculation.build, calculation.target, seconds, calculation.movement);
   renderCircleComparison(standing, circle, calculation?.movement, calculation?.target, waveTest);
   const circling = Boolean(circle && fightView.value === "circle");
   const encounter = circling ? circle : standing;
-  const story = calculation?.build.mode === "storySlot" && storyResult?.character === combatCharacter ? storyResult : undefined;
+  const story = storyMode && storyResult?.character === combatCharacter ? storyResult : undefined;
   const result = story?.running ?? encounter ?? (calculation && battleFormulas.practiceRun(calculation.build, calculation.target, frontier ? frontierGroupSize : calculation.target.wavePack ? groupSize : 1, seconds));
-  circleSettings.hidden = !circle?.fight;
+  circleSettings.hidden = !storyMode && !circle?.fight;
   circleAvoidInput.disabled = circleSettings.hidden;
   circleRangeInput.disabled = circleSettings.hidden;
   document.querySelector("#analysis-submit").hidden = frontier;
@@ -1397,7 +1411,8 @@ function renderAnalysis(calculation) {
       (knownRecord && calculation.target.wave > record ? "Выбранная волна выше этого рекорда. " : "") +
       "В игре нужно собрать 20 кристаллов до конца таймера. Здесь оценивается бой с выбранными противниками. Для групп мобы появляются постепенно. Подбор кристаллов и особые атаки в расчёт не входят.";
   }
-  const paths = renderFight(calculation?.target.clan || frontier || calculation?.target.champions ? result : encounter, calculation, seconds, circling) ?? [];
+  const paths = renderFight(storyMode ? story?.running : calculation?.target.clan || frontier || calculation?.target.champions ? result : encounter,
+    calculation, seconds, circling) ?? [];
   const match = calculation?.target.champions && championsMatch?.id === profile.dataset.id ? championsMatch : undefined;
   championsAdvice.disabled = !match;
   adviceContext = result ? {
@@ -1473,6 +1488,14 @@ fightView.addEventListener("change", () => {
   invalidateScenarioComparisons();
   renderAnalysis(getCalculation());
 });
+function saveMovementSettings(modeKey) {
+  const defaults = battleFormulas.circleDefaults;
+  selectedMovement.set(modeKey, {
+    avoidedPercent: Number.isFinite(circleAvoidInput.valueAsNumber) ? circleAvoidInput.valueAsNumber : defaults.avoidedPercent,
+    inRangePercent: Number.isFinite(circleRangeInput.valueAsNumber) ? circleRangeInput.valueAsNumber : defaults.inRangePercent,
+  });
+}
+
 scenarioForm.addEventListener("submit", event => {
   event.preventDefault();
   if (!combatCharacter) return;
@@ -1480,6 +1503,7 @@ scenarioForm.addEventListener("submit", event => {
   if (key === "storySlot") {
     const values = Object.fromEntries(Object.entries(storyFields).map(([field, input]) => [field, Number(input.value)]));
     if (values.time < 5 || values.count < 1 || values.packs < 1) return;
+    saveMovementSettings(key);
     const { build, movement } = getCalculation();
     const { mob, boss } = battleFormulas.storyTargets(values.chapter, values.circle);
     storyResult = {
@@ -1487,7 +1511,8 @@ scenarioForm.addEventListener("submit", event => {
       champion: storyFields.champion.checked,
       standing: battleFormulas.storyApproach(build, mob, values.time, values.count, values.packs, undefined, storyFields.champion.checked),
       running: battleFormulas.storyApproach(build, mob, values.time, values.count, values.packs, movement, storyFields.champion.checked),
-      boss: battleFormulas.stationaryRun(build, boss, 120),
+      bossStanding: battleFormulas.stationaryRun(build, boss, 120),
+      bossRunning: battleFormulas.circlingRun(build, boss, 120, movement),
     };
     analysisOutput.hidden = false;
     scenarioStatus.textContent = "Расчёт сюжета обновлён.";
@@ -1560,13 +1585,7 @@ scenarioForm.addEventListener("submit", event => {
   const fieldKey = encounterKey(key, next);
   if (encounterKey(key, previous) !== fieldKey) custom = selectedEncounters.get(fieldKey) ?? {};
   selectedEncounters.set(fieldKey, custom);
-  if (!circleAvoidInput.disabled) {
-    const defaults = battleFormulas.circleDefaults;
-    selectedMovement.set(key, {
-      avoidedPercent: Number.isFinite(circleAvoidInput.valueAsNumber) ? circleAvoidInput.valueAsNumber : defaults.avoidedPercent,
-      inRangePercent: Number.isFinite(circleRangeInput.valueAsNumber) ? circleRangeInput.valueAsNumber : defaults.inRangePercent,
-    });
-  }
+  if (!circleAvoidInput.disabled) saveMovementSettings(key);
   const calculation = getCalculation();
   spellCalculator.setCalculation(calculation);
   syncScenario(calculation);
@@ -2931,7 +2950,7 @@ function describeUpgradeBattle(before, after, duration, limited = false, waveTes
   return prefix + (parts.join(" ") || "В этом сценарии измеренные показатели совпали.");
 }
 
-function compareConfiguredLoadouts(character, mode, original, draft, { wave, spellId, standing = fightView.value !== "circle", targets = groupSize } = {}) {
+function compareConfiguredLoadouts(character, mode, original, draft, { wave, spellId, standing = mode !== "storySlot" && fightView.value !== "circle", targets = groupSize } = {}) {
   let title = modes[mode];
   const f = battleFormulas;
   const playerId = profile.dataset.id;
@@ -3017,7 +3036,7 @@ function compareConfiguredLoadouts(character, mode, original, draft, { wave, spe
     const scenario = { mob, time: story.time || 22, count: story.count || 20, packs: story.packs || 3, champion: story.champion };
     const approach = builds.map(build => f.storyApproach(build, mob, scenario.time, scenario.count, scenario.packs,
       standing ? undefined : movement, scenario.champion));
-    const bossRuns = builds.map(build => report(f.stationaryRun(build, boss, 120)));
+    const bossRuns = builds.map(build => report(standing ? f.stationaryRun(build, boss, 120) : f.circlingRun(build, boss, 120, movement)));
     return { title: title + " · волна " + number.format(wave),
       message: "Подход. " + describeUpgradeBattle(...approach.map(report)) + " Отдельный бой с боссом. " + describeUpgradeBattle(...bossRuns),
       suggest: suggest(approach[1], { story: { ...scenario, running: approach[1] }, circling: !standing,
