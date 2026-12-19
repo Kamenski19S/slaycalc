@@ -7,11 +7,11 @@
   <title>SLAY CALC — калькулятор SlayLands</title>
   <link rel="preload" as="image" href="./slay-calc-gate.webp" media="(prefers-reduced-motion: no-preference)">
   <link rel="stylesheet" href="./styles.css?v=2026.12.16.7">
-  <script defer src="./strings-en.js?v=2026.12.16.7"></script>
-  <script defer src="./strings-lt.js?v=2026.12.16.7"></script>
+  <script defer src="./strings-en.js?v=2026.12.19.1"></script>
+  <script defer src="./strings-lt.js?v=2026.12.19.1"></script>
   <script defer src="./language.js?v=2026.12.16.1"></script>
   <script defer src="./spell-data.js?v=spell-catalog"></script>
-  <script defer src="./battle-formulas.js?v=2026.12.16.4"></script>
+  <script defer src="./battle-formulas.js?v=2026.12.19.1"></script>
   <script defer src="./compact-select.js?v=language-1"></script>
   <script defer src="./spell-calculator.js?v=remembered-spells"></script>
   <script defer src="./champions.js?v=auras-20261215"></script>
@@ -20,7 +20,7 @@
   <script defer src="./gear-comparison.js?v=2026.12.16.4"></script>
   <script defer src="./gear-projection.js?v=2026.12.16.7"></script>
   <script defer src="./inventory-view.js?v=2026.12.16.7"></script>
-  <script defer src="./app.js?v=2026.12.16.7"></script>
+  <script defer src="./app.js?v=2026.12.19.1"></script>
 </head>
 <body data-screen="home">
   <div class="splash" id="splash" aria-hidden="true" hidden>
@@ -134,9 +134,28 @@
               <details class="fold">
                 <summary>Как считается минута</summary>
                 <p class="analysis-note">Цели одинаковые, стоят в зоне действия и живут всю минуту. Герой применяет заклинания по готовности и порядку слотов, пока хватает маны. Щит, лечение и контроль проверяются по готовности. Звёздочка означает, что заклинание ждало ману. Атаки оружием определяют время срабатывания «Рассекающего удара».</p>
+                <p class="analysis-note">«Магическое эхо» проверяет срабатывание после подходящего заклинания. «Магический луч» входит в исключения и не повторяется.</p>
                 <p class="analysis-note">Урон за раз включает подтверждённые попадания и тики одного применения, до усиления от «Переполнения маны». Урон за минуту включает этот бонус и только попадания до конца минуты. Ответное отражение и разрыв щита оцениваются в бою. Пересечения лучей, побочные попадания осколков сферы и контакты орбитальных сфер с дополнительными целями в этот прогон не входят.</p>
               </details>
             </div>
+            <details class="fold" id="spell-minute">
+              <summary>Все заклинания за минуту</summary>
+              <p class="analysis-note">Каждое изученное заклинание проверяется отдельно на выбранном числе целей. Мана, ауры и «Переполнение маны» берутся из сборки. «Эхо» в этой таблице не учитывается. Тики разных применений суммируются, если успевают попасть за 60 секунд.</p>
+              <p class="analysis-note">Здесь цели остаются в зоне попадания. Реальный урон по группе зависит от радиуса и движения. Знак «—» в уровне означает, что уровень неизвестен.</p>
+              <label class="mode-label">Целей для сравнения
+                <select id="spell-minute-targets">
+                  <option value="1">1</option><option value="3">3</option><option value="5">5</option><option value="10">10</option>
+                  <option value="20">20</option><option value="30">30</option><option value="40">40</option><option value="50">50</option>
+                </select>
+              </label>
+              <p class="analysis-note" id="spell-minute-note" role="status"></p>
+              <div class="spell-results rotation-results">
+                <table aria-label="Урон всех заклинаний за минуту">
+                  <thead><tr><th scope="col">Заклинание</th><th scope="col">Уровень</th><th scope="col">Откат, с</th><th scope="col">Мана за раз</th><th scope="col">Урон за раз</th><th scope="col">Раз в мин.</th><th scope="col">Урон в мин.</th></tr></thead>
+                  <tbody id="spell-minute-rows"></tbody>
+                </table>
+              </div>
+            </details>
             <div id="build-slots" hidden>
               <div class="mode-slots" id="mode-slots" aria-label="Заклинания в порядке слотов"></div>
               <p id="empty-spells" hidden>В профиле нет заклинаний для этого режима.</p>
@@ -748,11 +767,15 @@
     <div class="section-head screen-help-header">
       <div>
         <h2 id="release-notes-title">Что нового</h2>
-        <small class="app-version" translate="no">v2026.12.16.7</small>
+        <small class="app-version" translate="no">v2026.12.19.1</small>
       </div>
       <form method="dialog"><button class="text-button" type="submit" autofocus>Закрыть</button></form>
     </div>
     <div class="screen-help-body release-notes-body" tabindex="0">
+      <section>
+        <h3><time datetime="2026-12-19">19 декабря 2026</time></h3>
+        <ul><li>В «Сборках по режимам» появилась таблица всех заклинаний за минуту. Можно сравнить заклинания отдельно по одной цели и по группе.</li></ul>
+      </section>
       <section>
         <h3><time datetime="2026-12-16">16 декабря 2026</time></h3>
         <ul>

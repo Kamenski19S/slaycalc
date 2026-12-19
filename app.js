@@ -664,6 +664,7 @@ const spellRoles = {
 };
 
 function renderRotation(calculation) {
+  renderSpellMinutes(calculation);
   if (!calculation || rotationPanel.hidden) return;
   const { build, target } = calculation;
   const solo = battleFormulas.singleTargetMode(build.mode);
@@ -719,6 +720,59 @@ function renderRotation(calculation) {
     const minute = makeElement("td", perCast > 0 ? compactNumber.format(spell.practiceDamage) : "—");
     if (perCast > 0) minute.title = number.format(spell.practiceDamage);
     row.append(title, damage, rate, minute);
+    return row;
+  }));
+}
+
+const spellMinutes = document.querySelector("#spell-minute");
+const spellMinuteTargets = document.querySelector("#spell-minute-targets");
+const spellMinuteRows = document.querySelector("#spell-minute-rows");
+const spellMinuteNote = document.querySelector("#spell-minute-note");
+spellMinutes.addEventListener("toggle", () => renderSpellMinutes(getCalculation()));
+spellMinuteTargets.addEventListener("change", () => renderSpellMinutes(getCalculation()));
+
+function renderSpellMinutes(calculation) {
+  if (!spellMinutes.open) return;
+  if (!calculation) {
+    spellMinuteRows.replaceChildren();
+    spellMinuteNote.textContent = "";
+    return;
+  }
+  const { build, target } = calculation;
+  const singleTarget = battleFormulas.singleTargetMode(build.mode);
+  spellMinuteTargets.disabled = singleTarget;
+  compactSelects.refresh(spellMinuteTargets);
+  const count = singleTarget ? 1 : Number(spellMinuteTargets.value);
+  spellMinuteNote.textContent = singleTarget ? "Для этого режима считается одна цель." : "";
+  const learned = new Map();
+  for (const entry of combatCharacter.magic ?? []) {
+    if (typeof entry?.id !== "string" || !(entry.level > 0)) continue;
+    const skill = battleFormulas.normalize(entry);
+    const previous = learned.get(skill.id);
+    if (!previous || (previous.remembered && !entry.remembered) ||
+        (Boolean(previous.remembered) === Boolean(entry.remembered) && skill.level > previous.skill.level)) {
+      learned.set(skill.id, { skill, remembered: entry.remembered });
+    }
+  }
+  const rows = spellCatalog.map(entry => {
+    const known = learned.get(entry.id);
+    const spell = known && battleFormulas.spellMinute(known.skill, build, target, count);
+    return { entry, known, spell, damage: spell?.practiceDamage ?? 0 };
+  });
+  rows.sort((a, b) => b.damage - a.damage || Number(Boolean(b.known)) - Number(Boolean(a.known)) ||
+    a.entry.name.localeCompare(b.entry.name, "ru"));
+  spellMinuteRows.replaceChildren(...rows.map(({ entry, known, spell, damage }) => {
+    const row = document.createElement("tr");
+    const header = makeElement("th", "");
+    header.scope = "row";
+    header.append(spellButton(entry, "spell-link"));
+    if (known?.remembered) header.append(makeElement("small", " · Последний известный уровень"));
+    const hit = spell?.plan.reduce((sum, event) => sum + event.damage, 0) ?? 0;
+    const value = (amount, formatter = number) => Number.isFinite(amount) ? formatter.format(amount) : "—";
+    row.append(header, makeElement("td", known ? number.format(known.skill.level) : "—"),
+      makeElement("td", value(spell?.cd)), makeElement("td", value(spell?.mana, compactNumber)),
+      makeElement("td", hit > 0 ? compactNumber.format(hit) : "—"),
+      makeElement("td", value(spell?.casts)), makeElement("td", hit > 0 ? compactNumber.format(damage) : "—"));
     return row;
   }));
 }
@@ -2678,6 +2732,8 @@ document.querySelector("#clear-profile").addEventListener("click", () => {
   extraMetrics.replaceChildren();
   spells.replaceChildren();
   rotationRows.replaceChildren();
+  spellMinuteRows.replaceChildren();
+  spellMinuteNote.textContent = "";
   rotationOutcome.textContent = "";
   rotationMana.textContent = "";
   summary.textContent = "";

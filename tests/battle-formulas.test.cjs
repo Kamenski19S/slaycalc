@@ -482,3 +482,24 @@ test("raid aura coverage changes allied effects and leaves personal mana reserva
   assert.equal(full.usableMana, solo.usableMana);
   assert.ok(formulas.incomingHit(full, target) < formulas.incomingHit(half, target));
 });
+
+test("the minute benchmark includes overlapping casts but stops at 60 seconds", () => {
+  const hero = { combat: { ...combat, manaPerSecond: 1e10, cooldownReduction: .6 }, magic: [], currentWave: 1000 };
+  const loadout = formulas.loadout(hero, "slot");
+  const enemy = formulas.targetForMode(hero, "slot");
+  const hole = formulas.normalize({ id: "black-hole", level: 20, evolution: "e1", mastery: [2, 1, 2, 1, 2, 1] });
+  const result = formulas.spellMinute(hole, loadout, enemy, 1);
+  assert.ok(result.plan.at(-1).delay > result.cd);
+  assert.equal(result.delays, 0);
+  let ready = 0, expectedDamage = 0;
+  for (let step = 0; step < 3600; step++) {
+    const time = step * (1 / 60);
+    if (time + 1e-8 < ready) continue;
+    ready = time + result.cd;
+    for (const tick of result.plan) {
+      if (time + tick.delay < 60) expectedDamage += tick.damage;
+    }
+  }
+  assert.equal(result.practiceDamage, expectedDamage);
+  assert.ok(formulas.spellMinute(hole, loadout, enemy, 10).practiceDamage > result.practiceDamage);
+});

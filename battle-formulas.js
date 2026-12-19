@@ -2122,6 +2122,13 @@ const battleFormulas = (() => {
     return run(build, enemy, duration, undefined, still, count);
   }
 
+  function spellMinute(skill, build, target, targets) {
+    // Solo spell benchmark: keep the loadout's mana pool, auras and Mana Overflow, but no other casts.
+    const enemy = build.mode === "pvpSlot" ? { ...target, pvp: true } : target;
+    const runResult = run({ ...build, skills: [skill] }, enemy, 60, undefined, still, targets);
+    return runResult?.spells[0];
+  }
+
   function manaRun(build, target, duration) {
     return run(build, target, duration);
   }
@@ -2177,5 +2184,5 @@ const battleFormulas = (() => {
     return result;
   }
 
-  return { normalize, loadout, waveBosses, maxMobCount, waveGroupTarget, inAuraRange, hostileAuraIds, combineAuras, hostileAuraSlow, berserkImpact, echoStats, echoPackets, isPhysicalSpell: id => weaponSpells.has(id), storyTargets, storyApproach, storyIncoming, pvpHealthScale, targetForMode, adventureTarget, arenaTarget, arenaFight, arenaTactics, arenaDefaultTactic, arenaSample, arenaSampleSize, calculate, dungeonSpell, dungeonWeapon, incomingHit, healAmount, overflowMultiplier, singleTargetMode, practiceRun, manaRun, stationaryRun, circlingRun, winScenarios, titanRules, nightRules, nightTarget, clanTarget, clanBuffPercent, clanDamageMultiplier, circleDefaults };
+  return { normalize, loadout, waveBosses, maxMobCount, waveGroupTarget, inAuraRange, hostileAuraIds, combineAuras, hostileAuraSlow, berserkImpact, echoStats, echoPackets, isPhysicalSpell: id => weaponSpells.has(id), storyTargets, storyApproach, storyIncoming, pvpHealthScale, targetForMode, adventureTarget, arenaTarget, arenaFight, arenaTactics, arenaDefaultTactic, arenaSample, arenaSampleSize, calculate, dungeonSpell, dungeonWeapon, incomingHit, healAmount, overflowMultiplier, singleTargetMode, practiceRun, spellMinute, manaRun, stationaryRun, circlingRun, winScenarios, titanRules, nightRules, nightTarget, clanTarget, clanBuffPercent, clanDamageMultiplier, circleDefaults };
 })();
