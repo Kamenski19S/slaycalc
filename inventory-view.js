@@ -166,11 +166,11 @@ const inventoryView = (() => {
         const item = options[Number(picker.value)];
         if (!item) return;
         selections.set(slot, item);
-        right.lastElementChild.replaceWith(card(item, "Нет запасной вещи"));
+        right.lastElementChild.replaceWith(card(item, "Нет данных о запасной вещи"));
       });
       right.append(picker);
     }
-    right.append(card(selected, "Нет запасной вещи"));
+    right.append(card(selected, "Нет данных о запасной вещи"));
     columns.append(left, right);
     row.append(title, columns);
     return row;
@@ -179,8 +179,11 @@ const inventoryView = (() => {
   function render() {
     const changed = original.size !== equipped.size || [...original].some(([slot, item]) => equipped.get(slot) !== item);
     reset.hidden = !changed;
-    summary.textContent = !original.size ? "В загруженном профиле нет списка вещей." :
-      changed ? "Примерка экипировки активна." : "Вещи загружены вместе с профилем.";
+    const profileGear = available.filter(item => item.source === "profile");
+    const hasSpareFromProfile = profileGear.some(item => !item.equipped);
+    summary.textContent = changed ? "Примерка экипировки активна." :
+      !profileGear.length ? "В загруженном профиле нет списка вещей." :
+      hasSpareFromProfile ? "Вещи загружены вместе с профилем." : "Из профиля пришли только надетые вещи.";
     historyControl.hidden = !available.some(item => item.source === "history");
     note.textContent = historyToggle.checked && !historyControl.hidden
       ? "Для ранее сохранённых вещей наличие в игре не проверено."

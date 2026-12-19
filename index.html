@@ -7,8 +7,8 @@
   <title>SLAY CALC — калькулятор SlayLands</title>
   <link rel="preload" as="image" href="./slay-calc-gate.webp" media="(prefers-reduced-motion: no-preference)">
   <link rel="stylesheet" href="./styles.css?v=2026.12.20.1">
-  <script defer src="./strings-en.js?v=2026.12.20.2"></script>
-  <script defer src="./strings-lt.js?v=2026.12.20.2"></script>
+  <script defer src="./strings-en.js?v=2026.12.20.3"></script>
+  <script defer src="./strings-lt.js?v=2026.12.20.3"></script>
   <script defer src="./language.js?v=2026.12.16.1"></script>
   <script defer src="./spell-data.js?v=spell-catalog"></script>
   <script defer src="./battle-formulas.js?v=2026.12.19.1"></script>
@@ -19,7 +19,7 @@
   <script defer src="./dungeon-simulator.js?v=dungeon-bosses-1"></script>
   <script defer src="./gear-comparison.js?v=2026.12.16.4"></script>
   <script defer src="./gear-projection.js?v=2026.12.16.7"></script>
-  <script defer src="./inventory-view.js?v=2026.12.20.2"></script>
+  <script defer src="./inventory-view.js?v=2026.12.20.3"></script>
   <script defer src="./app.js?v=2026.12.20.1"></script>
 </head>
 <body data-screen="home">
@@ -93,20 +93,23 @@
             <summary>Экипировка и инвентарь</summary>
             <p class="analysis-note" id="inventory-status" role="status"></p>
             <button class="text-button" id="inventory-reset" type="button" hidden>Сбросить примерку</button>
-            <label id="inventory-history-control" class="mode-label" hidden>
-              <input type="checkbox" id="inventory-history"> <span>Показать ранее сохранённые вещи</span>
-            </label>
-            <p id="inventory-advice" class="analysis-note"></p>
-            <details class="fold">
-              <summary>Добавить снимок из SlayStats</summary>
-              <form id="snapshot-import" class="snapshot-import">
-                <label for="snapshot-text">Вставь готовый снимок профиля этого героя.</label>
-                <textarea id="snapshot-text" rows="3" maxlength="1000000" required spellcheck="false" autocomplete="off"></textarea>
-                <button class="text-button" type="submit">Добавить в калькулятор</button>
-                <p id="snapshot-status" class="analysis-note" role="status"></p>
-              </form>
-            </details>
             <ul id="inventory-items" class="inventory-slots"></ul>
+            <details class="fold">
+              <summary>Дополнительные данные экипировки</summary>
+              <label id="inventory-history-control" class="mode-label" hidden>
+                <input type="checkbox" id="inventory-history"> <span>Показать ранее сохранённые вещи</span>
+              </label>
+              <p id="inventory-advice" class="analysis-note"></p>
+              <details class="fold">
+                <summary>Вставить экспорт из SlayStats</summary>
+                <form id="snapshot-import" class="snapshot-import">
+                  <label for="snapshot-text">Скопируй текст экспорта профиля этого героя из SlayStats и вставь сюда.</label>
+                  <textarea id="snapshot-text" rows="3" maxlength="1000000" required spellcheck="false" autocomplete="off"></textarea>
+                  <button class="text-button" type="submit">Добавить в калькулятор</button>
+                  <p id="snapshot-status" class="analysis-note" role="status"></p>
+                </form>
+              </details>
+            </details>
           </details>
           <section class="panel spell-panel" aria-labelledby="build-title">
             <div class="section-head">
@@ -779,7 +782,7 @@
     <div class="section-head screen-help-header">
       <div>
         <h2 id="release-notes-title">Что нового</h2>
-        <small class="app-version" translate="no">v2026.12.20.2</small>
+        <small class="app-version" translate="no">v2026.12.20.3</small>
       </div>
       <form method="dialog"><button class="text-button" type="submit" autofocus>Закрыть</button></form>
     </div>
@@ -787,6 +790,7 @@
       <section>
         <h3><time datetime="2026-12-20">20 декабря 2026</time></h3>
         <ul>
+          <li>В списке экипировки видно, когда из профиля пришли только надетые вещи. Текстовый импорт из SlayStats и история примерок перенесены под список слотов.</li>
           <li>Старые записи экипировки скрыты по умолчанию. Прежние версии надетых вещей больше не предлагаются при примерке.</li>
           <li>Запасные вещи и изученные навыки можно добавить, вставив готовый снимок из SlayStats. После этого вещи доступны в примерке.</li>
         </ul>
