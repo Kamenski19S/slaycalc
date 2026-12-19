@@ -7,20 +7,20 @@
   <title>SLAY CALC — калькулятор SlayLands</title>
   <link rel="preload" as="image" href="./slay-calc-gate.webp" media="(prefers-reduced-motion: no-preference)">
   <link rel="stylesheet" href="./styles.css?v=2026.12.20.1">
-  <script defer src="./strings-en.js?v=2026.12.20.12"></script>
-  <script defer src="./strings-lt.js?v=2026.12.20.12"></script>
+  <script defer src="./strings-en.js?v=2026.12.20.13"></script>
+  <script defer src="./strings-lt.js?v=2026.12.20.13"></script>
   <script defer src="./language.js?v=2026.12.16.1"></script>
   <script defer src="./spell-data.js?v=spell-catalog"></script>
-  <script defer src="./battle-formulas.js?v=2026.12.20.11"></script>
+  <script defer src="./battle-formulas.js?v=2026.12.20.13"></script>
   <script defer src="./compact-select.js?v=language-1"></script>
   <script defer src="./spell-calculator.js?v=remembered-spells"></script>
   <script defer src="./champions.js?v=auras-20261215"></script>
-  <script defer src="./build-advice.js?v=2026.12.20.12"></script>
+  <script defer src="./build-advice.js?v=2026.12.20.13"></script>
   <script defer src="./dungeon-simulator.js?v=dungeon-bosses-1"></script>
   <script defer src="./gear-comparison.js?v=2026.12.16.4"></script>
   <script defer src="./gear-projection.js?v=2026.12.16.7"></script>
   <script defer src="./inventory-view.js?v=2026.12.20.3"></script>
-  <script defer src="./app.js?v=2026.12.20.12"></script>
+  <script defer src="./app.js?v=2026.12.20.13"></script>
 </head>
 <body data-screen="home">
   <div class="splash" id="splash" aria-hidden="true" hidden>
@@ -274,9 +274,6 @@
                   <label>Максимум групп <input id="story-packs" type="number" min="1" max="5" value="3"></label>
                   <label hidden>Время выполнения задачи до босса, с <input id="story-objective-time" type="number" min="0" max="1800" inputmode="numeric" disabled></label>
                   <label hidden>Время уязвимости на каменной плите, с <input id="story-stone-time" type="number" min="1" max="1800" inputmode="numeric" disabled></label>
-                </div>
-                <div id="story-shadow-options" hidden>
-                  <label><input id="story-well" type="checkbox" checked disabled> Успел активировать колодец</label>
                 </div>
                 <label><input id="story-champion" type="checkbox"> Один усиленный моб в первой группе · как на «Поле зеркал»</label>
                 <p id="story-objective" class="analysis-note"></p>
@@ -788,7 +785,7 @@
     <div class="section-head screen-help-header">
       <div>
         <h2 id="release-notes-title">Что нового</h2>
-        <small class="app-version" translate="no">v2026.12.20.12</small>
+        <small class="app-version" translate="no">v2026.12.20.13</small>
       </div>
       <form method="dialog"><button class="text-button" type="submit" autofocus>Закрыть</button></form>
     </div>
@@ -798,7 +795,7 @@
         <ul>
           <li>Сюжет и подбор сборки рассчитывают все главы в пределах общего таймера 30 минут. При пустых полях используются указанные в результате допущения.</li>
           <li>В сюжете подбор предлагает замены изученных заклинаний и сравнивает сборки на подходе, у стража и в дуэли с Тенью.</li>
-          <li>В «Чёрном зените» Тень повторяет действия героя, а на 1:00 можно активировать колодец против мобов.</li>
+          <li>В «Чёрном зените» отдельно показаны появление мобов на 1:00 и полное восстановление HP и маны от колодцев.</li>
           <li>У глав сюжета появились игровые названия, цели и стражи. В «Яме» проверяется выживание до 4:00, «Чёрный зенит» считается отдельной дуэлью, а стянутые «Чёрной дырой» мобы временно не атакуют.</li>
           <li>В сюжетном бою «Чёрная дыра» стягивает мобов в пределах своего радиуса. Уточнено имя стража «Чёрного зенита» на IV круге.</li>
           <li>В сюжете действует общий таймер 30 минут на задание. После зачистки групп у босса остаётся неиспользованное время.</li>

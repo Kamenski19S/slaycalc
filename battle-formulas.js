@@ -321,7 +321,7 @@ const battleFormulas = (() => {
     { title: "Яма", guardian: "Распорядитель Ямы", objective: "Продержись 4 минуты до появления Распорядителя.", survival: 240 },
     { title: "Поле зеркал", guardian: "Стеклянный страж", objective: "Зажги три обелиска так, чтобы все горели одновременно.", needsObjectiveTime: true },
     { title: "Погребённый город", guardian: "Пожиратель теней", objective: "Вымани червя на каменную плиту. Он уязвим только на ней.", needsStone: true },
-    { title: "Чёрный зенит", guardian: "Твоя Тень", objective: "На 1:00 активируй колодец с жидкостью, чтобы стянуть мобов и ранить Тень.", mirror: true },
+    { title: "Чёрный зенит", guardian: "Твоя Тень", objective: "Переживи появление мобов на 1:00 и используй колодцы восстановления, чтобы добить Тень.", mirror: true },
   ];
 
   function storyTargets(chapter, circle) {
@@ -400,17 +400,15 @@ const battleFormulas = (() => {
 
   const shadowWaveTime = 60;
 
-  function storyShadowRun(build, { wellActivated = true, wellDamage, shadowMobDamage } = {}) {
-    const damage = wellActivated ? wellDamage : shadowMobDamage;
-    const knownDamage = Number.isFinite(damage) && damage >= 0;
+  function storyShadowRun(build) {
     const duel = arenaFight([build, build], {
-      record: false, limit: storyDuration, escalate: false,
-      shadowEncounter: { wellActivated, damage: knownDamage ? damage : undefined },
+      record: false, limit: shadowWaveTime, escalate: false, mirror: true,
     });
     if (!duel) return null;
     const [hero, shadow] = duel.sides;
-    const outcome = !hero.hp ? "defeat" : !shadow.hp ? "victory" : "timeout";
-    return { ...duel, outcome, reachedWave: duel.duration >= shadowWaveTime - 1e-8, wellActivated, knownDamage };
+    const outcome = !hero.hp ? "defeat" : !shadow.hp ? "victory" : "mobPhase";
+    const recovery = { hp: build.combat.maxHp, mana: build.usableMana };
+    return { ...duel, outcome, recovery };
   }
 
   function nightWave(seconds) {
@@ -2124,7 +2122,7 @@ const battleFormulas = (() => {
     };
   }
 
-  function arenaFight(builds, { tactics, seed, record = true, shieldDelays, limit = arenaRules.duration, escalate = true, shadowEncounter } = {}) {
+  function arenaFight(builds, { tactics, seed, record = true, shieldDelays, limit = arenaRules.duration, escalate = true, mirror = false } = {}) {
     if (builds.length !== 2 || builds.some(({ combat, usableMana, regen, attackDelay }) =>
       ![combat.maxHp, usableMana, regen, attackDelay, combat.damage, combat.magicPower].every(Number.isFinite) || combat.maxHp <= 0)) return null;
     const targets = builds.map((build, index) => arenaTarget(builds[1 - index], build));
@@ -2140,12 +2138,11 @@ const battleFormulas = (() => {
       return { build, target, fight, simulation, timeline: [] };
     });
     const spacing = { distance: Math.hypot(6, 6) };
-    const mirrorActions = shadowEncounter ? { spells: new Set(), weapon: false } : undefined;
-    let shadowWave;
+    const mirrorActions = mirror ? { spells: new Set(), weapon: false } : undefined;
     fighters.forEach(({ build, fight }, index) => {
       fight.duel = { spacing, foe: fighters[1 - index].fight, foeBuild: fighters[1 - index].build,
         tactic: tactics?.[index] ?? arenaDefaultTactic(build),
-        mirrorActions, mirrored: Boolean(shadowEncounter && index === 1),
+        mirrorActions, mirrored: mirror && index === 1,
         shieldDelay: shieldDelays?.[index] ?? 0,
         journal: record ? [] : null,
         nextAttackAt: 0, weaponRange: 4.2 * (build.combat.attackRangeMultiplier || 1) * (build.combat.rangedAttack ? 1 : 1.1) };
@@ -2204,13 +2201,6 @@ const battleFormulas = (() => {
 
       landHits(packets);
       landHits(fighters.map(({ fight }) => fight.duelHits.splice(0)), true);
-      if (shadowEncounter && !shadowWave && Number.isFinite(shadowEncounter.damage) &&
-          now + 1e-8 >= shadowWaveTime && fighters.every(({ fight }) => fight.hp > 0)) {
-        const recipient = fighters[shadowEncounter.wellActivated ? 1 : 0].fight;
-        recipient.hp = Math.max(0, recipient.hp - recipient.maxHp * shadowEncounter.damage / 100);
-        recipient.minDuelHp = Math.min(recipient.minDuelHp, recipient.hp);
-        shadowWave = { time: shadowWaveTime, heroHp: fighters[0].fight.hp, shadowHp: fighters[1].fight.hp };
-      }
       const next = now + 1 / 60;
       fighters.forEach(({ fight }, index) => {
         const foe = fighters[1 - index].fight;
@@ -2243,7 +2233,7 @@ const battleFormulas = (() => {
     if (!summary) return null;
     const remaining = summary.map(side => side.hp / side.maxHp);
     const winner = Math.abs(remaining[0] - remaining[1]) < 1e-8 ? null : remaining[0] > remaining[1] ? 0 : 1;
-    return { duration, winner, closeAt, timedOut: summary.every(side => side.hp > 0), sides: summary, ...(shadowWave ? { shadowWave } : {}) };
+    return { duration, winner, closeAt, timedOut: summary.every(side => side.hp > 0), sides: summary };
   }
 
   const arenaSampleSize = 3;

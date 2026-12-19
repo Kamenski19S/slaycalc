@@ -753,14 +753,13 @@ const buildAdvice = (() => {
   }
 
   const storyOutcomes = { victory: "Победа", timeout: "Вышло время", defeat: "Поражение" };
-  const storyResultRank = { victory: 3, timeout: 2, defeat: 1 };
+  const storyResultRank = { victory: 3, mobPhase: 2, timeout: 2, defeat: 1 };
 
   function storyAdviceScore({ approach, boss, shadow }, survival) {
     if (shadow) {
       const [hero, enemy] = shadow.sides;
-      return [storyResultRank[shadow.outcome],
-        shadow.outcome === "victory" ? -shadow.duration : shadow.outcome === "defeat" ? shadow.duration : -enemy.hp,
-        hero.hp, hero.minMana];
+      return [storyResultRank[shadow.outcome], shadow.outcome === "victory" ? -shadow.duration : shadow.duration,
+        hero.hp, hero.mana, shadow.recovery.mana, -enemy.hp];
     }
     const finish = approach.outcome === "victory";
     return [
@@ -779,10 +778,14 @@ const buildAdvice = (() => {
     const elapsed = run => storyOutcomes[run.outcome] + " · " + sec(run.storyElapsed ?? run.duration);
     if (shadow) {
       const [hero, enemy] = shadow.sides;
-      const result = shadow.outcome === "timeout" ? "Поражение по таймеру · " + sec(shadow.duration) : elapsed(shadow);
-      const assumption = shadow.reachedWave && !shadow.knownDamage ? "Без урона события · " : "";
-      return [assumption + result + ", HP героя " + stat(hero.hp) + ", HP Тени " + stat(enemy.hp) +
+      const result = shadow.outcome === "mobPhase" ? "Дожил до появления мобов · 1:00" : elapsed(shadow);
+      const lines = [result + ", HP героя " + stat(hero.hp) + ", HP Тени " + stat(enemy.hp) +
         ", минимум маны " + stat(hero.minMana) + "."];
+      if (shadow.outcome === "mobPhase") {
+        lines.push("HP после колодца здоровья" + " · " + stat(shadow.recovery.hp) + ". " +
+          "Мана после колодца маны" + " · " + stat(shadow.recovery.mana) + ".");
+      }
+      return lines;
     }
     const mana = run => ", минимум маны " + stat(run.minimum) + ", задержек " + waits(run) + ".";
     const lines = ["Подход по кругу · " + elapsed(approach) + ", групп зачищено " + approach.fight.storyCleared +
@@ -802,8 +805,7 @@ const buildAdvice = (() => {
     const score = run => storyAdviceScore(run, mission.survival);
     const notes = ["Подбор использует изученные навыки и их текущие известные уровни."];
     if (mission.mirror) {
-      notes.push("Колодец активируется на 1:00. Тень повторяет и защитные, и атакующие заклинания.");
-      if (!story.shadow.knownDamage) notes.push("Урон события на 1:00 неизвестен. Исход рассчитан без этого урона.");
+      notes.push("На 1:00 появляются мобы. Если герой переживёт их атаку, он сможет добить Тень.", "Колодец маны полностью восстанавливает доступную ману героя.", "Колодец здоровья появляется во время бега и полностью восстанавливает HP героя.", "Итог после появления мобов зависит от их ударов и момента использования колодцев.");
     } else {
       notes.push("Бой со стражем использует остаток общего таймера в 30 минут.");
       if (mission.needsObjectiveTime && !Number.isFinite(options.objectiveTime)) notes.push("Время задачи оценивается по времени зачистки групп. Можно ввести своё время.");
@@ -827,7 +829,7 @@ const buildAdvice = (() => {
       const candidate = battleFormulas.loadout({ ...character, magic }, mode, undefined, build.allyAuras, build.auraUptime);
       let trial;
       if (mission.mirror) {
-        const shadow = battleFormulas.storyShadowRun(candidate, options);
+        const shadow = battleFormulas.storyShadowRun(candidate);
         if (!shadow) continue;
         trial = { shadow };
       } else {

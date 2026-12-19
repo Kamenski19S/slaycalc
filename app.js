@@ -907,11 +907,6 @@ const storyFields = Object.fromEntries(["chapter", "circle", "count", "packs", "
   [key, document.querySelector("#story-" + key)]));
 const storyObjectiveTime = document.querySelector("#story-objective-time");
 const storyStoneTime = document.querySelector("#story-stone-time");
-const storyWell = document.querySelector("#story-well");
-
-function storyShadowOptions() {
-  return { wellActivated: storyWell.checked };
-}
 battleFormulas.storyChapters.forEach(({ title }, index) => {
   const name = "Акт " + (index < 7 ? "I" : "II") + " · глава " + (index % 7 + 1);
   storyFields.chapter.add(new Option(name + " · " + title, index + 1));
@@ -934,8 +929,6 @@ function syncStoryControls() {
     field.disabled = !visible;
     field.closest("label").hidden = !visible;
   }
-  document.querySelector("#story-shadow-options").hidden = !mission.mirror;
-  storyWell.disabled = !mission.mirror;
   document.querySelector("#story-objective").textContent = mission.objective;
   document.querySelector("#story-groups-note").hidden = !!mission.mirror;
 }
@@ -979,7 +972,7 @@ function syncScenario(calculation) {
   const frontier = !!calculation?.target.frontier;
   const story = calculation?.build.mode === "storySlot";
   document.querySelector("#story-options").hidden = !story;
-  for (const field of [...Object.values(storyFields), storyObjectiveTime, storyStoneTime, storyWell]) field.disabled = !story;
+  for (const field of [...Object.values(storyFields), storyObjectiveTime, storyStoneTime]) field.disabled = !story;
   if (story) syncStoryControls();
   const champions = !!calculation?.target.champions;
   document.querySelector("#champions-options").hidden = !champions;
@@ -1107,9 +1100,8 @@ function renderTitan(calculation, result, heading, sheet, explanation, limit) {
 const fightOutcomes = { survived: "Выжил", defeat: "Поражение", victory: "Победа", timeout: "Вышло время" };
 
 function shadowOutcomeLabel(run) {
-  const result = run.outcome === "timeout" ? "Поражение по таймеру" : fightOutcomes[run.outcome];
-  return (run.reachedWave && !run.knownDamage ? "Без урона события · " : "") + result +
-    " · " + nightClock(run.duration) + " / 30:00";
+  const result = run.outcome === "mobPhase" ? "Дожил до появления мобов" : fightOutcomes[run.outcome];
+  return result + " · " + nightClock(run.duration);
 }
 
 const waveTestOutcomes = { victory: "Цели побеждены", defeat: "Герой погиб", timeout: "Цели остались" };
@@ -1181,25 +1173,20 @@ function renderFight(result, calculation, seconds, circling) {
       explanation.textContent = !estimate ? "Нажми «Рассчитать сюжет», чтобы оценить дуэль с Тенью." :
         !run ? "В профиле не хватает данных для расчёта боя." :
         shadowOutcomeLabel(run);
-      const mechanic = "Тень повторяет действия и заклинания героя. На 1:00 появляются мобы. Если активировать колодец, «Чёрная дыра» сразу стягивает мобов и наносит урон Тени.";
-      if (run?.shadowWave) {
+      if (run?.outcome === "mobPhase") {
+        const [hero] = run.sides;
         sheet.append(...metricCards({
-          hero: "HP героя", shadow: "HP Тени",
-        }, { hero: Math.round(run.shadowWave.heroHp), shadow: Math.round(run.shadowWave.shadowHp) }));
-        limit.replaceChildren(
-          makeElement("div", (run.wellActivated ? "После колодца" : "После удара мобов") + " · 1:00"),
-          makeElement("div", mechanic),
-        );
-      } else if (run?.reachedWave && !run.knownDamage) {
-        const [hero, shadow] = run.sides;
-        sheet.append(...metricCards({ hero: "HP героя к концу расчёта", shadow: "HP Тени к концу расчёта" },
-          { hero: Math.round(hero.hp), shadow: Math.round(shadow.hp) }));
-        const unknown = run.wellActivated ? "Исход с колодцем неизвестен: нет данных о его уроне." :
-          "Исход после удара мобов неизвестен: нет данных об их уроне.";
-        limit.replaceChildren(makeElement("div", unknown), makeElement("div", mechanic));
-      } else {
-        limit.textContent = mechanic;
+          hp: "HP героя на 1:00", mana: "Мана героя на 1:00",
+          healedHp: "HP после колодца здоровья", restoredMana: "Мана после колодца маны",
+        }, { hp: Math.round(hero.hp), mana: Math.round(hero.mana),
+          healedHp: Math.round(run.recovery.hp), restoredMana: Math.round(run.recovery.mana) }));
       }
+      limit.replaceChildren(...[
+        "На 1:00 появляются мобы. Если герой переживёт их атаку, он сможет добить Тень.",
+        "Колодец маны полностью восстанавливает доступную ману героя.",
+        "Колодец здоровья появляется во время бега и полностью восстанавливает HP героя.",
+        ...(run?.outcome === "mobPhase" ? ["Итог после появления мобов зависит от их ударов и момента использования колодцев."] : []),
+      ].map(note => makeElement("div", note)));
       return;
     }
     const mana = (run) => number.format(Math.round(run.minimum));
@@ -1596,8 +1583,7 @@ scenarioForm.addEventListener("submit", event => {
     const targets = battleFormulas.storyTargets(values.chapter, values.circle);
     const { mob, mission } = targets;
     if (mission.mirror) {
-      const options = storyShadowOptions();
-      storyResult = { character: combatCharacter, targets, options, shadow: battleFormulas.storyShadowRun(build, options) };
+      storyResult = { character: combatCharacter, targets, shadow: battleFormulas.storyShadowRun(build) };
       analysisOutput.hidden = false;
       scenarioStatus.textContent = "Расчёт сюжета обновлён.";
       invalidateScenarioComparisons();
@@ -3137,11 +3123,10 @@ function compareConfiguredLoadouts(character, mode, original, draft, { wave, spe
     const targets = f.storyTargets(story.chapter, story.circle);
     const { mob, wave, mission } = targets;
     if (mission.mirror) {
-      const options = storyShadowOptions();
-      const runs = builds.map(build => f.storyShadowRun(build, options));
+      const runs = builds.map(build => f.storyShadowRun(build));
       if (runs.some(run => !run)) return { title: mission.title, message: "В профиле не хватает данных для расчёта боя." };
       const message = runs.map(shadowOutcomeLabel).join(" → ");
-      const caveat = runs.some(run => run.reachedWave && !run.knownDamage) ? " Урон события на 1:00 неизвестен. Исход рассчитан без этого урона." : "";
+      const caveat = runs.some(run => run.outcome === "mobPhase") ? " Итог после появления мобов зависит от их ударов и момента использования колодцев." : "";
       return { title: mission.title, message: message + caveat };
     }
     const scenario = { mob, count: story.count || 20, packs: story.packs || 3, champion: story.champion };
