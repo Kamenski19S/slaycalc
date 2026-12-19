@@ -1,4 +1,9 @@
 const slayEnglishStrings = {
+  "Показать ранее сохранённые вещи": "Show previously saved gear",
+  "Для ранее сохранённых вещей наличие в игре не проверено.": "Previously saved gear may no longer be in the game inventory.",
+  "Из снимка SlayStats": "From a SlayStats snapshot",
+  "Сохранено ранее": "Previously saved",
+  "Старые записи экипировки скрыты по умолчанию. Прежние версии надетых вещей больше не предлагаются при примерке.": "Previously saved gear is hidden by default. Older versions of equipped items are no longer offered when trying on gear.",
   "20 декабря 2026": "20 December 2026",
   "Запасные вещи и изученные навыки можно добавить, вставив готовый снимок из SlayStats. После этого вещи доступны в примерке.": "Paste a saved SlayStats snapshot to add spare gear and learned skills. You can then try on the imported gear.",
   "Добавить снимок из SlayStats": "Add SlayStats snapshot",

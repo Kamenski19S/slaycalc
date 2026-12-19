@@ -7,8 +7,8 @@
   <title>SLAY CALC — калькулятор SlayLands</title>
   <link rel="preload" as="image" href="./slay-calc-gate.webp" media="(prefers-reduced-motion: no-preference)">
   <link rel="stylesheet" href="./styles.css?v=2026.12.20.1">
-  <script defer src="./strings-en.js?v=2026.12.20.1"></script>
-  <script defer src="./strings-lt.js?v=2026.12.20.1"></script>
+  <script defer src="./strings-en.js?v=2026.12.20.2"></script>
+  <script defer src="./strings-lt.js?v=2026.12.20.2"></script>
   <script defer src="./language.js?v=2026.12.16.1"></script>
   <script defer src="./spell-data.js?v=spell-catalog"></script>
   <script defer src="./battle-formulas.js?v=2026.12.19.1"></script>
@@ -19,7 +19,7 @@
   <script defer src="./dungeon-simulator.js?v=dungeon-bosses-1"></script>
   <script defer src="./gear-comparison.js?v=2026.12.16.4"></script>
   <script defer src="./gear-projection.js?v=2026.12.16.7"></script>
-  <script defer src="./inventory-view.js?v=2026.12.20.1"></script>
+  <script defer src="./inventory-view.js?v=2026.12.20.2"></script>
   <script defer src="./app.js?v=2026.12.20.1"></script>
 </head>
 <body data-screen="home">
@@ -93,7 +93,10 @@
             <summary>Экипировка и инвентарь</summary>
             <p class="analysis-note" id="inventory-status" role="status"></p>
             <button class="text-button" id="inventory-reset" type="button" hidden>Сбросить примерку</button>
-            <div id="inventory-advice"></div>
+            <label id="inventory-history-control" class="mode-label" hidden>
+              <input type="checkbox" id="inventory-history"> <span>Показать ранее сохранённые вещи</span>
+            </label>
+            <p id="inventory-advice" class="analysis-note"></p>
             <details class="fold">
               <summary>Добавить снимок из SlayStats</summary>
               <form id="snapshot-import" class="snapshot-import">
@@ -776,14 +779,17 @@
     <div class="section-head screen-help-header">
       <div>
         <h2 id="release-notes-title">Что нового</h2>
-        <small class="app-version" translate="no">v2026.12.20.1</small>
+        <small class="app-version" translate="no">v2026.12.20.2</small>
       </div>
       <form method="dialog"><button class="text-button" type="submit" autofocus>Закрыть</button></form>
     </div>
     <div class="screen-help-body release-notes-body" tabindex="0">
       <section>
         <h3><time datetime="2026-12-20">20 декабря 2026</time></h3>
-        <ul><li>Запасные вещи и изученные навыки можно добавить, вставив готовый снимок из SlayStats. После этого вещи доступны в примерке.</li></ul>
+        <ul>
+          <li>Старые записи экипировки скрыты по умолчанию. Прежние версии надетых вещей больше не предлагаются при примерке.</li>
+          <li>Запасные вещи и изученные навыки можно добавить, вставив готовый снимок из SlayStats. После этого вещи доступны в примерке.</li>
+        </ul>
       </section>
       <section>
         <h3><time datetime="2026-12-19">19 декабря 2026</time></h3>

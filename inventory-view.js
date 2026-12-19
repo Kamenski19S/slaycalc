@@ -5,6 +5,8 @@ const inventoryView = (() => {
   const summary = document.querySelector("#inventory-status");
   const list = document.querySelector("#inventory-items");
   const note = document.querySelector("#inventory-advice");
+  const historyToggle = document.querySelector("#inventory-history");
+  const historyControl = document.querySelector("#inventory-history-control");
   const kinds = {
     wand: "Жезл", staff: "Посох", dagger: "Кинжал", bow: "Лук", sword: "Меч", axe: "Топор", mace: "Булава", spear: "Копьё", knife: "Нож",
     shield: "Щит", helmet: "Шлем", chest_armor: "Доспех", pants: "Штаны", boots: "Сапоги", belt: "Пояс",
@@ -30,16 +32,20 @@ const inventoryView = (() => {
   };
   const historyLimit = 120;
   let character;
+  let profileId;
   let original = new Map();
   let equipped = new Map();
   let available = [];
   const selections = new Map();
 
-  function sanitize(raw) {
+  function sanitize(raw, fromStorage = false) {
     if (!Array.isArray(raw)) return [];
     return raw.slice(0, 500).filter(item => typeof item?.itemType === "string").map(item => ({
+      id: typeof item.id === "string" && item.id ? item.id.slice(0, 100) :
+        Number.isSafeInteger(item.id) ? String(item.id) : undefined,
       itemType: item.itemType.slice(0, 35),
       equipped: item.equipped === true,
+      source: fromStorage && item.source === "snapshot" ? "snapshot" : fromStorage ? "history" : "profile",
       equippedSlot: typeof item.equippedSlot === "string" ? item.equippedSlot.slice(0, 25) : "",
       tier: Number.isFinite(item.tier) ? item.tier : undefined,
       enhancementLevel: Number.isFinite(item.enhancementLevel) ? item.enhancementLevel : undefined,
@@ -58,10 +64,28 @@ const inventoryView = (() => {
     if (["bow", "staff", "knife", "sword", "axe", "mace", "spear"].includes(item.itemType)) return "weapon";
     return item.itemType === "chest_armor" ? "chest" : item.itemType;
   };
-  const signature = item => JSON.stringify([
-    item.itemType, item.tier, item.enhancementLevel,
-    ...attributes.map(key => item[key].map(({ type, value }) => type + ":" + value).sort()),
+  const sortedStats = (item, key) => item[key].map(({ type, value }) => type + ":" + value).sort();
+  const baseSignature = item => JSON.stringify([
+    item.itemType, item.tier, sortedStats(item, "stats"), sortedStats(item, "percentStats"),
   ]);
+  const signature = item => JSON.stringify([
+    baseSignature(item), item.enhancementLevel, sortedStats(item, "superiorModifiers"),
+  ]);
+
+  function sameItem(current, older) {
+    if (current.id && older.id) return current.id === older.id && current.itemType === older.itemType;
+    if (naturalSlot(current) !== naturalSlot(older)) return false;
+    if (current.equippedSlot && older.equippedSlot && current.equippedSlot !== older.equippedSlot &&
+        current.equipped && older.equipped) return false;
+    return signature(current) === signature(older);
+  }
+
+  function oldVersionOfEquipped(item) {
+    if (item.source !== "history" || !item.equipped) return false;
+    const current = original.get(item.equippedSlot);
+    return current && (!current.id || !item.id) &&
+      (item.stats.length || item.percentStats.length) && baseSignature(current) === baseSignature(item);
+  }
   const stats = item => attributes.flatMap(key => item[key].map(stat => ({
     ...stat, percent: key === "percentStats" || stat.type.endsWith("Percent"),
   })));
@@ -78,6 +102,8 @@ const inventoryView = (() => {
       return box;
     }
     box.append(makeElement("strong", describe(item)));
+    if (item.source === "snapshot") box.append(makeElement("p", "Из снимка SlayStats", "analysis-note"));
+    if (item.source === "history") box.append(makeElement("p", "Сохранено ранее", "analysis-note"));
     const properties = makeElement("ul", "");
     for (const stat of stats(item)) {
       const line = makeElement("li", "");
@@ -89,8 +115,9 @@ const inventoryView = (() => {
   }
 
   function candidates(slot) {
-    const wearing = new Set([...equipped.values()].map(signature));
-    return available.filter(item => naturalSlot(item) === group(slot) && !wearing.has(signature(item)));
+    const wearing = new Set(equipped.values());
+    return available.filter(item => naturalSlot(item) === group(slot) && !wearing.has(item) &&
+      (historyToggle.checked || item.source !== "history"));
   }
 
   function change(slot, item, side) {
@@ -120,7 +147,7 @@ const inventoryView = (() => {
     const options = candidates(slot);
     const picker = document.createElement("select");
     picker.setAttribute("aria-label", "Запасная вещь");
-    const selected = options.find(item => signature(item) === selections.get(slot)) ?? options[0];
+    const selected = options.includes(selections.get(slot)) ? selections.get(slot) : options[0];
     const equip = makeElement("button", "Надеть", "text-button inventory-put-on");
     equip.type = "button";
     equip.disabled = !selected;
@@ -138,7 +165,7 @@ const inventoryView = (() => {
       picker.addEventListener("change", () => {
         const item = options[Number(picker.value)];
         if (!item) return;
-        selections.set(slot, signature(item));
+        selections.set(slot, item);
         right.lastElementChild.replaceWith(card(item, "Нет запасной вещи"));
       });
       right.append(picker);
@@ -154,13 +181,15 @@ const inventoryView = (() => {
     reset.hidden = !changed;
     summary.textContent = !original.size ? "В загруженном профиле нет списка вещей." :
       changed ? "Примерка экипировки активна." : "Вещи загружены вместе с профилем.";
-    const seenSpare = [...original.keys()].some(slot => candidates(slot).length);
-    note.textContent = !original.size ? "" : seenSpare
-      ? "Запасные вещи появляются из данных профиля и ранее загруженной экипировки. В примерке характеристики и урон расчётные."
-      : "Чтобы добавить новую запасную вещь, один раз надень её в игре и загрузи профиль. SlayCalc запомнит её для примерки.";
+    historyControl.hidden = !available.some(item => item.source === "history");
+    note.textContent = historyToggle.checked && !historyControl.hidden
+      ? "Для ранее сохранённых вещей наличие в игре не проверено."
+      : "";
     const rows = Object.entries(slots).filter(([slot]) => original.has(slot) || equipped.has(slot) || candidates(slot).length);
     list.replaceChildren(...rows.map(([slot, label]) => renderSlot(slot, label)));
   }
+
+  historyToggle.addEventListener("change", render);
 
   reset.addEventListener("click", () => {
     equipped = new Map(original);
@@ -170,6 +199,8 @@ const inventoryView = (() => {
 
   function setProfile(id, supplied, loaded, imported = []) {
     character = loaded;
+    if (profileId !== id) historyToggle.checked = false;
+    profileId = id;
     const items = sanitize(supplied);
     const key = "slaycalc-gear-items-v1:" + id;
     let previous = [];
@@ -177,19 +208,18 @@ const inventoryView = (() => {
       try {
         const data = JSON.parse(localStorage.getItem(key) ?? "[]");
         const legacy = JSON.parse(localStorage.getItem("slaycalc-inventory-v1:" + id) ?? "[]");
-        previous = [...sanitize(data), ...sanitize(legacy)];
+        previous = [...sanitize(data, true), ...sanitize(legacy, true)];
       } catch { /* Optional history. */ }
     }
     original = new Map(items.filter(item => item.equipped && Object.hasOwn(slots, item.equippedSlot))
       .map(item => [item.equippedSlot, item]));
     equipped = new Map(original);
     selections.clear();
-    const distinct = new Map();
-    for (const item of [...items, ...imported, ...previous]) {
-      const identity = group(naturalSlot(item)) + ":" + signature(item);
-      if (!distinct.has(identity)) distinct.set(identity, item);
+    available = [...items];
+    for (const item of [...imported, ...previous]) {
+      if (oldVersionOfEquipped(item) || available.some(current => sameItem(current, item))) continue;
+      available.push(item);
     }
-    available = [...distinct.values()];
     if (id && (items.length || imported.length)) {
       try { localStorage.setItem(key, JSON.stringify(available.slice(0, historyLimit))); } catch { /* Optional history. */ }
     }
@@ -200,7 +230,7 @@ const inventoryView = (() => {
     return sanitize(raw).filter(item => {
       const slot = naturalSlot(item);
       return slot === "ring" || Object.hasOwn(slots, slot);
-    });
+    }).map(item => ({ ...item, source: "snapshot" }));
   }
 
   return { setProfile, readSnapshotItems };

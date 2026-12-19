@@ -1,4 +1,9 @@
 const slayLithuanianStrings = {
+  "Показать ранее сохранённые вещи": "Rodyti anksčiau išsaugotą įrangą",
+  "Для ранее сохранённых вещей наличие в игре не проверено.": "Anksčiau išsaugotos įrangos žaidimo inventoriuje gali nebebūti.",
+  "Из снимка SlayStats": "Iš „SlayStats“ duomenų",
+  "Сохранено ранее": "Išsaugota anksčiau",
+  "Старые записи экипировки скрыты по умолчанию. Прежние версии надетых вещей больше не предлагаются при примерке.": "Anksčiau išsaugota įranga pagal numatytuosius nustatymus paslėpta. Ankstesnės dėvimų daiktų versijos nebebus siūlomos išbandyti.",
   "20 декабря 2026": "2026 m. gruodžio 20 d.",
   "Запасные вещи и изученные навыки можно добавить, вставив готовый снимок из SlayStats. После этого вещи доступны в примерке.": "Įklijuokite išsaugotus „SlayStats“ duomenis, kad pridėtumėte atsarginę įrangą ir išmoktus gebėjimus. Tada galėsite išbandyti pridėtą įrangą.",
   "Добавить снимок из SlayStats": "Pridėti „SlayStats“ duomenis",
