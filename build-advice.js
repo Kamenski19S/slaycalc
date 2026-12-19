@@ -752,34 +752,92 @@ const buildAdvice = (() => {
     return advice;
   }
 
+  const storyOutcomes = { victory: "Победа", timeout: "Вышло время", defeat: "Поражение" };
+  const storyResultRank = { victory: 3, timeout: 2, defeat: 1 };
+
+  function storyAdviceScore({ approach, boss, shadow }, survival) {
+    if (shadow) {
+      const [hero, enemy] = shadow.sides;
+      return [storyResultRank[shadow.outcome] ?? 2,
+        shadow.outcome === "victory" ? -shadow.duration : shadow.outcome === "defeat" ? shadow.duration : -enemy.hp,
+        hero.hp, hero.minMana];
+    }
+    const finish = approach.outcome === "victory";
+    return [
+      storyResultRank[boss?.outcome] ?? 0,
+      boss?.outcome === "victory" ? -boss.storyElapsed : -(boss?.fight.bossHp ?? 0),
+      boss?.fight.hp ?? 0,
+      storyResultRank[approach.outcome] ?? 0,
+      survival || !finish ? approach.fight.storyCleared : -approach.duration,
+      approach.fight.hp, -(waits(approach) + (boss ? waits(boss) : 0)),
+      boss ? Math.min(approach.minimum, boss.minimum) : approach.minimum,
+    ];
+  }
+
+  function storyAdviceSummary({ approach, boss, shadow }) {
+    const stat = value => number.format(Math.round(value));
+    const elapsed = run => (storyOutcomes[run.outcome] ?? "До появления мобов") + " · " + sec(run.duration);
+    if (shadow) {
+      const [hero, enemy] = shadow.sides;
+      return [elapsed(shadow) + ", HP героя " + stat(hero.hp) + ", HP Тени " + stat(enemy.hp) +
+        ", минимум маны " + stat(hero.minMana) + "."];
+    }
+    const mana = run => ", минимум маны " + stat(run.minimum) + ", задержек " + waits(run) + ".";
+    const lines = ["Подход по кругу · " + elapsed(approach) + ", групп зачищено " + approach.fight.storyCleared +
+      ", HP героя " + stat(approach.fight.hp) + mana(approach)];
+    if (boss) lines.push("Бой со стражем · " + elapsed(boss) + ", HP босса " + stat(boss.fight.bossHp) +
+      ", HP героя " + stat(boss.fight.hp) + mana(boss));
+    return lines;
+  }
+
   async function storyAdvice(context, isCurrent) {
-    const { character, calculation: { build, movement }, story, result } = context;
+    const { character, calculation: { build, movement }, story } = context;
+    const { targets, options, count, packs, champion } = story;
+    const { mission, mob } = targets;
+    const baseline = { approach: story.running, boss: story.bossRunning, shadow: story.shadow };
     const mode = build.mode;
-    const score = run => [Number(run.fight.hp > 0),
-      run.fight.hp > 0 ? run.fight.storyCleared : run.duration, run.fight.hp, run.fight.nightKills, -waits(run)];
-    const describe = run => (run.fight.hp > 0 ? "выжил " : "гибель на ") + sec(run.duration) +
-      ", групп зачищено " + run.fight.storyCleared + ", урон после щитов " +
-      number.format(Math.round(run.fight.received)) + ", минимум маны " +
-      number.format(Math.round(run.minimum)) + ", задержек " + waits(run) + ".";
-    const notes = ["Текущая сборка · " + describe(result)];
-    if (result.firstDelay) notes.push("Первым ждало ману «" + name(result.firstDelay.skill) + "» на " + sec(result.firstDelay.time) + ".");
-    let best = result;
-    let action;
+    const score = run => storyAdviceScore(run, mission.survival);
+    const notes = ["Подбор использует изученные навыки и их текущие известные уровни."];
+    if (mission.mirror) {
+      notes.push("Колодец активируется на 1:00. Тень повторяет и защитные, и атакующие заклинания.");
+      if (!Number.isFinite(options.wellActivated ? options.wellDamage : options.shadowMobDamage)) {
+        notes.push("Без значения урона замены в «Чёрном зените» проверяются до появления мобов.");
+      }
+    } else if (mission.needsObjectiveTime && !Number.isFinite(options.objectiveTime)) {
+      notes.push("Укажи время выполнения задачи, чтобы подбор учитывал и бой со стражем.");
+    } else if (mission.needsStone && !(options.stoneTime > 0)) {
+      notes.push("Укажи время на каменной плите, чтобы подбор учитывал и бой со стражем.");
+    }
+    notes.push("Текущая сборка", ...storyAdviceSummary(baseline));
+
+    const baselineScore = score(baseline);
+    let best;
     let checked = 0;
     for (const change of slotChanges(character.magic, mode)) {
-      if (++checked % 8 === 0) await new Promise(resolve => setTimeout(resolve, 0));
+      if (++checked % (mission.mirror ? 2 : 4) === 0) await new Promise(resolve => setTimeout(resolve, 0));
       if (!isCurrent()) return [];
       const magic = character.magic.map(spell => change.changes.has(spell)
         ? { ...spell, [mode]: change.changes.get(spell) } : spell);
-      const candidate = battleFormulas.loadout({ ...character, magic }, mode);
-      const run = battleFormulas.storyApproach(candidate, story.mob, battleFormulas.storyDuration, story.count, story.packs, movement, story.champion);
-      if (run && compareScores(score(run), score(best)) > 0) {
-        best = run;
-        action = change.action;
+      const candidate = battleFormulas.loadout({ ...character, magic }, mode, undefined, build.allyAuras, build.auraUptime);
+      let trial;
+      if (mission.mirror) {
+        const shadow = battleFormulas.storyShadowRun(candidate, options);
+        if (!shadow) continue;
+        trial = { shadow };
+      } else {
+        const approach = battleFormulas.storyApproach(candidate, mob, battleFormulas.storyDuration,
+          count, packs, movement, champion);
+        if (!approach?.fight) continue;
+        const boss = battleFormulas.storyBossRun(candidate, targets, approach, movement, options);
+        trial = { approach, boss };
+      }
+      const rating = score(trial);
+      if (compareScores(rating, best?.rating ?? baselineScore) > 0) {
+        best = { action: change.action, trial, rating };
       }
     }
-    if (action) notes.push(action, "С этой заменой в модели · " + describe(best));
-    else notes.push("Среди проверенных одиночных замен и перестановок выигрыш на подходе не найден.");
+    if (best) notes.push(best.action, "После изменения", ...storyAdviceSummary(best.trial));
+    else notes.push("Среди проверенных перестановок и замен на текущих уровнях улучшения не нашлось.");
     return notes;
   }
 
@@ -810,12 +868,12 @@ const buildAdvice = (() => {
   }
 
   function modeAdvice(kind, context, isCurrent) {
-    if (!context?.result) return ["В профиле не хватает данных для оценки маны. Обнови профиль и попробуй снова."];
-    if (context.calculation.build?.mode === "storySlot") {
-      if (!context.story?.running) return ["Сначала нажми «Рассчитать сюжет». Подсказка использует выбранную главу, круг и группы."];
+    if (context?.calculation.build?.mode === "storySlot") {
+      if (!context.story) return ["Сначала нажми «Рассчитать сюжет». Подсказка использует выбранную главу, круг и группы."];
+      if (!context.story.running?.fight && !context.story.shadow) return ["В профиле не хватает данных для расчёта боя."];
       if (kind === "shortage") return storyAdvice(context, isCurrent);
-      return surplus(context);
     }
+    if (!context?.result) return ["В профиле не хватает данных для оценки маны. Обнови профиль и попробуй снова."];
     if (context.calculation.target.champions) {
       const match = context.champions;
       if (!match) return ["Сначала нажми «Рассчитать 5 на 5»."];

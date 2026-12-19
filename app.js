@@ -881,7 +881,11 @@ const analysisOutput = document.querySelector("#analysis-output");
 function markScenarioPending(event) {
   if (event.target === analysisDuration || event.target === waveBossSelect || !event.target.matches("input, select, textarea")) return;
   if (!analysisOutput.hidden) invalidateScenarioComparisons();
-  if (mode.value === "storySlot") storyResult = undefined;
+  if (mode.value === "storySlot") {
+    storyResult = undefined;
+    if (adviceContext) adviceContext = { ...adviceContext, story: undefined, result: undefined };
+    adviceCache.clear();
+  }
   gearComparison.invalidate();
   analysisOutput.hidden = true;
   scenarioStatus.classList.remove("error");
@@ -938,7 +942,6 @@ function syncStoryControls() {
   storyWell.disabled = !mission.mirror;
   document.querySelector("#story-objective").textContent = mission.objective;
   document.querySelector("#story-groups-note").hidden = !!mission.mirror;
-  document.querySelector("#story-advice").hidden = !!mission.mirror;
 }
 
 storyWell.addEventListener("change", syncStoryControls);
@@ -1417,11 +1420,11 @@ for (const help of document.querySelectorAll("[data-advice]")) {
     const kind = help.dataset.advice;
     const context = adviceContext;
     document.querySelector("#advice-title").textContent = kind === "shortage" ? "Что улучшить" : "Что можно сэкономить";
-    document.querySelector("#advice-scenario").textContent = context
-      ? (context.story ? "Сюжет · волна " + number.format(context.story.mob.wave) + " · подход по кругу" :
+    document.querySelector("#advice-scenario").textContent = (context?.story || context?.result)
+      ? (context.story ? context.story.targets.mission.title + " · сила волны " + number.format(context.story.targets.wave) :
         context.calculation.label + (context.champions
         ? (context.champions.scenario.practice ? " · условные команды" : " · составы из реплея")
-        : (context.result.fight && !context.calculation.target.titan
+        : (context.result?.fight && !context.calculation.target.titan
         ? (context.circling ? " · по кругу" : " · стоя") : "") +
         " · " + number.format(context.result.duration) + " с")) : "";
     const render = items => adviceContent.replaceChildren(...items.map(text => makeElement("p", text)));
@@ -1496,7 +1499,7 @@ function renderAnalysis(calculation) {
     calculation, seconds, circling) ?? [];
   const match = calculation?.target.champions && championsMatch?.id === profile.dataset.id ? championsMatch : undefined;
   championsAdvice.disabled = !match;
-  adviceContext = result ? {
+  adviceContext = (storyMode || result) ? {
     character: { ...combatCharacter, magic }, calculation, seconds, circling, result,
     alternative: circling ? standing : circle, paths, champions: match, story,
   } : undefined;
@@ -1588,7 +1591,8 @@ scenarioForm.addEventListener("submit", event => {
     const targets = battleFormulas.storyTargets(values.chapter, values.circle);
     const { mob, mission } = targets;
     if (mission.mirror) {
-      storyResult = { character: combatCharacter, mob, shadow: battleFormulas.storyShadowRun(build, storyShadowOptions()) };
+      const options = storyShadowOptions();
+      storyResult = { character: combatCharacter, targets, options, shadow: battleFormulas.storyShadowRun(build, options) };
       analysisOutput.hidden = false;
       scenarioStatus.textContent = "Расчёт сюжета обновлён.";
       invalidateScenarioComparisons();
@@ -1603,7 +1607,7 @@ scenarioForm.addEventListener("submit", event => {
     const standing = approach();
     const running = approach(movement);
     storyResult = {
-      character: combatCharacter, mob, count: values.count, packs: values.packs, champion, standing, running, options,
+      character: combatCharacter, targets, mob, count: values.count, packs: values.packs, champion, standing, running, options,
       bossStanding: battleFormulas.storyBossRun(build, targets, standing, undefined, options),
       bossRunning: battleFormulas.storyBossRun(build, targets, running, movement, options),
     };
