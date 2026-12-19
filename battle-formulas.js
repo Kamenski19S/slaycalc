@@ -307,8 +307,22 @@ const battleFormulas = (() => {
   const storyMobScale = [[1.35,1.35,.95,1.5], [1.26,1.04,1.47,2.1]];
   const storyBossHp = [1,1,1,.7,1,1.2,1,1,.7,1.5,1,.85,1.2,1];
   const storyBossPower = [1,.7,.4,.58,.8,1,.31,.8,.58,.9,.8,.58,.8,1];
-  const storyBossNames = ["Некромант","Палач","Каменный гигант","Кристальный голем","Оборотень","Некромант","Демон",
-    "Разбойник","Песчаный голем","Некромант","Тролль","Голем","Костяной червь","Призрак склепа"];
+  const storyChapters = [
+    { title: "Погост", guardian: "Некромант", objective: "Победи Некроманта среди поднятых им мертвецов." },
+    { title: "Курганы", guardian: "Палач врат", objective: "Сломай три печати, чтобы открыть врата.", needsObjectiveTime: true },
+    { title: "Пепельные шахты", guardian: "Каменный гигант", objective: "Удерживай ворот, пока поднимается клеть, затем спустись к стражу.", needsObjectiveTime: true },
+    { title: "Хрустальная жила", guardian: "Кристальный голем", objective: "Разбей три кристальных сердца.", needsObjectiveTime: true },
+    { title: "Волчья пустошь", guardian: "Вожак стаи", objective: "Найди Вожака стаи, который меняет логово.", needsObjectiveTime: true },
+    { title: "Древняя гробница", guardian: "Хозяин гробницы", objective: "Найди Хозяина в одной из трёх гробниц. Две другие — ловушки.", needsObjectiveTime: true },
+    { title: "Пепельный трон", guardian: "Владыка пепла", objective: "Одолей трёх хранителей печатей, затем Владыку пепла.", needsObjectiveTime: true },
+    { title: "Караванный тракт", guardian: "Атаман Сборщиков", objective: "Иди рядом с караваном, защищай бочки и расчищай путь.", needsObjectiveTime: true },
+    { title: "Мёртвый оазис", guardian: "Песчаный голем", objective: "Защити колодец от врагов с трёх направлений, уничтожь разломы и зажги сигнальные башни.", needsObjectiveTime: true },
+    { title: "Песчаная буря", guardian: "Заклинатель бури", objective: "Доберись до логова, пока буря не сомкнулась.", needsObjectiveTime: true },
+    { title: "Яма", guardian: "Распорядитель Ямы", objective: "Продержись 4 минуты до появления Распорядителя.", survival: 240 },
+    { title: "Поле зеркал", guardian: "Стеклянный страж", objective: "Зажги три обелиска так, чтобы все горели одновременно.", needsObjectiveTime: true },
+    { title: "Погребённый город", guardian: "Пожиратель теней", objective: "Вымани червя на каменную плиту. Он уязвим только на ней.", needsStone: true },
+    { title: "Чёрный зенит", guardian: "Твоя Тень", objective: "Сразись с Тенью, которая использует твоё оружие и магию.", mirror: true },
+  ];
 
   function storyTargets(chapter, circle) {
     const act = Math.floor((chapter - 1) / 7);
@@ -321,9 +335,9 @@ const battleFormulas = (() => {
     const scale = chapter === 1 && circle === 1 ? 1 : storyMobScale[act][index] * flow * strength;
     const hp = Math.round(mob.health * scale);
     const champion = [8.4,8.4,10.5,24.5][index];
-    const name = chapter === 14 && circle === 4 ? "Твоя Тень" : storyBossNames[chapter - 1];
-    return { wave, name,
-      mob: { ...mob, health: hp, attackPower: mob.attackPower * scale, storyChampionHp: champion },
+    const mission = storyChapters[chapter - 1];
+    return { wave, mission, name: mission.guardian,
+      mob: { ...mob, health: hp, attackPower: mob.attackPower * scale, storyChampionHp: champion, storySurvival: mission.survival },
       boss: { ...boss, health: Math.round(Math.max(boss.health * storyBossHp[chapter - 1] *
         [1,1,.6,1.3][index], chapter === 1 && circle === 1 ? 0 : hp * champion * 1.7 * 1.5)),
         attackPower: boss.attackPower * storyBossPower[chapter - 1] * [.65,.65,.4,.75][index] },
@@ -354,19 +368,44 @@ const battleFormulas = (() => {
 
   function storyApproach(build, mob, seconds, count, packs, movement, includeChampion = false) {
     const champion = includeChampion ? storyChampion(mob) : undefined;
+    const survival = mob.storySurvival;
     const target = { ...mob, storyPack: true, night: true, firstContact: 3,
-      nightPackSize: clamp(Math.trunc(count) || 1, 1, maxMobCount), storyPackLimit: packs, storyChampion: champion };
-    return movement ? circlingRun(build, target, seconds, movement) : stationaryRun(build, target, seconds);
+      nightPackSize: clamp(Math.trunc(count) || 1, 1, maxMobCount),
+      storyPackLimit: survival ? Infinity : packs, storyChampion: champion };
+    const duration = survival ?? seconds;
+    const result = movement ? circlingRun(build, target, duration, movement) : stationaryRun(build, target, duration);
+    if (survival && result?.outcome === "timeout" && result.duration >= survival) result.outcome = "victory";
+    return result;
   }
 
-  function storyBossRun(build, boss, approach, movement) {
-    const remaining = storyDuration - (approach?.duration ?? storyDuration);
-    if (approach?.outcome !== "victory" || remaining < 1 / 60) return null;
+  function storyBossRun(build, targets, approach, movement, { objectiveTime, stoneTime } = {}) {
+    const { boss, mission } = targets;
+    const elapsed = mission.needsObjectiveTime ? objectiveTime : approach?.duration;
+    if (!Number.isFinite(elapsed) || elapsed < 0 || (!mission.needsObjectiveTime && approach?.outcome !== "victory")) return null;
+    const remaining = storyDuration - elapsed;
+    if (remaining < 1 / 60) return null;
+    if (mission.needsStone && (!Number.isFinite(stoneTime) || stoneTime <= 0)) return null;
+    const duration = mission.needsStone ? Math.min(remaining, stoneTime) : remaining;
     const fight = makeFight(build, boss);
     if (!fight) return null;
-    fight.hp = approach.fight.hp;
-    fight.startMana = approach.mana;
-    return run(build, boss, remaining, fight, movement ? circleMovement(movement) : still);
+    if (!mission.needsObjectiveTime) {
+      fight.hp = approach.fight.hp;
+      fight.startMana = approach.mana;
+    }
+    const result = run(build, boss, duration, fight, movement ? circleMovement(movement) : still);
+    result.storyElapsed = elapsed + result.duration;
+    return result;
+  }
+
+  function storyShadowRun(build, mobile) {
+    const duel = arenaFight([build, build], {
+      tactics: [mobile ? "HIT_AND_RUN" : "APPROACH", arenaDefaultTactic(build)],
+      record: false, limit: storyDuration, escalate: false,
+    });
+    if (!duel) return null;
+    const [hero, shadow] = duel.sides;
+    const outcome = !hero.hp ? "defeat" : !shadow.hp ? "victory" : "timeout";
+    return { ...duel, outcome };
   }
 
   function nightWave(seconds) {
@@ -1524,12 +1563,17 @@ const battleFormulas = (() => {
       pullRadius: spell.pullRadius, coreRadius: spell.coreRadius };
   }
 
-  function moveStoryMobs(fight, build, now, interval, inRange) {
+  function moveStoryMobs(fight, build, now, interval, inRange, movement) {
     const space = fight.storySpace;
     if (!space) return;
-    if (!inRange && now < space.escapeUntil && now >= fight.heroDisabledUntil) {
-      const speed = nonnegative(build.combat.speed) || 4.4 * (build.combat.moveSpeedMultiplier || 1);
-      space.hero -= speed * (build.movement ?? 1) * interval;
+    if (movement !== still && now < space.escapeUntil && now >= fight.heroDisabledUntil) {
+      const speed = (nonnegative(build.combat.speed) || 4.4 * (build.combat.moveSpeedMultiplier || 1)) * (build.movement ?? 1);
+      const focus = fight.nightMobs.find(mob => mob.hp > 0 && now < (mob.storyPulledUntil ?? 0));
+      if (!inRange) space.hero -= speed * interval;
+      else if (focus) {
+        const toCenter = focus.storyPullCenter - space.hero;
+        space.hero += Math.sign(toCenter) * Math.min(Math.abs(toCenter), speed * interval);
+      }
     }
     for (const mob of fight.nightMobs) {
       if (!mob.hp || now < Math.max(fight.disabledUntil, mob.disabledUntil ?? 0)) continue;
@@ -1586,7 +1630,8 @@ const battleFormulas = (() => {
     const slow = activeEnemySlow(fight, now);
     const speed = slow > 0 ? Math.max(.05, 1 - slow) : 1;
     for (const mob of fight.nightMobs) {
-      if (!mob.hp || !fight.hp || now + 1e-8 < Math.max(mob.nextHit, mob.disabledUntil ?? 0)) continue;
+      if (!mob.hp || !fight.hp ||
+          now + 1e-8 < Math.max(mob.nextHit, mob.disabledUntil ?? 0, mob.storyPulledUntil ?? 0)) continue;
       if (fight.storySpace && Math.abs(mob.storyPosition - fight.storySpace.hero) > storyMeleeReach + 1e-8) continue;
       const localSlow = now < (mob.storySlowUntil ?? 0) ? mob.storySlow : 0;
       mob.nextHit = now + target.attackInterval / Math.min(speed, Math.max(.05, 1 - localSlow));
@@ -1886,7 +1931,7 @@ const battleFormulas = (() => {
         fight.time = now;
         break;
       }
-      if (target.storyPack && fight) moveStoryMobs(fight, build, now, interval, inRange);
+      if (target.storyPack && fight) moveStoryMobs(fight, build, now, interval, inRange, movement);
       const oldKills = fight?.nightKills;
       const hasTarget = !fight || (target.night ? fight.nightMobs.some(mob => mob.hp > 0) : fight.bossHp > 0);
       const duel = fight?.duel;
@@ -2066,7 +2111,7 @@ const battleFormulas = (() => {
     };
   }
 
-  function arenaFight(builds, { tactics, seed, record = true, shieldDelays } = {}) {
+  function arenaFight(builds, { tactics, seed, record = true, shieldDelays, limit = arenaRules.duration, escalate = true } = {}) {
     if (builds.length !== 2 || builds.some(({ combat, usableMana, regen, attackDelay }) =>
       ![combat.maxHp, usableMana, regen, attackDelay, combat.damage, combat.magicPower].every(Number.isFinite) || combat.maxHp <= 0)) return null;
     const targets = builds.map((build, index) => arenaTarget(builds[1 - index], build));
@@ -2078,7 +2123,7 @@ const battleFormulas = (() => {
       const fight = makeFight(build, target);
       fight.duelHits = [];
       fight.minDuelHp = fight.maxHp;
-      const simulation = combatRun(build, target, arenaRules.duration, fight);
+      const simulation = combatRun(build, target, limit, fight);
       return { build, target, fight, simulation, timeline: [] };
     });
     const spacing = { distance: Math.hypot(6, 6) };
@@ -2098,7 +2143,7 @@ const battleFormulas = (() => {
       const now = frames[0].value.now;
       if (closeAt === undefined && spacing.distance <= sharedRange) closeAt = now;
       const stage = Math.floor(now / arenaRules.step);
-      const escalation = arenaRules.damage ** stage;
+      const escalation = escalate ? arenaRules.damage ** stage : 1;
       const packets = fighters.map(({ fight }) => fight.duelHits.splice(0));
       const mana = frames.map(({ value }) => value.mana);
 
@@ -2150,14 +2195,14 @@ const battleFormulas = (() => {
         fight.bossHp = foe.hp;
         fight.heroDisabledUntil = foe.disabledUntil;
         fight.duelSlow = next < foe.slowUntil ? foe.slow : 0;
-        fight.healingScale = arenaRules.healing ** Math.floor((next + 1e-8) / arenaRules.step);
+        fight.healingScale = escalate ? arenaRules.healing ** Math.floor((next + 1e-8) / arenaRules.step) : 1;
       });
       const ended = fighters.some(({ fight }) => fight.hp === 0);
-      duration = ended ? now : Math.min(arenaRules.duration, next);
-      if (record && (ended || duration + 1e-8 >= arenaRules.duration || Math.round(now * 60) % 60 === 0)) {
+      duration = ended ? now : Math.min(limit, next);
+      if (record && (ended || duration + 1e-8 >= limit || Math.round(now * 60) % 60 === 0)) {
         fighters.forEach(({ fight, timeline }) => timeline.push({ time: duration, hp: fight.hp / fight.maxHp }));
       }
-      if (ended || duration + 1e-8 >= arenaRules.duration) {
+      if (ended || duration + 1e-8 >= limit) {
         summary = frames.map(({ value }, index) => {
           const { fight, build, timeline } = fighters[index];
           return { hp: fight.hp, maxHp: fight.maxHp, mana: mana[index], minMana: Math.min(value.minimum, mana[index]),
@@ -2302,5 +2347,5 @@ const battleFormulas = (() => {
     return result;
   }
 
-  return { normalize, loadout, waveBosses, maxMobCount, waveGroupTarget, inAuraRange, hostileAuraIds, combineAuras, hostileAuraSlow, berserkImpact, echoStats, echoPackets, isPhysicalSpell: id => weaponSpells.has(id), storyTargets, storyDuration, storyApproach, storyBossRun, storyIncoming, pvpHealthScale, targetForMode, adventureTarget, arenaTarget, arenaFight, arenaTactics, arenaDefaultTactic, arenaSample, arenaSampleSize, calculate, dungeonSpell, dungeonWeapon, incomingHit, healAmount, overflowMultiplier, singleTargetMode, practiceRun, spellMinute, manaRun, stationaryRun, circlingRun, winScenarios, titanRules, nightRules, nightTarget, clanTarget, clanBuffPercent, clanDamageMultiplier, circleDefaults };
+  return { normalize, loadout, waveBosses, maxMobCount, waveGroupTarget, inAuraRange, hostileAuraIds, combineAuras, hostileAuraSlow, berserkImpact, echoStats, echoPackets, isPhysicalSpell: id => weaponSpells.has(id), storyChapters, storyTargets, storyDuration, storyApproach, storyBossRun, storyShadowRun, storyIncoming, pvpHealthScale, targetForMode, adventureTarget, arenaTarget, arenaFight, arenaTactics, arenaDefaultTactic, arenaSample, arenaSampleSize, calculate, dungeonSpell, dungeonWeapon, incomingHit, healAmount, overflowMultiplier, singleTargetMode, practiceRun, spellMinute, manaRun, stationaryRun, circlingRun, winScenarios, titanRules, nightRules, nightTarget, clanTarget, clanBuffPercent, clanDamageMultiplier, circleDefaults };
 })();
