@@ -1,6 +1,10 @@
 const slayEnglishStrings = {
+  "сила волны": "wave strength",
+  "В профиле не хватает данных для расчёта боя.": "The profile is missing data needed to calculate the fight.",
+  "Подход стоя": "Approach while standing",
+  "В сюжетных группах учитываются радиус притяжения «Чёрной дыры» и примерное расстояние до героя при отходе.": "Story fights against groups account for Black Hole’s pull radius and the estimated distance between the hero and enemies while retreating.",
   "На 1:00 активируй колодец с жидкостью, чтобы стянуть мобов и ранить Тень.": "At 1:00, activate the well to pull in the mobs and damage the Shadow.",
-  "Успел активировать колодец": "Activate the well in time",
+  "Успел активировать колодец": "Activated the well in time",
   "Урон колодца, % от максимального HP Тени": "Well damage, % of the Shadow’s maximum HP",
   "Урон мобов после щитов, % от максимального HP героя": "Mob damage after shields, % of the hero’s maximum HP",
   "Тень повторяет действия и заклинания героя. На 1:00 появляются мобы. Если активировать колодец, «Чёрная дыра» сразу стягивает мобов и наносит урон Тени.": "The Shadow copies the hero’s actions and spells. Enemies arrive at 1:00. Activating the well makes Black Hole immediately pull the enemies and damage the Shadow.",
