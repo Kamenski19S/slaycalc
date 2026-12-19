@@ -6,9 +6,9 @@
   <meta name="theme-color" content="#171015">
   <title>SLAY CALC — калькулятор SlayLands</title>
   <link rel="preload" as="image" href="./slay-calc-gate.webp" media="(prefers-reduced-motion: no-preference)">
-  <link rel="stylesheet" href="./styles.css?v=2026.12.16.7">
-  <script defer src="./strings-en.js?v=2026.12.19.1"></script>
-  <script defer src="./strings-lt.js?v=2026.12.19.1"></script>
+  <link rel="stylesheet" href="./styles.css?v=2026.12.20.1">
+  <script defer src="./strings-en.js?v=2026.12.20.1"></script>
+  <script defer src="./strings-lt.js?v=2026.12.20.1"></script>
   <script defer src="./language.js?v=2026.12.16.1"></script>
   <script defer src="./spell-data.js?v=spell-catalog"></script>
   <script defer src="./battle-formulas.js?v=2026.12.19.1"></script>
@@ -19,8 +19,8 @@
   <script defer src="./dungeon-simulator.js?v=dungeon-bosses-1"></script>
   <script defer src="./gear-comparison.js?v=2026.12.16.4"></script>
   <script defer src="./gear-projection.js?v=2026.12.16.7"></script>
-  <script defer src="./inventory-view.js?v=2026.12.16.7"></script>
-  <script defer src="./app.js?v=2026.12.19.1"></script>
+  <script defer src="./inventory-view.js?v=2026.12.20.1"></script>
+  <script defer src="./app.js?v=2026.12.20.1"></script>
 </head>
 <body data-screen="home">
   <div class="splash" id="splash" aria-hidden="true" hidden>
@@ -94,6 +94,15 @@
             <p class="analysis-note" id="inventory-status" role="status"></p>
             <button class="text-button" id="inventory-reset" type="button" hidden>Сбросить примерку</button>
             <div id="inventory-advice"></div>
+            <details class="fold">
+              <summary>Добавить снимок из SlayStats</summary>
+              <form id="snapshot-import" class="snapshot-import">
+                <label for="snapshot-text">Вставь готовый снимок профиля этого героя.</label>
+                <textarea id="snapshot-text" rows="3" maxlength="1000000" required spellcheck="false" autocomplete="off"></textarea>
+                <button class="text-button" type="submit">Добавить в калькулятор</button>
+                <p id="snapshot-status" class="analysis-note" role="status"></p>
+              </form>
+            </details>
             <ul id="inventory-items" class="inventory-slots"></ul>
           </details>
           <section class="panel spell-panel" aria-labelledby="build-title">
@@ -767,11 +776,15 @@
     <div class="section-head screen-help-header">
       <div>
         <h2 id="release-notes-title">Что нового</h2>
-        <small class="app-version" translate="no">v2026.12.19.1</small>
+        <small class="app-version" translate="no">v2026.12.20.1</small>
       </div>
       <form method="dialog"><button class="text-button" type="submit" autofocus>Закрыть</button></form>
     </div>
     <div class="screen-help-body release-notes-body" tabindex="0">
+      <section>
+        <h3><time datetime="2026-12-20">20 декабря 2026</time></h3>
+        <ul><li>Запасные вещи и изученные навыки можно добавить, вставив готовый снимок из SlayStats. После этого вещи доступны в примерке.</li></ul>
+      </section>
       <section>
         <h3><time datetime="2026-12-19">19 декабря 2026</time></h3>
         <ul><li>В «Сборках по режимам» появилась таблица всех заклинаний за минуту. Можно сравнить заклинания отдельно по одной цели и по группе.</li></ul>

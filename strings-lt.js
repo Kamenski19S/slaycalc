@@ -1,4 +1,13 @@
 const slayLithuanianStrings = {
+  "20 декабря 2026": "2026 m. gruodžio 20 d.",
+  "Запасные вещи и изученные навыки можно добавить, вставив готовый снимок из SlayStats. После этого вещи доступны в примерке.": "Įklijuokite išsaugotus „SlayStats“ duomenis, kad pridėtumėte atsarginę įrangą ir išmoktus gebėjimus. Tada galėsite išbandyti pridėtą įrangą.",
+  "Добавить снимок из SlayStats": "Pridėti „SlayStats“ duomenis",
+  "Вставь готовый снимок профиля этого героя.": "Įklijuokite išsaugotus šio veikėjo profilio duomenis.",
+  "Добавить в калькулятор": "Pridėti į skaičiuoklę",
+  "Не удалось прочитать снимок профиля SlayStats.": "Nepavyko perskaityti „SlayStats“ profilio duomenų.",
+  "Игровой ID в снимке не совпадает с открытым профилем.": "Žaidėjo ID įklijuotuose duomenyse nesutampa su atverto profilio ID.",
+  "В снимке нет подходящих вещей или изученных навыков.": "Duomenyse nėra tinkamos įrangos ar išmoktų gebėjimų.",
+  "Данные из снимка добавлены. Вещи доступны в примерке, навыки — в списке изученных.": "Duomenys pridėti. Įrangą galite išbandyti, o gebėjimus rasite išmoktų gebėjimų sąraše.",
   "% HP в бою.": "% HP kovoje.",
   "% времени. Эти оценки можно менять.": "% laiko. Galite redaguoti šiuos įvertinimus.",
   "% ударов, цель в радиусе": "% įvykių ir lieka diapazone",

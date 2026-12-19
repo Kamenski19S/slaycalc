@@ -168,7 +168,7 @@ const inventoryView = (() => {
     render();
   });
 
-  function setProfile(id, supplied, loaded) {
+  function setProfile(id, supplied, loaded, imported = []) {
     character = loaded;
     const items = sanitize(supplied);
     const key = "slaycalc-gear-items-v1:" + id;
@@ -185,16 +185,23 @@ const inventoryView = (() => {
     equipped = new Map(original);
     selections.clear();
     const distinct = new Map();
-    for (const item of [...items, ...previous]) {
+    for (const item of [...items, ...imported, ...previous]) {
       const identity = group(naturalSlot(item)) + ":" + signature(item);
       if (!distinct.has(identity)) distinct.set(identity, item);
     }
     available = [...distinct.values()];
-    if (id && items.length) {
+    if (id && (items.length || imported.length)) {
       try { localStorage.setItem(key, JSON.stringify(available.slice(0, historyLimit))); } catch { /* Optional history. */ }
     }
     render();
   }
 
-  return { setProfile };
+  function readSnapshotItems(raw) {
+    return sanitize(raw).filter(item => {
+      const slot = naturalSlot(item);
+      return slot === "ring" || Object.hasOwn(slots, slot);
+    });
+  }
+
+  return { setProfile, readSnapshotItems };
 })();

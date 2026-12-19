@@ -1,4 +1,13 @@
 const slayEnglishStrings = {
+  "20 декабря 2026": "20 December 2026",
+  "Запасные вещи и изученные навыки можно добавить, вставив готовый снимок из SlayStats. После этого вещи доступны в примерке.": "Paste a saved SlayStats snapshot to add spare gear and learned skills. You can then try on the imported gear.",
+  "Добавить снимок из SlayStats": "Add SlayStats snapshot",
+  "Вставь готовый снимок профиля этого героя.": "Paste a saved profile snapshot for this character.",
+  "Добавить в калькулятор": "Add to calculator",
+  "Не удалось прочитать снимок профиля SlayStats.": "Could not read the SlayStats profile snapshot.",
+  "Игровой ID в снимке не совпадает с открытым профилем.": "The game ID in the snapshot does not match the open profile.",
+  "В снимке нет подходящих вещей или изученных навыков.": "The snapshot contains no supported gear or learned skills.",
+  "Данные из снимка добавлены. Вещи доступны в примерке, навыки — в списке изученных.": "Snapshot added. Gear is available to try on, and skills are listed as learned.",
   "% HP в бою.": "% HP in combat.",
   "% времени. Эти оценки можно менять.": "% of the time. You can edit these estimates.",
   "% ударов, цель в радиусе": "% of hits and remains in range",

@@ -1648,7 +1648,7 @@ function applyEquipmentPreview(character) {
   renderSpells();
 }
 
-function renderProfile(exported, playerId) {
+function renderProfile(exported, playerId, importedItems) {
   const character = exported?.character;
   renderCombatMetrics(character);
   document.querySelector("#equipment-preview-status").hidden = true;
@@ -1658,12 +1658,13 @@ function renderProfile(exported, playerId) {
   else profileTitle.removeAttribute("translate");
   profileTitle.textContent = playerName || "Персонаж";
   if (profile.dataset.id !== playerId) {
+    clearSnapshotImport();
     selectedWaves.clear();
     selectedEncounters.clear();
     selectedMovement.clear();
   }
   profile.dataset.id = playerId;
-  inventoryView.setProfile(playerId, character.inventory ?? exported.inventory, character);
+  inventoryView.setProfile(playerId, character.inventory ?? exported.inventory, character, importedItems);
   const details = [];
   if (Number.isFinite(character.level)) details.push("Уровень " + number.format(character.level));
   if (Number.isFinite(character.currentWave)) {
@@ -1716,7 +1717,19 @@ const validId = /^[1-9]\d{0,19}$/;
 const isStoredProfileId = value => typeof value === "string" && validId.test(value);
 const loadingMessage = "Загружаю профиль из SlayLands. При первом запуске это может занять до минуты…";
 
-function rememberProfileSpells(id, character) {
+function readSpellProgress(spell) {
+  const spellId = typeof spell?.id === "string" && spellCalculator.find(spell.id)?.id;
+  if (!spellId || !Number.isInteger(spell.level) || spell.level < 1 || spell.level > 20) return undefined;
+  const entry = { id: spellId, level: spell.level };
+  if (Array.isArray(spell.mastery) && spell.mastery.length === 6 &&
+      spell.mastery.every((rank, index) => Number.isInteger(rank) && rank >= 0 && rank <= (index % 2 ? 1 : 2))) {
+    entry.mastery = [...spell.mastery];
+  }
+  if (entry.level === 20 && /^e[1-3]$/.test(spell.evolution)) entry.evolution = spell.evolution;
+  return entry;
+}
+
+function rememberProfileSpells(id, character, imported = []) {
   const key = "slaycalc-spells-v1:" + id;
   let saved;
   try {
@@ -1726,21 +1739,14 @@ function rememberProfileSpells(id, character) {
   }
 
   const remembered = new Map();
-  function snapshot(spell) {
-    const spellId = spellCalculator.find(spell?.id)?.id;
-    if (!spellId || !Number.isInteger(spell.level) || spell.level < 1 || spell.level > 20) return undefined;
-    const entry = { id: spellId, level: spell.level };
-    if (Array.isArray(spell.mastery) && spell.mastery.length === 6 &&
-        spell.mastery.every((rank, index) => Number.isInteger(rank) && rank >= 0 && rank <= (index % 2 ? 1 : 2))) {
-      entry.mastery = [...spell.mastery];
-    }
-    if (entry.level === 20 && /^e[1-3]$/.test(spell.evolution)) entry.evolution = spell.evolution;
-    return entry;
-  }
-
   for (const spell of Array.isArray(saved) ? saved : []) {
-    const entry = snapshot(spell);
+    const entry = readSpellProgress(spell);
     if (entry) remembered.set(entry.id, entry);
+  }
+  for (const entry of imported) {
+    if (!remembered.has(entry.id) || remembered.get(entry.id).level <= entry.level) {
+      remembered.set(entry.id, entry);
+    }
   }
 
   const fresh = Array.isArray(character.magic) ? character.magic : [];
@@ -1749,7 +1755,7 @@ function rememberProfileSpells(id, character) {
     const spellId = spellCalculator.find(spell?.id)?.id;
     if (!spellId) continue;
     present.add(spellId);
-    const entry = snapshot(spell);
+    const entry = readSpellProgress(spell);
     if (entry) remembered.set(spellId, entry);
     else if (spell.level === 0) remembered.delete(spellId);
   }
@@ -1764,6 +1770,66 @@ function rememberProfileSpells(id, character) {
     .filter(spell => !present.has(spell.id))
     .map(spell => ({ ...spell, remembered: true }))] };
 }
+
+const snapshotForm = document.querySelector("#snapshot-import");
+const snapshotText = document.querySelector("#snapshot-text");
+const snapshotStatus = document.querySelector("#snapshot-status");
+
+function clearSnapshotImport() {
+  snapshotForm.reset();
+  snapshotStatus.textContent = "";
+}
+
+function readProfileSnapshot(text, activeId, exportedId) {
+  const value = JSON.parse(text);
+  const original = value?._export ?? value;
+  const character = value?.character ?? value;
+  const snapshotId = String(value?._userId ?? original?.user?.id ?? "");
+  if (!character?.combat || typeof character.combat !== "object" || !Array.isArray(character.magic) || !validId.test(snapshotId)) {
+    throw new Error("Не удалось прочитать снимок профиля SlayStats.");
+  }
+  if (snapshotId !== activeId && snapshotId !== String(exportedId ?? "")) {
+    throw new Error("Игровой ID в снимке не совпадает с открытым профилем.");
+  }
+  const spells = character.magic.slice(0, 500).flatMap(spell => {
+    if (!spell || (typeof spell.level !== "number" && typeof spell.level !== "string")) return [];
+    const mastery = Array.isArray(spell.mastery) ? spell.mastery.slice(0, 6).map(rank =>
+      typeof rank === "number" || (typeof rank === "string" && rank.trim()) ? Number(rank) : NaN) : undefined;
+    const entry = readSpellProgress({ ...spell, level: Number(spell.level), mastery });
+    return entry ? [entry] : [];
+  });
+  const inventory = character.inventory ?? original?.character?.inventory ?? original?.inventory;
+  const items = inventoryView.readSnapshotItems(inventory);
+  if (!items.length && !spells.length) throw new Error("В снимке нет подходящих вещей или изученных навыков.");
+  return { items, spells };
+}
+
+snapshotForm.addEventListener("submit", event => {
+  event.preventDefault();
+  if (!overviewProfile || activeLookup) return;
+  const { id, data } = overviewProfile;
+  let imported;
+  try {
+    imported = readProfileSnapshot(snapshotText.value, id, data.user?.id);
+  } catch (error) {
+    snapshotStatus.textContent = error instanceof SyntaxError ? "Не удалось прочитать снимок профиля SlayStats." : error.message;
+    return;
+  }
+
+  const source = data.character;
+  const character = rememberProfileSpells(id, {
+    ...source, magic: (source.magic ?? []).filter(spell => !spell?.remembered),
+  }, [...(source.magic ?? []).filter(spell => spell?.remembered), ...imported.spells]);
+  const selectedMode = mode.value;
+  const updated = { ...data, character };
+  renderProfile(updated, id, imported.items);
+  overviewProfile = { ...overviewProfile, data: updated };
+  mode.value = selectedMode;
+  compactSelects.refresh(mode);
+  renderSpells();
+  snapshotText.value = "";
+  snapshotStatus.textContent = "Данные из снимка добавлены. Вещи доступны в примерке, навыки — в списке изученных.";
+});
 
 async function fetchProfile(id, controller) {
   const timeout = setTimeout(() => controller.abort(), 75000);
@@ -2726,6 +2792,7 @@ document.querySelector("#clear-profile").addEventListener("click", () => {
   overviewProfile = undefined;
   renderProfileLaunchAction();
   delete profile.dataset.id;
+  clearSnapshotImport();
   inventoryView.setProfile();
   gearComparison.sync();
   metrics.replaceChildren();

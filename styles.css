@@ -645,6 +645,13 @@ body:has(#profile:not([hidden])) #home .screen-heading p { display: none; }
 }
 
 
+.snapshot-import { display: grid; justify-items: start; gap: .45rem; }
+.snapshot-import textarea {
+  width: 100%; min-width: 0; resize: vertical; font: inherit; padding: .45rem;
+  color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: .32rem;
+}
+.snapshot-import p:empty { display: none; }
+
 .inventory-slots { display: grid; gap: .65rem; padding: 0; list-style: none; }
 .inventory-slot { border-top: 1px solid var(--line); padding-top: .65rem; min-width: 0; }
 .inventory-slot h3 { margin: 0 0 .45rem; }
