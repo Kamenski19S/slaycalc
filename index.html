@@ -7,20 +7,20 @@
   <title>SLAY CALC — калькулятор SlayLands</title>
   <link rel="preload" as="image" href="./slay-calc-gate.webp" media="(prefers-reduced-motion: no-preference)">
   <link rel="stylesheet" href="./styles.css?v=2026.12.20.1">
-  <script defer src="./strings-en.js?v=2026.12.20.4"></script>
-  <script defer src="./strings-lt.js?v=2026.12.20.4"></script>
+  <script defer src="./strings-en.js?v=2026.12.20.5"></script>
+  <script defer src="./strings-lt.js?v=2026.12.20.5"></script>
   <script defer src="./language.js?v=2026.12.16.1"></script>
   <script defer src="./spell-data.js?v=spell-catalog"></script>
-  <script defer src="./battle-formulas.js?v=2026.12.19.1"></script>
+  <script defer src="./battle-formulas.js?v=2026.12.20.5"></script>
   <script defer src="./compact-select.js?v=language-1"></script>
   <script defer src="./spell-calculator.js?v=remembered-spells"></script>
   <script defer src="./champions.js?v=auras-20261215"></script>
-  <script defer src="./build-advice.js?v=2026.12.16.4"></script>
+  <script defer src="./build-advice.js?v=2026.12.20.5"></script>
   <script defer src="./dungeon-simulator.js?v=dungeon-bosses-1"></script>
   <script defer src="./gear-comparison.js?v=2026.12.16.4"></script>
   <script defer src="./gear-projection.js?v=2026.12.16.7"></script>
   <script defer src="./inventory-view.js?v=2026.12.20.3"></script>
-  <script defer src="./app.js?v=2026.12.20.4"></script>
+  <script defer src="./app.js?v=2026.12.20.5"></script>
 </head>
 <body data-screen="home">
   <div class="splash" id="splash" aria-hidden="true" hidden>
@@ -272,9 +272,9 @@
                   <label>Круг <select id="story-circle"><option value="1">I</option><option value="2">II</option><option value="3">III</option><option value="4" selected>IV</option></select></label>
                   <label>Врагов в группе <input id="story-count" type="number" min="1" max="50" value="20"></label>
                   <label>Максимум групп <input id="story-packs" type="number" min="1" max="5" value="3"></label>
-                  <label>Время подхода, с <input id="story-time" type="number" min="5" max="120" value="22"></label>
                 </div>
                 <label><input id="story-champion" type="checkbox"> Один усиленный моб в первой группе · как на «Поле зеркал»</label>
+                <p class="analysis-note">На задание даётся 30 минут. Босс рассчитывается на время, оставшееся после зачистки групп.</p>
                 <p class="analysis-note">Первая группа подходит через 3 с. Следующая появляется через 2 с после полной зачистки.</p>
                 <button class="text-button" type="button" data-advice="shortage">Подобрать для сюжета</button>
               </div>
@@ -782,7 +782,7 @@
     <div class="section-head screen-help-header">
       <div>
         <h2 id="release-notes-title">Что нового</h2>
-        <small class="app-version" translate="no">v2026.12.20.4</small>
+        <small class="app-version" translate="no">v2026.12.20.5</small>
       </div>
       <form method="dialog"><button class="text-button" type="submit" autofocus>Закрыть</button></form>
     </div>
@@ -790,6 +790,7 @@
       <section>
         <h3><time datetime="2026-12-20">20 декабря 2026</time></h3>
         <ul>
+          <li>В сюжете действует общий таймер 30 минут на задание. После зачистки групп у босса остаётся неиспользованное время.</li>
           <li>В сюжете настройки бега теперь применяются к группам мобов и боссу. Результаты стоя и в движении показаны отдельно.</li>
           <li>В списке экипировки видно, когда из профиля пришли только надетые вещи. Текстовый импорт из SlayStats и история примерок перенесены под список слотов.</li>
           <li>Старые записи экипировки скрыты по умолчанию. Прежние версии надетых вещей больше не предлагаются при примерке.</li>

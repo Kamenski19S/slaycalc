@@ -899,7 +899,7 @@ championsReplay.addEventListener("input", () => {
   scenarioStatus.classList.remove("error");
 });
 
-const storyFields = Object.fromEntries(["chapter", "circle", "count", "packs", "time", "champion"].map(key =>
+const storyFields = Object.fromEntries(["chapter", "circle", "count", "packs", "champion"].map(key =>
   [key, document.querySelector("#story-" + key)]));
 for (let chapter = 1; chapter <= 14; chapter++) {
   const name = "Акт " + (chapter <= 7 ? "I" : "II") + " · глава " + ((chapter - 1) % 7 + 1);
@@ -1127,8 +1127,8 @@ function renderFight(result, calculation, seconds, circling) {
     heading.textContent = "Сюжет · сила волны " + number.format(targets.wave);
     const estimate = storyResult?.character === combatCharacter ? storyResult : undefined;
     const mana = (run) => number.format(Math.round(run.minimum));
-    const describe = (run, seconds) => (run.fight.hp > 0 ? "выжил " + number.format(seconds) + " с" :
-      "гибель на " + number.format(run.duration) + " с") + ", групп зачищено " + run.fight.storyCleared + " из " + run.fight.storyPacks +
+    const describe = run => fightOutcomes[run.outcome] + " · " + nightClock(run.duration) +
+      ", групп зачищено " + run.fight.storyCleared + " из " + estimate.packs +
       ", урон после щитов " + compactNumber.format(run.fight.received) +
       ", щиты поглотили " + compactNumber.format(run.fight.blocked) +
       ", минимум маны " + mana(run);
@@ -1138,18 +1138,22 @@ function renderFight(result, calculation, seconds, circling) {
       incoming: "Удар моба до щитов", volley: "Вся группа по 1 удару до щитов", blast: "Взрыв до щитов" },
       { mob: targets.mob.health, boss: targets.boss.health, incoming: Math.round(hit),
         volley: Math.round(volley), blast: Math.round(blast) }));
-    const approach = (label, run) => run?.fight ? label + " — " + describe(run, estimate.time) + "." : "";
-    const bossFight = (label, run) => run?.fight ? label + " — " + fightOutcomes[run.outcome] +
-      " за " + number.format(run.duration) + " с · Получено ударов " + number.format(run.fight.enemyHits) + "." : "";
+    const approach = (label, run) => run?.fight ? label + " — " + describe(run) + "." : "";
+    const bossFight = (label, run, approachRun) => {
+      if (!approachRun?.fight) return "";
+      if (!run?.fight) return label + " — До босса не дошёл.";
+      return label + " — " + fightOutcomes[run.outcome] + " · " + nightClock(run.duration + approachRun.duration) +
+        " / 30:00 · Получено ударов " + number.format(run.fight.enemyHits) + ".";
+    };
     if (estimate) {
       explanation.replaceChildren(
         makeElement("span", [approach("Подход стоя", estimate.standing), approach("По кругу", estimate.running)].filter(Boolean).join(" ")),
         document.createElement("br"),
-        makeElement("span", "Отдельный бой с боссом с полными HP и маной."),
+        makeElement("span", "В бой с боссом переходят оставшиеся HP и мана. Перезарядки заклинаний и временные эффекты рассчитываются заново."),
         document.createElement("br"),
-        makeElement("span", [bossFight("Стоя", estimate.bossStanding), bossFight("По кругу", estimate.bossRunning)].filter(Boolean).join(" ")),
+        makeElement("span", [bossFight("Стоя", estimate.bossStanding, estimate.standing), bossFight("По кругу", estimate.bossRunning, estimate.running)].filter(Boolean).join(" ")),
       );
-      if (!estimate.running?.fight && !estimate.bossRunning?.fight) {
+      if (!estimate.running?.fight && !estimate.standing?.fight) {
         explanation.textContent = "В профиле не хватает данных для расчёта боя.";
       }
     } else {
@@ -1502,17 +1506,19 @@ scenarioForm.addEventListener("submit", event => {
   const key = mode.value;
   if (key === "storySlot") {
     const values = Object.fromEntries(Object.entries(storyFields).map(([field, input]) => [field, Number(input.value)]));
-    if (values.time < 5 || values.count < 1 || values.packs < 1) return;
+    if (values.count < 1 || values.packs < 1) return;
     saveMovementSettings(key);
     const { build, movement } = getCalculation();
     const { mob, boss } = battleFormulas.storyTargets(values.chapter, values.circle);
+    const champion = storyFields.champion.checked;
+    const approach = tactic => battleFormulas.storyApproach(build, mob, battleFormulas.storyDuration,
+      values.count, values.packs, tactic, champion);
+    const standing = approach();
+    const running = approach(movement);
     storyResult = {
-      character: combatCharacter, time: values.time, mob, count: values.count, packs: values.packs,
-      champion: storyFields.champion.checked,
-      standing: battleFormulas.storyApproach(build, mob, values.time, values.count, values.packs, undefined, storyFields.champion.checked),
-      running: battleFormulas.storyApproach(build, mob, values.time, values.count, values.packs, movement, storyFields.champion.checked),
-      bossStanding: battleFormulas.stationaryRun(build, boss, 120),
-      bossRunning: battleFormulas.circlingRun(build, boss, 120, movement),
+      character: combatCharacter, mob, count: values.count, packs: values.packs, champion, standing, running,
+      bossStanding: battleFormulas.storyBossRun(build, boss, standing),
+      bossRunning: battleFormulas.storyBossRun(build, boss, running, movement),
     };
     analysisOutput.hidden = false;
     scenarioStatus.textContent = "Расчёт сюжета обновлён.";
@@ -3033,12 +3039,14 @@ function compareConfiguredLoadouts(character, mode, original, draft, { wave, spe
   });
   if (mode === "storySlot") {
     const { mob, boss, wave } = f.storyTargets(story.chapter, story.circle);
-    const scenario = { mob, time: story.time || 22, count: story.count || 20, packs: story.packs || 3, champion: story.champion };
-    const approach = builds.map(build => f.storyApproach(build, mob, scenario.time, scenario.count, scenario.packs,
-      standing ? undefined : movement, scenario.champion));
-    const bossRuns = builds.map(build => report(standing ? f.stationaryRun(build, boss, 120) : f.circlingRun(build, boss, 120, movement)));
+    const scenario = { mob, count: story.count || 20, packs: story.packs || 3, champion: story.champion };
+    const tactic = standing ? undefined : movement;
+    const approach = builds.map(build => f.storyApproach(build, mob, f.storyDuration, scenario.count, scenario.packs,
+      tactic, scenario.champion));
+    const bossRuns = builds.map((build, index) => f.storyBossRun(build, boss, approach[index], tactic));
+    const bossComparison = bossRuns.every(Boolean) ? " Бой с боссом. " + describeUpgradeBattle(...bossRuns.map(report)) : "";
     return { title: title + " · волна " + number.format(wave),
-      message: "Подход. " + describeUpgradeBattle(...approach.map(report)) + " Отдельный бой с боссом. " + describeUpgradeBattle(...bossRuns),
+      message: "Подход. " + describeUpgradeBattle(...approach.map(report)) + bossComparison,
       suggest: suggest(approach[1], { story: { ...scenario, running: approach[1] }, circling: !standing,
         calculation: { build: builds[1], target, movement: standing ? undefined : movement } }) };
   }

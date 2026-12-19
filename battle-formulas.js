@@ -343,6 +343,7 @@ const battleFormulas = (() => {
   }
 
   const maxMobCount = 50;
+  const storyDuration = 30 * 60;
 
   function waveGroupTarget(mode, target, count) {
     if (mode !== "slot" || !(count > 1)) return target;
@@ -355,6 +356,16 @@ const battleFormulas = (() => {
     const target = { ...mob, storyPack: true, night: true, firstContact: 3,
       nightPackSize: clamp(Math.trunc(count) || 1, 1, maxMobCount), storyPackLimit: packs, storyChampion: champion };
     return movement ? circlingRun(build, target, seconds, movement) : stationaryRun(build, target, seconds);
+  }
+
+  function storyBossRun(build, boss, approach, movement) {
+    const remaining = storyDuration - (approach?.duration ?? storyDuration);
+    if (approach?.outcome !== "victory" || remaining < 1 / 60) return null;
+    const fight = makeFight(build, boss);
+    if (!fight) return null;
+    fight.hp = approach.fight.hp;
+    fight.startMana = approach.mana;
+    return run(build, boss, remaining, fight, movement ? circleMovement(movement) : still);
   }
 
   function nightWave(seconds) {
@@ -1736,7 +1747,7 @@ const battleFormulas = (() => {
         deaths: totals.deaths - (previous?.totals.deaths ?? 0),
       });
     }
-    let mana = build.usableMana;
+    let mana = fight?.startMana ?? build.usableMana;
     let minimum = mana;
     let spent = 0;
     let firstDelay;
@@ -1744,6 +1755,7 @@ const battleFormulas = (() => {
     const manaRecovery = () => build.regen * (mana >= build.usableMana / 2 && build.overflow?.ranks[3] ? 1.2 : 1) * interval;
     const steps = Math.round(duration / interval);
     let waveCleared = false;
+    let storyCleared = false;
     for (let step = 0; step < steps; step++) {
       const now = step * interval;
       if (towerMinutes && step > 0 && step % 3600 === 0) recordTowerMinute(now);
@@ -1772,6 +1784,11 @@ const battleFormulas = (() => {
       const inRange = (step % 60) / 60 < movement.attackShare;
       const canAct = (fight?.hp ?? 1) > 0 && now >= (fight?.heroDisabledUntil ?? 0);
       if (target.night && fight) prepareNightPack(fight, build, target, now);
+      if (target.storyPack && fight.storyCleared >= target.storyPackLimit) {
+        storyCleared = true;
+        fight.time = now;
+        break;
+      }
       const oldKills = fight?.nightKills;
       const hasTarget = !fight || (target.night ? fight.nightMobs.some(mob => mob.hp > 0) : fight.bossHp > 0);
       const duel = fight?.duel;
@@ -1907,7 +1924,7 @@ const battleFormulas = (() => {
       waveCleared = Boolean(target.wavePack && fight?.nightKills >= target.nightPackSize);
       if (fight && target.clan !== "tower" && (waveCleared || !fight.hp || (!target.night && !fight.bossHp))) break;
     }
-    if (!waveCleared && (!fight || target.clan === "tower" || (fight.hp > 0 && (target.night || fight.bossHp > 0)))) {
+    if (!waveCleared && !storyCleared && (!fight || target.clan === "tower" || (fight.hp > 0 && (target.night || fight.bossHp > 0)))) {
       if (!fight || fight.hp > 0) mana = Math.min(build.usableMana, mana + manaRecovery());
       if (fight) {
         fight.time = duration;
@@ -1922,8 +1939,8 @@ const battleFormulas = (() => {
     }
     const elapsed = fight?.time ?? duration;
     if (trace.at(-1)?.time !== elapsed) trace.push({ time: elapsed, mana });
-    const outcome = !fight ? undefined : !fight.hp ? "defeat" : waveCleared ? "victory" :
-      target.wavePack ? "timeout" : (target.titan || target.night) ? "survived" : !fight.bossHp ? "victory" : "timeout";
+    const outcome = !fight ? undefined : !fight.hp ? "defeat" : waveCleared || storyCleared ? "victory" :
+      target.wavePack || target.storyPack ? "timeout" : (target.titan || target.night) ? "survived" : !fight.bossHp ? "victory" : "timeout";
     if (towerMinutes) recordTowerMinute(elapsed);
     return { spells, mana, minimum, spent, firstDelay, trace, duration: elapsed, outcome, fight, towerMinutes };
   }
@@ -2142,10 +2159,13 @@ const battleFormulas = (() => {
     if (target.titan || target.clan === "tower" || (target.clan === "boss" && !Number.isFinite(target.receivedHit))) return null;
     const fight = makeFight(build, target);
     if (!fight) return null;
+    return run(build, target, duration, fight, circleMovement(settings));
+  }
+
+  function circleMovement(settings) {
     const avoided = Number.isFinite(settings.avoidedPercent) ? settings.avoidedPercent : circleDefaults.avoidedPercent;
     const inRange = Number.isFinite(settings.inRangePercent) ? settings.inRangePercent : circleDefaults.inRangePercent;
-    const movement = { hitShare: 1 - clamp(avoided, 0, 100) / 100, attackShare: clamp(inRange, 0, 100) / 100 };
-    return run(build, target, duration, fight, movement);
+    return { hitShare: 1 - clamp(avoided, 0, 100) / 100, attackShare: clamp(inRange, 0, 100) / 100 };
   }
 
   function winScenarios(build, target, duration, original, circle) {
@@ -2184,5 +2204,5 @@ const battleFormulas = (() => {
     return result;
   }
 
-  return { normalize, loadout, waveBosses, maxMobCount, waveGroupTarget, inAuraRange, hostileAuraIds, combineAuras, hostileAuraSlow, berserkImpact, echoStats, echoPackets, isPhysicalSpell: id => weaponSpells.has(id), storyTargets, storyApproach, storyIncoming, pvpHealthScale, targetForMode, adventureTarget, arenaTarget, arenaFight, arenaTactics, arenaDefaultTactic, arenaSample, arenaSampleSize, calculate, dungeonSpell, dungeonWeapon, incomingHit, healAmount, overflowMultiplier, singleTargetMode, practiceRun, spellMinute, manaRun, stationaryRun, circlingRun, winScenarios, titanRules, nightRules, nightTarget, clanTarget, clanBuffPercent, clanDamageMultiplier, circleDefaults };
+  return { normalize, loadout, waveBosses, maxMobCount, waveGroupTarget, inAuraRange, hostileAuraIds, combineAuras, hostileAuraSlow, berserkImpact, echoStats, echoPackets, isPhysicalSpell: id => weaponSpells.has(id), storyTargets, storyDuration, storyApproach, storyBossRun, storyIncoming, pvpHealthScale, targetForMode, adventureTarget, arenaTarget, arenaFight, arenaTactics, arenaDefaultTactic, arenaSample, arenaSampleSize, calculate, dungeonSpell, dungeonWeapon, incomingHit, healAmount, overflowMultiplier, singleTargetMode, practiceRun, spellMinute, manaRun, stationaryRun, circlingRun, winScenarios, titanRules, nightRules, nightTarget, clanTarget, clanBuffPercent, clanDamageMultiplier, circleDefaults };
 })();

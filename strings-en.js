@@ -1,4 +1,9 @@
 const slayEnglishStrings = {
+  "На задание даётся 30 минут. Босс рассчитывается на время, оставшееся после зачистки групп.": "Each quest has a 30-minute limit. The boss fight uses the time remaining after the enemy groups are cleared.",
+  "В бой с боссом переходят оставшиеся HP и мана. Перезарядки заклинаний и временные эффекты рассчитываются заново.": "Remaining HP and mana carry into the boss fight. Spell cooldowns and temporary effects restart.",
+  "В сюжете действует общий таймер 30 минут на задание. После зачистки групп у босса остаётся неиспользованное время.": "Story quests share a 30-minute timer across the approach and boss fight. The boss uses the time left after clearing the groups.",
+  "До босса не дошёл.": "Boss not reached.",
+  "Бой с боссом.": "Boss fight.",
   "В сюжете моделируются уклонение и время в радиусе атаки. Маршрут по карте, стягивание мобов «Чёрной дырой», зеркала и воскрешение героя вне модели. Поражение в тесте относится к выбранному сценарию боя.": "Story battles model avoided hits and time in range. Routes across the map, Black Hole’s pull, mirrors and hero revival are outside the model. A defeat applies to the selected test scenario.",
   "В сюжете настройки бега теперь применяются к группам мобов и боссу. Результаты стоя и в движении показаны отдельно.": "Story movement settings now apply to enemy groups and the boss. Results for standing still and moving are shown separately.",
   "Отдельный бой с боссом с полными HP и маной.": "Separate boss fight with full HP and mana.",

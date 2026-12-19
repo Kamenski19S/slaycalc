@@ -1,4 +1,9 @@
 const slayLithuanianStrings = {
+  "На задание даётся 30 минут. Босс рассчитывается на время, оставшееся после зачистки групп.": "Užduočiai skiriama 30 minučių. Kovai su bosu lieka laikas, nepanaudotas įveikiant priešų grupes.",
+  "В бой с боссом переходят оставшиеся HP и мана. Перезарядки заклинаний и временные эффекты рассчитываются заново.": "Į kovą su bosu pereina likusi gyvybė ir mana. Burtų atvėsimo laikai ir laikini poveikiai pradedami skaičiuoti iš naujo.",
+  "В сюжете действует общий таймер 30 минут на задание. После зачистки групп у босса остаётся неиспользованное время.": "Siužeto užduočiai skiriamos 30 minučių, įskaitant priešų grupes ir bosą. Kovai su bosu lieka laikas po grupių įveikimo.",
+  "До босса не дошёл.": "Bosas nepasiektas.",
+  "Бой с боссом.": "Kova su bosu.",
   "В сюжете моделируются уклонение и время в радиусе атаки. Маршрут по карте, стягивание мобов «Чёрной дырой», зеркала и воскрешение героя вне модели. Поражение в тесте относится к выбранному сценарию боя.": "Siužeto kovose modeliuojami išvengti smūgiai ir laikas atakos nuotolyje. Judėjimo maršrutas, „Juodosios skylės“ priešų sutraukimas, veidrodžiai ir veikėjo prisikėlimas nemodeliuojami. Pralaimėjimas taikomas pasirinktam bandymo scenarijui.",
   "В сюжете настройки бега теперь применяются к группам мобов и боссу. Результаты стоя и в движении показаны отдельно.": "Siužeto judėjimo nustatymai dabar taikomi priešų grupėms ir bosui. Rezultatai stovint ir judant rodomi atskirai.",
   "Отдельный бой с боссом с полными HP и маной.": "Atskira kova su bosu turint visą gyvybę ir maną.",

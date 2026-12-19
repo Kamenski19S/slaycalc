@@ -772,7 +772,7 @@ const buildAdvice = (() => {
       const magic = character.magic.map(spell => change.changes.has(spell)
         ? { ...spell, [mode]: change.changes.get(spell) } : spell);
       const candidate = battleFormulas.loadout({ ...character, magic }, mode);
-      const run = battleFormulas.storyApproach(candidate, story.mob, story.time, story.count, story.packs, movement, story.champion);
+      const run = battleFormulas.storyApproach(candidate, story.mob, battleFormulas.storyDuration, story.count, story.packs, movement, story.champion);
       if (run && compareScores(score(run), score(best)) > 0) {
         best = run;
         action = change.action;
