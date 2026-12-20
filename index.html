@@ -20,7 +20,7 @@
   <script defer src="./gear-comparison.js?v=2026.12.16.4"></script>
   <script defer src="./gear-projection.js?v=2026.12.16.7"></script>
   <script defer src="./inventory-view.js?v=2026.12.20.3"></script>
-  <script defer src="./app.js?v=2026.12.20.14"></script>
+  <script defer src="./app.js?v=2026.12.20.15"></script>
 </head>
 <body data-screen="home">
   <div class="splash" id="splash" aria-hidden="true" hidden>
@@ -92,6 +92,19 @@
           <details class="panel fold" id="profile-inventory">
             <summary>Экипировка и инвентарь</summary>
             <p class="analysis-note" id="inventory-status" role="status"></p>
+            <form id="snapshot-import" class="snapshot-import">
+              <input id="snapshot-file" type="file" accept=".json,application/json" hidden>
+              <div class="catalog-actions">
+                <button id="snapshot-pick-file" class="text-button" type="button">Выбрать JSON-файл</button>
+                <button class="text-button" type="submit">Добавить в калькулятор</button>
+              </div>
+              <p id="snapshot-status" class="analysis-note" role="status"></p>
+              <details class="fold">
+                <summary>Вставить экспорт из SlayStats</summary>
+                <label for="snapshot-text">Вставь текст экспорта из SlayStats или выбери JSON-файл этого героя.</label>
+                <textarea id="snapshot-text" rows="3" maxlength="1000000" required spellcheck="false" autocomplete="off"></textarea>
+              </details>
+            </form>
             <button class="text-button" id="inventory-reset" type="button" hidden>Сбросить примерку</button>
             <ul id="inventory-items" class="inventory-slots"></ul>
             <details class="fold">
@@ -100,19 +113,6 @@
                 <input type="checkbox" id="inventory-history"> <span>Показать ранее сохранённые вещи</span>
               </label>
               <p id="inventory-advice" class="analysis-note"></p>
-              <details class="fold">
-                <summary>Вставить экспорт из SlayStats</summary>
-                <form id="snapshot-import" class="snapshot-import">
-                  <label for="snapshot-text">Вставь текст экспорта из SlayStats или выбери JSON-файл этого героя.</label>
-                  <textarea id="snapshot-text" rows="3" maxlength="1000000" required spellcheck="false" autocomplete="off"></textarea>
-                  <input id="snapshot-file" type="file" accept=".json,application/json" hidden>
-                  <div class="catalog-actions">
-                    <button id="snapshot-pick-file" class="text-button" type="button">Выбрать JSON-файл</button>
-                    <button class="text-button" type="submit">Добавить в калькулятор</button>
-                  </div>
-                  <p id="snapshot-status" class="analysis-note" role="status"></p>
-                </form>
-              </details>
             </details>
           </details>
           <section class="panel spell-panel" aria-labelledby="build-title">
@@ -789,7 +789,7 @@
     <div class="section-head screen-help-header">
       <div>
         <h2 id="release-notes-title">Что нового</h2>
-        <small class="app-version" translate="no">v2026.12.20.14</small>
+        <small class="app-version" translate="no">v2026.12.20.15</small>
       </div>
       <form method="dialog"><button class="text-button" type="submit" autofocus>Закрыть</button></form>
     </div>

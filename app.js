@@ -1891,6 +1891,9 @@ function clearSnapshotImport() {
 }
 
 document.querySelector("#snapshot-pick-file").addEventListener("click", () => snapshotFile.click());
+snapshotText.addEventListener("invalid", () => {
+  snapshotText.closest("details").open = true;
+});
 snapshotText.addEventListener("input", () => {
   pendingSnapshotFile = undefined;
   snapshotStatus.textContent = "";
