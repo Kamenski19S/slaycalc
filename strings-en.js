@@ -1,4 +1,11 @@
 const slayEnglishStrings = {
+  "Вставь текст экспорта из SlayStats или выбери JSON-файл этого героя.": "Paste the SlayStats export or choose this character’s JSON file.",
+  "Выбрать JSON-файл": "Choose JSON file",
+  "Читаю JSON-файл…": "Reading the JSON file…",
+  "Выбранный JSON-файл пуст.": "The selected JSON file is empty.",
+  "Файл прочитан. Нажми «Добавить в калькулятор».": "File loaded. Select “Add to calculator.”",
+  "JSON-файл слишком большой для импорта.": "The JSON file is too large to import.",
+  "Не удалось прочитать выбранный JSON-файл.": "Could not read the selected JSON file.",
   "Переживи появление мобов на 1:00 и используй колодцы восстановления, чтобы добить Тень.": "Survive the mobs that appear at 1:00 and use the recovery wells to finish off the Shadow.",
   "На 1:00 появляются мобы. Если герой переживёт их атаку, он сможет добить Тень.": "Mobs arrive at 1:00. If the hero survives their attack, they can finish off the Shadow.",
   "Колодец маны полностью восстанавливает доступную ману героя.": "The mana well fully restores the hero’s available mana.",

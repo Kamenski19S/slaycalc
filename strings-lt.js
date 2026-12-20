@@ -1,4 +1,11 @@
 const slayLithuanianStrings = {
+  "Вставь текст экспорта из SlayStats или выбери JSON-файл этого героя.": "Įklijuok „SlayStats“ eksportą arba pasirink šio veikėjo JSON failą.",
+  "Выбрать JSON-файл": "Pasirinkti JSON failą",
+  "Читаю JSON-файл…": "Skaitomas JSON failas…",
+  "Выбранный JSON-файл пуст.": "Pasirinktas JSON failas tuščias.",
+  "Файл прочитан. Нажми «Добавить в калькулятор».": "Failas nuskaitytas. Paspausk „Pridėti prie skaičiuoklės“.",
+  "JSON-файл слишком большой для импорта.": "JSON failas per didelis importuoti.",
+  "Не удалось прочитать выбранный JSON-файл.": "Nepavyko nuskaityti pasirinkto JSON failo.",
   "Переживи появление мобов на 1:00 и используй колодцы восстановления, чтобы добить Тень.": "Išgyvenk priešų pasirodymą ties 1:00 ir pasinaudok atkūrimo šuliniais, kad įveiktum Šešėlį.",
   "На 1:00 появляются мобы. Если герой переживёт их атаку, он сможет добить Тень.": "Priešai pasirodo ties 1:00. Jei veikėjas išgyvens jų ataką, galės įveikti Šešėlį.",
   "Колодец маны полностью восстанавливает доступную ману героя.": "Manos šulinys visiškai atkuria veikėjo turimą maną.",

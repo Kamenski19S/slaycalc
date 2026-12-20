@@ -1881,11 +1881,48 @@ function rememberProfileSpells(id, character, imported = []) {
 const snapshotForm = document.querySelector("#snapshot-import");
 const snapshotText = document.querySelector("#snapshot-text");
 const snapshotStatus = document.querySelector("#snapshot-status");
+const snapshotFile = document.querySelector("#snapshot-file");
+let pendingSnapshotFile;
 
 function clearSnapshotImport() {
+  pendingSnapshotFile = undefined;
   snapshotForm.reset();
   snapshotStatus.textContent = "";
 }
+
+document.querySelector("#snapshot-pick-file").addEventListener("click", () => snapshotFile.click());
+snapshotText.addEventListener("input", () => {
+  pendingSnapshotFile = undefined;
+  snapshotStatus.textContent = "";
+});
+
+snapshotFile.addEventListener("change", async () => {
+  const file = snapshotFile.files[0];
+  if (!file) return;
+  snapshotFile.value = "";
+  pendingSnapshotFile = file;
+  snapshotStatus.textContent = "Читаю JSON-файл…";
+  try {
+    const limit = snapshotText.maxLength;
+    // UTF-8 needs at most three bytes per UTF-16 code unit. Allow a UTF-8 BOM.
+    if (file.size > limit * 3 + 3) throw new RangeError();
+    const text = await file.text();
+    if (pendingSnapshotFile !== file) return;
+    if (text.length > limit) throw new RangeError();
+    if (!text.trim()) {
+      snapshotStatus.textContent = "Выбранный JSON-файл пуст.";
+      return;
+    }
+    snapshotText.value = text;
+    snapshotStatus.textContent = "Файл прочитан. Нажми «Добавить в калькулятор».";
+  } catch (error) {
+    if (pendingSnapshotFile !== file) return;
+    snapshotStatus.textContent = error instanceof RangeError ?
+      "JSON-файл слишком большой для импорта." : "Не удалось прочитать выбранный JSON-файл.";
+  } finally {
+    if (pendingSnapshotFile === file) pendingSnapshotFile = undefined;
+  }
+});
 
 function readProfileSnapshot(text, activeId, exportedId) {
   const value = JSON.parse(text);
@@ -1913,7 +1950,7 @@ function readProfileSnapshot(text, activeId, exportedId) {
 
 snapshotForm.addEventListener("submit", event => {
   event.preventDefault();
-  if (!overviewProfile || activeLookup) return;
+  if (!overviewProfile || activeLookup || pendingSnapshotFile) return;
   const { id, data } = overviewProfile;
   let imported;
   try {
