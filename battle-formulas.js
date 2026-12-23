@@ -1074,7 +1074,7 @@ const battleFormulas = (() => {
     return skill ? utility(skill, build.combat) : undefined;
   }
 
-  function damageTarget(fight, damage, directBoss = false, targetIndex = 0, magical = false, spell) {
+  function damageTarget(fight, damage, directBoss = false, targetIndex = 0, magical = false, spell, stun = 0) {
     if (fight.nightMobs) {
       const mob = fight.nightMobs[targetIndex];
       if (!mob?.hp) return;
@@ -1097,7 +1097,7 @@ const battleFormulas = (() => {
     }
     if (fight.duelHits) {
       fight.duelHits.push({ damage, canReflect: !directBoss, magical,
-        skill: spell?.skill.id, hitShare: spell ? (spell.hitChance ?? 100) / 100 : 1 });
+        skill: spell?.skill.id, hitShare: spell ? (spell.hitChance ?? 100) / 100 : 1, stun });
       return;
     }
     if (fight.pillarHealth > 0) {
@@ -1348,8 +1348,9 @@ const battleFormulas = (() => {
       if (spell.skill.id === "magic-missile" && now < (mob?.disabledUntil ?? fight.disabledUntil) && spell.stunnedBonus) {
         multiplier *= 1 + spell.stunnedBonus / 100;
       }
+      const stun = event.echo ? 0 : (mob?.champion ? spell.stunElite : target.boss ? spell.stunBoss : spell.stun) ?? 0;
       damageTarget(fight, event.damage * multiplier, false, mob ? fight.nightMobs.indexOf(mob) : 0,
-        !weaponSpells.has(spell.skill.id), spell);
+        !weaponSpells.has(spell.skill.id), spell, stun);
       if (spell.skill.id === "magic-missile" && spell.vuln && !event.echo) {
         const subject = mob ?? fight;
         const previous = now < (subject.vulnerableUntil ?? 0) ? (subject.vulnerability ?? 1) : 1;
@@ -1382,8 +1383,7 @@ const battleFormulas = (() => {
         }
       }
       if (!fight.nightMobs && fight.bossHp <= 0) return;
-      const stun = mob?.champion ? spell.stunElite : target.boss ? spell.stunBoss : spell.stun;
-      if (stun && !event.echo) {
+      if (stun && !fight.duel) {
         if (mob) mob.disabledUntil = Math.max(mob.disabledUntil ?? 0, now + stun);
         else fight.disabledUntil = Math.max(fight.disabledUntil, now + stun);
       }
@@ -2164,7 +2164,7 @@ const battleFormulas = (() => {
         for (const [index, hits] of hitsByFighter.entries()) {
           const attacker = fighters[index];
           const defender = fighters[1 - index];
-          for (const { damage, canReflect, weapon, magical, skill, hitShare, effects } of hits) {
+          for (const { damage, canReflect, weapon, magical, skill, hitShare, effects, stun } of hits) {
             if (!(defender.fight.hp > 0)) break;
             const before = defender.fight.hp;
             const weaken = now < attacker.fight.weakenedUntil ? attacker.fight.weakenedShare : 1;
@@ -2182,6 +2182,7 @@ const battleFormulas = (() => {
               const doubleChance = weapon ? nonnegative(attacker.build.combat.doubleStrikeChance) : 0;
               if (doubleChance) scaledDamage *= (random(channel + ":double") < doubleChance ? 2 : 1) / (1 + doubleChance);
             }
+            if (stun > 0) attacker.fight.disabledUntil = Math.max(attacker.fight.disabledUntil, now + stun);
             const hit = scaledDamage * weaken * (counter ? 1 : escalation);
             const blocked = defender.fight.blocked;
             mana[1 - index] = resolveEnemyHit(defender.fight, defender.build, defender.target, now,
@@ -2191,7 +2192,7 @@ const battleFormulas = (() => {
             attacker.fight.damageDealt += dealt;
             if (record && (now < 10 || defender.fight.hp === 0)) attacker.fight.duel.journal.push({
               time: now, type: "hit", skill, effects, damage: Math.max(0, dealt),
-              blocked: defender.fight.blocked - blocked, crit, fatal: defender.fight.hp === 0,
+              blocked: defender.fight.blocked - blocked, crit, stun, fatal: defender.fight.hp === 0,
               noShield: defender.fight.noShieldAtDeath,
             });
             if (weapon && attacker.fight.hp > 0) applyHealing(attacker.fight, dealt * nonnegative(attacker.build.combat.lifeStealRatio));

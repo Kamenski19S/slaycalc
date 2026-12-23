@@ -2561,6 +2561,7 @@ function renderArenaJournal(replay, entries, duel) {
       : event.type === "mana" ? "«" + title + "» ждёт ману"
       : [title, event.crit ? "крит" : "", event.damage ? "−" + compactNumber.format(event.damage) + " HP" : "",
         event.blocked ? "щит поглотил " + compactNumber.format(event.blocked) : "",
+        event.stun ? "Оглушение · " + number.format(event.stun) + " с" : "",
         event.fatal ? "решающий удар" : "", event.noShield ? "цель без щита" : ""].filter(Boolean).join(" · ");
     const line = number.format(event.time) + " с · " + entries[event.index].name + " · " + text;
     if (event.fatal) journal.append(makeElement("p", line, "analysis-note"));
