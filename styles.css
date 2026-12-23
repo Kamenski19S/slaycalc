@@ -502,8 +502,6 @@ body:has(#profile:not([hidden])) #home .screen-heading p { display: none; }
 }
 .duel-replay > details { grid-column: 1 / -1; }
 .arena-journal {
-  max-height: 13rem;
-  overflow: auto;
   padding-inline-start: 1.15rem;
 }
 .arena-journal li {

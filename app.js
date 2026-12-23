@@ -2562,7 +2562,9 @@ function renderArenaJournal(replay, entries, duel) {
       : [title, event.crit ? "крит" : "", event.damage ? "−" + compactNumber.format(event.damage) + " HP" : "",
         event.blocked ? "щит поглотил " + compactNumber.format(event.blocked) : "",
         event.fatal ? "решающий удар" : "", event.noShield ? "цель без щита" : ""].filter(Boolean).join(" · ");
-    list.append(makeElement("li", number.format(event.time) + " с · " + entries[event.index].name + " · " + text));
+    const line = number.format(event.time) + " с · " + entries[event.index].name + " · " + text;
+    if (event.fatal) journal.append(makeElement("p", line, "analysis-note"));
+    else list.append(makeElement("li", line));
   }
   journal.append(list);
   replay.append(journal);
