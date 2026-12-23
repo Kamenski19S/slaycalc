@@ -300,7 +300,16 @@ const buildAdvice = (() => {
     return [current, preview].filter(Boolean).map(option => option.action + " " + fieldOutcome(option.run, result, target));
   }
 
+  const protectedArenaProfiles = new Set(["524955666", "1200589114"]);
+
+  function arenaAdviceAvailable(entries, index) {
+    const opponent = entries[1 - index];
+    return Boolean(opponent) && ![opponent.id, opponent.profileId].some(id =>
+      protectedArenaProfiles.has(String(id ?? "").replace(/^0+(?=\d)/, "")));
+  }
+
   async function arenaAdvice(entries, scenarios, index, isCurrent) {
+    if (!arenaAdviceAvailable(entries, index)) return [];
     const { character } = entries[index];
     const mode = "pvpSlot";
     const magic = Array.isArray(character.magic) ? character.magic : [];
@@ -907,5 +916,5 @@ const buildAdvice = (() => {
     return [...intro, ...advice];
   }
 
-  return { get, arenaAdvice };
+  return { get, arenaAdvice, arenaAdviceAvailable };
 })();

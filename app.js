@@ -2110,6 +2110,7 @@ lookup.addEventListener("submit", event => {
 });
 
 const arenaEntries = new Map();
+const arenaAdviceUnavailable = "Автоматический подбор против этого профиля выключен.";
 
 const arenaTacticInputs = ["arena-first-tactic", "arena-second-tactic"].map(id => document.getElementById(id));
 let arenaVersion = 0;
@@ -2630,7 +2631,8 @@ function renderArenaSeries(panel, entries, drafts, builds, samples, original, ve
       button.disabled = false;
     }
   });
-  block.append(button, output);
+  if (buildAdvice.arenaAdviceAvailable(entries, hero)) block.append(button, output);
+  else block.append(makeElement("p", arenaAdviceUnavailable, "analysis-note"));
 
   const total = samples.reduce((sum, sample) => sum + sample.count, 0);
   const sum = key => samples.reduce((value, sample) => value + sample[key][hero], 0);
@@ -2874,7 +2876,7 @@ for (const form of document.querySelectorAll("[data-fighter]")) {
       metricsList.className = "metrics headline";
       metricsList.append(...metricCards({ cp: "Боевая мощь", maxHp: "Здоровье", maxMp: "Мана" }, character.combat));
       card.append(makeElement("h3", name), metricsList);
-      arenaEntries.set(input.id, { id, character, name });
+      arenaEntries.set(input.id, { id, profileId: data.user?.id, character, name });
       renderArenaComparison();
       message.textContent = "";
     } catch (error) {
@@ -3100,14 +3102,16 @@ function compareConfiguredLoadouts(character, mode, original, draft, { wave, spe
       const wins = samples.map(runs => runs.reduce((sum, run) => sum + run.wins[own], 0));
       const losses = samples.map(runs => runs.reduce((sum, run) => sum + run.wins[1 - own], 0));
       const total = count * tacticPairs.length;
+      const canSuggest = buildAdvice.arenaAdviceAvailable(entries, own);
       return { title: "Арена · " + entries[1 - own].name, message: "Победы " + wins.join(" → ") + " из " + total +
-        ". Поражения " + losses.join(" → ") + " из " + total + ". Взяты тактики, число боёв и задержка щита из «Симуляции».",
-        suggest: async isCurrent => {
+        ". Поражения " + losses.join(" → ") + " из " + total + ". Взяты тактики, число боёв и задержка щита из «Симуляции»." +
+        (canSuggest ? "" : " " + arenaAdviceUnavailable),
+        suggest: canSuggest ? async isCurrent => {
           const fighters = entries.map((entry, index) => index === own ? { ...entry, character: { ...character, magic: draft } } : entry);
           const choices = await buildAdvice.arenaAdvice(fighters, samples[1], own, isCurrent);
           return choices.map(({ action, metrics, improved }) => (improved ? "" : "Для сравнения. ") +
             action + " " + metrics.map(([label, value]) => label + " " + value).join(" · "));
-        } };
+        } : undefined };
     }
     if (spellId) return { title, message: "Загрузи своего героя и соперника во вкладке «Симуляция»." };
   }

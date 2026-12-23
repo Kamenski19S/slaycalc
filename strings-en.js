@@ -1,4 +1,5 @@
 const slayEnglishStrings = {
+  "Автоматический подбор против этого профиля выключен.": "Automatic build suggestions are disabled against this profile.",
   "Вставь текст экспорта из SlayStats или выбери JSON-файл этого героя.": "Paste the SlayStats export or choose this character’s JSON file.",
   "Выбрать JSON-файл": "Choose JSON file",
   "Читаю JSON-файл…": "Reading the JSON file…",
