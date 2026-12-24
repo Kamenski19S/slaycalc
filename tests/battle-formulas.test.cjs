@@ -438,9 +438,50 @@ test("Magic Missile mastery applies vulnerability after its hit and extends stun
   const magic = [{ id: "magic-missile", level: 20, mastery: [0, 0, 2, 0, 0, 0], clanBossSlot: 1 }];
   const b = formulas.loadout({ combat: { ...combat, manaPerSecond: 10000 }, magic }, "clanBossSlot");
   const enemy = { ...target, boss: true, clan: "boss", health: 1e9, attackInterval: 1, receivedHit: 0 };
-  const result = formulas.stationaryRun(b, enemy, .1);
+  const beforeImpact = formulas.stationaryRun(b, enemy, .4);
+  assert.equal(beforeImpact.fight.vulnerableUntil, 0);
+  const result = formulas.stationaryRun(b, enemy, .6);
   assert.ok(Math.abs(result.fight.vulnerability - 1.14) < 1e-10);
   assert.ok(result.fight.vulnerableUntil >= 1);
+});
+
+test("PvP normal attacks do not inherit Cleave's spell multiplier", () => {
+  const ordinary = formulas.dungeonWeapon(build, target);
+  const pvp = formulas.dungeonWeapon(build, { ...target, pvp: true });
+  assert.ok(Math.abs(pvp / ordinary - .025) < 1e-10);
+});
+
+const arenaFixture = (magic = []) => formulas.loadout({
+  combat: { ...combat, maxHp: 1e9, maxMp: 1e9, manaPerSecond: 1e9,
+    cooldownReduction: .6, magicPower: 100, attackRangeMultiplier: 10 },
+  magic,
+}, "pvpSlot");
+
+test("PvP Magic Missile has flight time and cannot refresh a running stun", () => {
+  const attacker = arenaFixture([{ id: "magic-missile", level: 20,
+    evolution: "e2", pvpSlot: 1 }]);
+  const result = formulas.arenaFight([attacker, arenaFixture()], {
+    tactics: ["APPROACH", "APPROACH"], limit: 2, escalate: false,
+  });
+  const hits = result.sides[0].journal.filter(event =>
+    event.type === "hit" && event.skill === "magic-missile");
+  assert.equal(hits.length, 3);
+  assert.ok(hits[0].time >= .48 && hits[0].time < .5);
+  assert.equal(hits[0].stun, 1);
+  assert.ok(hits[1].time < hits[0].time + hits[0].stun);
+  assert.equal(hits[1].stun, 0);
+  assert.equal(hits[2].stun, 1);
+});
+
+test("PvP Curse increases actual normal attack damage", () => {
+  const run = magic => formulas.arenaFight([arenaFixture(magic), arenaFixture()], {
+    tactics: ["APPROACH", "APPROACH"], limit: .5, escalate: false,
+  }).sides[0].journal.find(event => event.type === "hit" && !event.skill).damage;
+  const skill = { id: "curse", level: 20, pvpSlot: 1 };
+  const b = arenaFixture([skill]);
+  const curse = formulas.calculate(formulas.normalize(skill), b,
+    formulas.arenaTarget(arenaFixture(), b));
+  assert.ok(Math.abs(run([skill]) / run([]) - (1 + curse.vuln / 100)) < 1e-7);
 });
 
 test("Slowness Aura reduces attack cadence against a clan tower guardian", () => {

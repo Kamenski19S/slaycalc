@@ -528,7 +528,7 @@ const battleFormulas = (() => {
     return { critChance, critMultiplier };
   }
 
-  function hitValue(skill, build, target, coefficient) {
+  function hitValue(skill, build, target, coefficient, basicAttack = false) {
     if (!Number.isFinite(coefficient)) return undefined;
     const combat = build.combat;
     const physical = weaponSpells.has(skill.id);
@@ -545,7 +545,7 @@ const battleFormulas = (() => {
     const mitigation = .95 * defense / Math.max(1, defense + Math.max(1, power));
     const { critChance, critMultiplier } = criticalStats(build, target);
     const boss = target.boss ? (combat.bossDamageMultiplier ?? 1) * build.boss : 1;
-    const versus = target.pvp ? arenaRules.outgoingDamage * (target.champions
+    const versus = target.pvp ? arenaRules.outgoingDamage * (basicAttack ? 1 : target.champions
       ? (skill.id === "reflection" ? .8 : 1) : (duelCoefficients[skill.id] ?? 1)) : 1;
     const averageCrit = 1 + critChance * (critMultiplier - 1);
     return raw * coefficient * (1 - mitigation) * (1 - nonnegative(target.absorptionRatio)) *
@@ -917,7 +917,10 @@ const battleFormulas = (() => {
         plan.push({ delay: delay + index * interval, damage: amount * boost });
       }
     };
-    if (id === "meteor") {
+    if (id === "magic-missile") {
+      // The client projectile reaches its target after 0.48 s; it is not instant.
+      pulse(hit, 1, 0, .48);
+    } else if (id === "meteor") {
       const delay = Math.max(.2, 1.2 - .15 * ranks[2] + (ranks[1] ? .5 : 0));
       pulse(hit, evolution === 1 ? 3 : 1, 1, delay);
       pulse(dotHit, 5, 1, delay + 1);
@@ -1014,7 +1017,7 @@ const battleFormulas = (() => {
         add(extraHit * Math.min(neighbors, 3), (plan[0]?.delay ?? 0) + 2);
       }
     } else if (neighbors && id === "magic-missile") {
-      if (evolution === 0 || evolution === 2) add(extraHit * Math.min(neighbors, evolution === 0 ? 2 : 1), 0);
+      if (evolution === 0 || evolution === 2) add(extraHit * Math.min(neighbors, evolution === 0 ? 2 : 1), .48);
     } else if (neighbors && id === "arcane-beam" && chainHit > 0) {
       // Prism (e2) creates three beams; it cannot hit more than two secondary targets.
       const beamTargets = evolution === 1 ? Math.min(targets, 3) : targets;
@@ -1046,7 +1049,7 @@ const battleFormulas = (() => {
     const skill = normalize({ id: "cleave-splash", level: 1 });
     const dodge = nonnegative(target.dodgeRating);
     const accuracy = 1 - .5 * dodge / Math.max(1, dodge + 1.5 * nonnegative(build.combat.hitRating));
-    return (hitValue(skill, build, target, 1) ?? 0) * accuracy *
+    return (hitValue(skill, build, target, 1, true) ?? 0) * accuracy *
       (1 + nonnegative(build.combat.doubleStrikeChance));
   }
 
@@ -1286,6 +1289,13 @@ const battleFormulas = (() => {
     }
   }
 
+  function targetDebuffMultiplier(fight, now, auraVulnerability = 1) {
+    let multiplier = now < fight.vulnerableUntil ? fight.vulnerability : 1;
+    if (now < fight.blackHoleUntil) multiplier *= fight.blackHoleVulnerability;
+    if (now < fight.curseUntil) multiplier *= Math.max(fight.curseMultiplier, auraVulnerability) / auraVulnerability;
+    return multiplier;
+  }
+
   function applyTargetEvents(fight, step, now, target) {
     const events = fight.events[step] ?? [];
     delete fight.events[step];
@@ -1330,12 +1340,7 @@ const battleFormulas = (() => {
         continue;
       }
       const { spell } = event;
-      let multiplier = now < fight.vulnerableUntil ? fight.vulnerability : 1;
-      if (now < fight.blackHoleUntil) multiplier *= fight.blackHoleVulnerability;
-      if (now < fight.curseUntil) {
-        const baseAura = spell.auraVulnerability;
-        multiplier *= Math.max(fight.curseMultiplier, baseAura) / baseAura;
-      }
+      let multiplier = targetDebuffMultiplier(fight, now, spell.auraVulnerability);
       const mob = event.mob;
       if (fight.nightMobs && !mob?.hp) continue;
       if (mob && now < mob.vulnerableUntil) multiplier *= mob.vulnerability;
@@ -1869,7 +1874,7 @@ const battleFormulas = (() => {
     const weapon = normalize({ id: "cleave-splash", level: 1 });
     let battleTarget = target;
     let duelAurasInRange = true;
-    let weaponHit = fight ? hitValue(weapon, build, target, 1) : 0;
+    let weaponHit = fight ? hitValue(weapon, build, target, 1, true) : 0;
     if (fight) {
       fight.echo = echoStats(build);
       if (target.clan || target.titan) {
@@ -1918,7 +1923,7 @@ const battleFormulas = (() => {
         clanRespawn(fight, target, now);
         if (fight.towerEnemy && battleTarget !== fight.towerEnemy) {
           battleTarget = fight.towerEnemy;
-          weaponHit = hitValue(weapon, build, battleTarget, 1);
+          weaponHit = hitValue(weapon, build, battleTarget, 1, true);
           for (const spell of spells) {
             Object.assign(spell, calculate(spell.skill, build, battleTarget));
             spell.plan = hitPlan(spell);
@@ -1947,7 +1952,7 @@ const battleFormulas = (() => {
         if (inAura !== duelAurasInRange) {
           duelAurasInRange = inAura;
           Object.assign(battleTarget, arenaTarget(duel.foeBuild, build, { distance: duel.spacing.distance }));
-          weaponHit = hitValue(weapon, build, battleTarget, 1);
+          weaponHit = hitValue(weapon, build, battleTarget, 1, true);
           for (const spell of spells) {
             Object.assign(spell, calculate(spell.skill, build, battleTarget));
             spell.plan = hitPlan(spell);
@@ -1986,7 +1991,8 @@ const battleFormulas = (() => {
         if (weaponReady && weaponHit > 0) {
           const dodge = nonnegative(battleTarget.dodgeRating);
           const weaponChance = 1 - .5 * dodge / Math.max(1, dodge + 1.5 * nonnegative(build.combat.hitRating));
-          const damage = weaponHit * weaponChance * (1 + nonnegative(build.combat.doubleStrikeChance));
+          const damage = weaponHit * weaponChance * (1 + nonnegative(build.combat.doubleStrikeChance)) *
+            (fight.duel ? targetDebuffMultiplier(fight, now, auraVulnerability) : 1);
           if (fight.duelHits) {
             fight.duelHits.push({ damage, canReflect: true, weapon: true, hitShare: weaponChance,
               effects: "Обычная атака" });
@@ -2182,7 +2188,9 @@ const battleFormulas = (() => {
               const doubleChance = weapon ? nonnegative(attacker.build.combat.doubleStrikeChance) : 0;
               if (doubleChance) scaledDamage *= (random(channel + ":double") < doubleChance ? 2 : 1) / (1 + doubleChance);
             }
-            if (stun > 0) attacker.fight.disabledUntil = Math.max(attacker.fight.disabledUntil, now + stun);
+            // Magic Missile cannot refresh an existing stun (client Ko callback).
+            const appliedStun = stun > 0 && (skill !== "magic-missile" || now >= attacker.fight.disabledUntil) ? stun : 0;
+            if (appliedStun > 0) attacker.fight.disabledUntil = Math.max(attacker.fight.disabledUntil, now + appliedStun);
             const hit = scaledDamage * weaken * (counter ? 1 : escalation);
             const blocked = defender.fight.blocked;
             mana[1 - index] = resolveEnemyHit(defender.fight, defender.build, defender.target, now,
@@ -2192,7 +2200,7 @@ const battleFormulas = (() => {
             attacker.fight.damageDealt += dealt;
             if (record && (now < 10 || defender.fight.hp === 0)) attacker.fight.duel.journal.push({
               time: now, type: "hit", skill, effects, damage: Math.max(0, dealt),
-              blocked: defender.fight.blocked - blocked, crit, stun, fatal: defender.fight.hp === 0,
+              blocked: defender.fight.blocked - blocked, crit, stun: appliedStun, fatal: defender.fight.hp === 0,
               noShield: defender.fight.noShieldAtDeath,
             });
             if (weapon && attacker.fight.hp > 0) applyHealing(attacker.fight, dealt * nonnegative(attacker.build.combat.lifeStealRatio));
