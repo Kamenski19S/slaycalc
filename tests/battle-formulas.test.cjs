@@ -43,6 +43,84 @@ const target = {
   luck: 1,
 };
 
+test("December 24 shield nerf applies exactly once at every level and evolution", () => {
+  for (const id of ["magic-shield", "emergency-barrier"]) {
+    for (const level of [1, 8, 20]) {
+      for (const mastery of [[], [2, 1, 2, 1, 2, 1]]) {
+        for (const evolution of [undefined, "e1", "e2", "e3"]) {
+          if (evolution && level !== 20) continue;
+          const skill = formulas.normalize({ id, level, mastery, evolution });
+          const growth = 1 + .03 * (level - 1);
+          const strength = 1 + .1 * skill.ranks[0];
+          const oldShield = id === "magic-shield"
+            ? (.068 * combat.maxHp + 2 * combat.magicPower) * growth * strength *
+              (skill.ranks[1] ? 1.25 : 1) * ([1.5, .8, .75][skill.evolution] ?? 1)
+            : (.1 * combat.maxHp + 3 * combat.magicPower) * growth * strength *
+              ([1.8, .65][skill.evolution] ?? 1);
+          for (const enemy of [target, { ...target, pvp: true }]) {
+            const result = formulas.calculate(skill, build, enemy);
+            assert.ok(Math.abs(result.shield / oldShield - .9) < 1e-12,
+              `${id} level ${level} evolution ${evolution} must retain 90%`);
+          }
+        }
+      }
+    }
+  }
+});
+
+test("Offline reference previews apply the shield nerf to base, next and level 20", () => {
+  const catalog = vm.runInContext("spellCatalog", context);
+  const before = {
+    "magic-shield": [2156442.986, 2206207.055, 2604319.606],
+    "emergency-barrier": [3158231.005, 3232834.887, 3904269.825],
+  };
+  for (const [id, values] of Object.entries(before)) {
+    const spell = catalog.find(entry => entry.id === id);
+    for (const [index, preview] of [spell.base, spell.next, spell.at20].entries()) {
+      assert.ok(Math.abs(preview.shield / values[index] - .9) < 1e-12);
+    }
+  }
+});
+
+test("Profile-backed spell cards replace the reference shield without a second nerf", () => {
+  const calculatorSource = fs.readFileSync(path.join(__dirname, "..", "spell-calculator.js"), "utf8");
+  // Load only the calculator's pure preview section, before DOM initialization.
+  const previewSource = calculatorSource.slice(0, calculatorSource.indexOf("  const select =")) +
+    "let calculation; return { evaluate, setCalculation(value) { calculation = value; } }; })();" +
+    "this.previewCalculator = spellCalculator;";
+  vm.runInContext(previewSource, context);
+  const preview = context.previewCalculator;
+  const catalog = vm.runInContext("spellCatalog", context);
+  for (const id of ["magic-shield", "emergency-barrier"]) {
+    const spell = catalog.find(entry => entry.id === id);
+    const ranks = [2, 1, 0, 0, 0, 0];
+    preview.setCalculation(undefined);
+    const reference = preview.evaluate(spell, spell.level, ranks, -1);
+    const masteryMultiplier = id === "magic-shield" ? 1.5 : 1.2;
+    assert.ok(Math.abs(reference.shield / spell.base.shield - masteryMultiplier) < 1e-12);
+    preview.setCalculation({ build, target });
+    const card = preview.evaluate(spell, 20, ranks, 0);
+    const live = formulas.calculate({ id, level: 20, ranks, evolution: 0 }, build, target);
+    assert.equal(card.shield, live.shield);
+  }
+});
+
+test("Magic Shield combat absorption uses the reduced durability", () => {
+  const b = formulas.loadout({ combat: { ...combat, manaPerSecond: 0, damage: 0 },
+    magic: [{ id: "magic-shield", level: 1, clanBossSlot: 1 }] }, "clanBossSlot");
+  const enemy = { ...target, boss: true, clan: "boss", health: 1e9, attackInterval: 1, receivedHit: 8000 };
+  const result = formulas.stationaryRun(b, enemy, .5);
+  assert.ok(Math.abs(result.fight.blocked - (.068 * combat.maxHp + 2 * combat.magicPower) * .9) < 1e-8);
+});
+
+test("Emergency Barrier combat activation uses the reduced durability", () => {
+  const b = formulas.loadout({ combat: { ...combat, manaPerSecond: 0, damage: 0 },
+    magic: [{ id: "emergency-barrier", level: 1, clanBossSlot: 1 }] }, "clanBossSlot");
+  const enemy = { ...target, boss: true, clan: "boss", health: 1e9, attackInterval: 1, receivedHit: 8000 };
+  const result = formulas.stationaryRun(b, enemy, 1.5);
+  assert.ok(Math.abs(result.fight.blocked - (.1 * combat.maxHp + 3 * combat.magicPower) * .9) < 1e-8);
+});
+
 function cast(id, mastery = [], evolution, targets = 1) {
   const skill = formulas.normalize({
     id,
@@ -503,3 +581,4 @@ test("the minute benchmark includes overlapping casts but stops at 60 seconds", 
   assert.equal(result.practiceDamage, expectedDamage);
   assert.ok(formulas.spellMinute(hole, loadout, enemy, 10).practiceDamage > result.practiceDamage);
 });
+

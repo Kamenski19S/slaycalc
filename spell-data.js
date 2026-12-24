@@ -1,5 +1,9 @@
 "use strict";
 
+// Balance reported on 24 December 2026: both shields retain 90% durability.
+// Apply once to reference previews and once in the independent live formula.
+const spellShieldBalance = Object.freeze({ "magic-shield": .9, "emergency-barrier": .9 });
+
 // Reference values come from the supplied in-game previews for wave 16107.
 // Values are stored before mastery unless a card explicitly notes otherwise.
 const spellCatalog = (() => {
@@ -8,8 +12,14 @@ const spellCatalog = (() => {
   const set = (key, ...values) => ({ key, method: "set", values });
   const derive = (key, from, ...values) => ({ key, from, method: "derive", values });
   const node = (name, description, ...effects) => ({ name, description, effects });
-  const spell = (id, name, kind, tier, level, base, at20, mastery, evolutions, details = {}) =>
-    ({ id, name, kind, tier, level, base, at20, mastery, evolutions, ...details });
+  const spell = (id, name, kind, tier, level, base, at20, mastery, evolutions, details = {}) => {
+    const result = { id, name, kind, tier, level, base, at20, mastery, evolutions, ...details };
+    const factor = spellShieldBalance[id];
+    if (factor) for (const preview of [result.base, result.at20, result.next]) {
+      if (Number.isFinite(preview?.shield)) preview.shield *= factor;
+    }
+    return result;
+  };
   const saveMana = name => node(name, "−8% стоимости за ранг", scale("mana", .92, .84));
   const saveReserve = name => node(name, "−2 п.п. резерва за ранг", add("reserve", -2, -4));
   const reserve = (name, saving) => node(name, "Резерв маны −" + saving + " п.п.", add("reserve", -saving));
@@ -413,3 +423,4 @@ const spellCatalog = (() => {
       ],{example:[0,0,2,1,0,0],next:{hit:2517880.536,cd:6.336},manaFormula:power(115,.42)}),
   ];
 })();
+
