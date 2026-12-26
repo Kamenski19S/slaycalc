@@ -1,4 +1,5 @@
 const slayEnglishStrings = {
+  "Возвращена прежняя прочность Магического щита и Аварийного барьера в карточках, примерке и симуляциях.": "Magic Shield and Emergency Barrier durability has been restored in spell cards, build previews and simulations.",
   "Автоматический подбор против этого профиля выключен.": "Automatic build suggestions are disabled against this profile.",
   "Вставь текст экспорта из SlayStats или выбери JSON-файл этого героя.": "Paste the SlayStats export or choose this character’s JSON file.",
   "Выбрать JSON-файл": "Choose JSON file",

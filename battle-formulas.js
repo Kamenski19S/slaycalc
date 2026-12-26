@@ -664,7 +664,7 @@ const battleFormulas = (() => {
       case "minor-heal": return healStats(skill, maxHp);
       case "magic-shield": return {
         shield: (.068 * maxHp + 2 * magicPower) * growth * (1 + .1 * a) * (b ? 1.25 : 1) *
-          expect(evolution, [1.5, .8, .75]) * spellShieldBalance[id],
+          expect(evolution, [1.5, .8, .75]),
         duration: (8 + c) * (1 + .1 * a),
       };
       case "reflection": {
@@ -710,7 +710,7 @@ const battleFormulas = (() => {
       case "emergency-barrier": return {
         threshold: 35 + (f ? 5 : 0) + (evolution === 0 ? -10 : evolution === 1 ? 10 : 0),
         icd: (25 - 2 * e) * recoveryLevel(level) * expect(evolution, [1.4, .6, 1]),
-        shield: (.1 * maxHp + 3 * magicPower) * growth * (1 + .1 * a) * expect(evolution, [1.8, .65]) * spellShieldBalance[id],
+        shield: (.1 * maxHp + 3 * magicPower) * growth * (1 + .1 * a) * expect(evolution, [1.8, .65]),
       };
       case "black-hole": {
         const radius = 3.5 * (1 + .15 * c) * expect(evolution, [1.6, .75], 1);

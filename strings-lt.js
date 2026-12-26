@@ -1,4 +1,5 @@
 const slayLithuanianStrings = {
+  "Возвращена прежняя прочность Магического щита и Аварийного барьера в карточках, примерке и симуляциях.": "Magiškojo skydo ir avarinio barjero stiprumas atkurtas burtų kortelėse, komplektacijų peržiūroje ir simuliacijose.",
   "Автоматический подбор против этого профиля выключен.": "Automatinės komplektacijos rekomendacijos prieš šį profilį išjungtos.",
   "Вставь текст экспорта из SlayStats или выбери JSON-файл этого героя.": "Įklijuok „SlayStats“ eksportą arba pasirink šio veikėjo JSON failą.",
   "Выбрать JSON-файл": "Pasirinkti JSON failą",
