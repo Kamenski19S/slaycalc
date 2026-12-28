@@ -72,7 +72,7 @@ createServer(async (request, response) => {
   if (origin && origin !== siteOrigin) return reply(403, { error: "origin_not_allowed" });
   if (request.method !== "GET") return reply(405, { error: "method_not_allowed" });
   if (request.url === "/") return reply(200, { status: "ready" });
-  const match = /^\/profile\/([1-9]\d{0,19})$/.exec(request.url);
+  const match = /^\/profile\/([1-9]\d{0,19}|u_[0-9a-fA-F]{32})$/.exec(request.url);
   if (!match) return reply(404, { error: "route_not_found" });
 
   try {
