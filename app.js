@@ -609,6 +609,8 @@ const buildViews = [...document.querySelectorAll("[data-build-view]")];
 const rotationSummary = document.querySelector("#rotation-summary");
 const rotationOutcome = document.querySelector("#rotation-outcome");
 const rotationMana = document.querySelector("#rotation-mana");
+const rotationAdvice = document.querySelector("#rotation-advice");
+const minuteChecks = new WeakMap();
 const rotationGroupNote = document.querySelector("#rotation-group-note");
 const rotationRows = document.querySelector("#rotation-rows");
 let groupSize = 1;
@@ -645,7 +647,7 @@ for (const choice of rotationTargets) {
       invalidateScenarioComparisons();
       const calculation = getCalculation();
       renderRotation(calculation);
-      if (mode.value === "slot") renderAnalysis(calculation);
+      renderAnalysis(calculation);
     }
   });
 }
@@ -663,17 +665,41 @@ const spellRoles = {
   "arcane-echo": "Пассивно · повтор",
 };
 
+function minuteCheck(calculation) {
+  if (!calculation) return undefined;
+  if (minuteChecks.has(calculation)) return minuteChecks.get(calculation);
+  const { build, target } = calculation;
+  const count = battleFormulas.singleTargetMode(build.mode) ? 1 : target.frontier ? frontierGroupSize : groupSize;
+  const result = battleFormulas.practiceRun(build, target, count, 60);
+  const unsupported = result ? build.skills.filter(skill => !spellCalculator.find(skill.id) &&
+    !result.spells.some(spell => spell.skill.slot === skill.slot)).map(skill => spellTitle(skill)) : [];
+  const check = { count, result, unsupported };
+  minuteChecks.set(calculation, check);
+  return check;
+}
+
+function minuteManaAdvice(calculation, check) {
+  if (!check?.result?.firstDelay) return "";
+  if (check.advice !== undefined) return check.advice;
+  const { result, count } = check;
+  const character = calculation.character ?? combatCharacter;
+  check.advice = buildAdvice.manaAdvice({
+    character, calculation: { ...calculation, practiceTargets: count }, result, seconds: 60,
+  });
+  return check.advice;
+}
+
 function renderRotation(calculation) {
   renderSpellMinutes(calculation);
   if (!calculation || rotationPanel.hidden) return;
   const { build, target } = calculation;
   const solo = battleFormulas.singleTargetMode(build.mode);
-  const count = solo ? 1 : target.frontier ? frontierGroupSize : groupSize;
+  const check = minuteCheck(calculation);
+  const { count, result: estimate } = check;
   for (const choice of rotationTargets) {
     choice.disabled = solo && Number(choice.dataset.targets) > 1;
     choice.setAttribute("aria-pressed", String(Number(choice.dataset.targets) === count));
   }
-  const estimate = battleFormulas.practiceRun(build, target, count);
   const casts = new Map(estimate?.spells.map(spell => [spell.skill.slot, spell]));
   const total = estimate?.totalDamage ?? estimate?.spells.reduce((sum, spell) => sum + spell.practiceDamage, 0);
   const delay = estimate?.firstDelay;
@@ -689,6 +715,11 @@ function renderRotation(calculation) {
     rotationMana.textContent = "Старт " + compactNumber.format(build.usableMana) +
       " · Восстановилось " + compactNumber.format(restored) + " · Осталось " + compactNumber.format(estimate.mana);
   }
+  rotationAdvice.hidden = !delay && !check.unsupported.length;
+  rotationAdvice.textContent = (delay ? "Первым ждало: " + spellTitle({ id: delay.skill }) +
+    " · не хватило " + number.format(Math.ceil(delay.needed)) + " маны. " +
+    minuteManaAdvice(calculation, check) : "") + (check.unsupported.length ?
+    " Не учтены неизвестные заклинания: " + check.unsupported.join(", ") + "." : "");
   rotationGroupNote.hidden = count === 1 && !target.frontier && !target.champions && target.clan !== "boss";
   rotationGroupNote.textContent = target.clan === "boss"
     ? "Оценка за 60 с: обычные атаки и эффекты заклинаний включены. Без ответных ударов и ограничения по HP; урон обычных атак входит в итог, но не в строки заклинаний."
@@ -800,7 +831,7 @@ function getCalculation() {
   const label = modes[key] + (target.waveBoss ? " · " + target.waveBoss.title : "") + (target.clan
     ? (target.clan === "tower" ? " · этаж " + number.format(target.clanFloor) : Number.isFinite(target.clanBossLevel) ? " · уровень " + number.format(target.clanBossLevel) : "") + clanLabel : qualifier);
   const movement = selectedMovement.get(key) ?? battleFormulas.circleDefaults;
-  return { build, target, label, baseTarget, custom, movement, frontierGroupSize };
+  return { build, target, label, baseTarget, custom, movement, frontierGroupSize, character: championsCharacter ?? combatCharacter };
 }
 
 const scenarioForm = document.querySelector("#analysis-scenario");
@@ -1440,6 +1471,9 @@ adviceDialog.addEventListener("click", event => {
 });
 
 function renderAnalysis(calculation) {
+  // The 60-second rotation and selected combat scenario are different tests.
+  const minuteCalculation = calculation;
+  const minute = minuteCheck(calculation);
   const storyMode = calculation?.build.mode === "storySlot";
   const waveTest = calculation?.build.mode === "slot";
   if (waveTest && groupSize > 1) {
@@ -1492,7 +1526,8 @@ function renderAnalysis(calculation) {
   const match = calculation?.target.champions && championsMatch?.id === profile.dataset.id ? championsMatch : undefined;
   championsAdvice.disabled = !match;
   adviceContext = (storyMode || result) ? {
-    character: { ...combatCharacter, magic }, calculation, seconds, circling, result,
+    character: { ...(calculation.character ?? combatCharacter), magic: calculation.character?.magic ?? magic },
+    calculation: { ...calculation, practiceTargets: frontier ? frontierGroupSize : calculation.target.wavePack ? groupSize : 1 }, seconds, circling, result,
     alternative: circling ? standing : circle, paths, champions: match, story,
   } : undefined;
   adviceCache.clear();
@@ -1503,11 +1538,18 @@ function renderAnalysis(calculation) {
   chart.hidden = !result?.spells.length;
   const shortageTitle = document.querySelector("#shortage-title");
   const needsMana = Boolean(match ? match.run.delays : result?.firstDelay);
-  shortageTitle.textContent = needsMana ? "Не хватает маны" :
-    (match || result?.spells.length) ? "Маны хватило" : "Мана";
-  shortage.closest(".shortage").dataset.mana = needsMana ? "shortage" : result ? "enough" : "";
+  const minuteDelay = minute?.result?.firstDelay;
+  const minuteShortage = Boolean(minuteDelay);
+  shortageTitle.textContent = needsMana ? "Не хватает маны в этом прогоне" :
+    minuteShortage ? "В тесте минуты не хватает маны" :
+    minute?.unsupported?.length ? "Не все заклинания учтены" :
+    (match || result?.spells.length) ? (storyMode && !story ? "Предварительная проверка маны" : "Маны хватило в этом прогоне") : "Мана";
+  shortage.closest(".shortage").dataset.mana = needsMana || minuteShortage || minute?.unsupported?.length ? "shortage" : result ? "enough" : "";
   if (!result) {
-    shortage.textContent = mirror ? "" : "Профиль не вернул все характеристики для расчёта маны.";
+    shortage.textContent = minuteShortage
+      ? "В 60-секундном тесте заклинания ждут ману с " + number.format(minuteDelay.time) + " с. " +
+        minuteManaAdvice(minuteCalculation, minute)
+      : mirror ? "" : "Профиль не вернул все характеристики для расчёта маны.";
     surplus.textContent = "Нет данных для оценки.";
     return;
   }
@@ -1532,6 +1574,24 @@ function renderAnalysis(calculation) {
       : "В командном расчёте заклинания успевали получить ману.";
     surplus.textContent = "Самый низкий запас за матч в модели — " + number.format(Math.round(match.run.minMana)) + " маны.";
   }
+  if (storyMode && !story && result.spells.length) shortage.textContent = "Предварительный тест, не полный сюжет. " + shortage.textContent;
+  if (minuteShortage) {
+    shortage.textContent += " Отдельный тест на 60 с без ответных ударов: «" +
+      spellTitle({ id: minuteDelay.skill }) + "» ждёт ману с " + number.format(minuteDelay.time) + " с. " +
+      minuteManaAdvice(minuteCalculation, minute);
+  } else if (needsMana && !match && !storyMode && result.firstDelay) {
+    const current = adviceContext;
+    shortage.textContent += " Проверяю прибавку маны…";
+    requestAnimationFrame(() => setTimeout(() => {
+      if (current !== adviceContext) return;
+      const tip = buildAdvice.manaAdvice(current);
+      if (current === adviceContext) shortage.textContent =
+        shortage.textContent.replace(" Проверяю прибавку маны…", " " + tip);
+    }, 0));
+  } else if (needsMana) {
+    shortage.textContent += " Нажми «?» для рекомендаций по этому сценарию.";
+  }
+  if (minute?.unsupported?.length) shortage.textContent += " Не учтены неизвестные заклинания: " + minute.unsupported.join(", ") + ".";
   if (!result.spells.length) return;
   bars.setAttribute("aria-label", "Запас маны от 0 до " + number.format(result.duration) + " секунд. Минимум " + number.format(Math.round(result.minimum)));
   document.querySelector("#mana-chart-end").textContent = number.format(result.duration) + " с";
@@ -2957,6 +3017,8 @@ document.querySelector("#clear-profile").addEventListener("click", () => {
   spellMinuteNote.textContent = "";
   rotationOutcome.textContent = "";
   rotationMana.textContent = "";
+  rotationAdvice.textContent = "";
+  rotationAdvice.hidden = true;
   summary.textContent = "";
   magic = [];
   combat = {};

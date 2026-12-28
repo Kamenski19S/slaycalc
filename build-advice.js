@@ -875,6 +875,7 @@ const buildAdvice = (() => {
     const [best] = await searchSlotBuilds({ magic, run: result }, mode, simulate, compare, [], isCurrent, 2);
     if (!isCurrent()) return [];
     const notes = result.firstDelay ? manaDelayNotes(result) : [];
+    if (result.firstDelay) notes.push(manaAdvice(context));
     if (!best || compare(best, { run: result }) >= 0) {
       return [...notes, "Среди проверенных перестановок и замен на текущих уровнях улучшения не нашлось."];
     }
@@ -916,5 +917,11 @@ const buildAdvice = (() => {
     return [...intro, ...advice];
   }
 
-  return { get, arenaAdvice, arenaAdviceAvailable };
+  function manaAdvice(context) {
+    if (!context?.result?.firstDelay) return "";
+    return manaOption(context, simulator(context)) ??
+      "Проверенные прибавки маны не убрали все задержки. Проверь более дешёвые заклинания, скидки на ману и порядок слотов.";
+  }
+
+  return { get, manaAdvice, arenaAdvice, arenaAdviceAvailable };
 })();
