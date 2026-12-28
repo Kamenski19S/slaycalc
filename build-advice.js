@@ -917,11 +917,100 @@ const buildAdvice = (() => {
     return [...intro, ...advice];
   }
 
+  // A separate search for players who cannot increase their stats or upgrade spells.
+  async function manaCompensation(context, isCurrent = () => true) {
+    if (!context?.result?.firstDelay) return ["В выбранной проверке задержек маны нет."];
+    const { character: { magic }, calculation: { build: { mode } }, result } = context;
+    const simulate = simulator(context);
+    const protectedIds = new Set(["magic-shield", "emergency-barrier", "minor-heal", "reflection",
+      "freeze", "time-warp", "mana-overflow", "berserk", "arcane-echo"]);
+    // No-response tests cannot establish whether removing defensive or unknown spells is safe.
+    const locked = magic.filter(spell => spell[mode] > 0 &&
+      (protectedIds.has(spell.id) || !isLearned(spell)));
+    const damage = run => run.fight?.damageDealt ?? run.totalDamage ?? practiceDamage(run);
+    const baseDamage = damage(result);
+    const compact = new Intl.NumberFormat("ru", { notation: "compact", maximumFractionDigits: 2 });
+    const score = run => [Number(!run.firstDelay), -waits(run),
+      run.firstDelay?.time ?? run.duration, damage(run), run.minimum];
+    // For fully funded candidates maximize output, not the remaining mana.
+    const compare = (a, b) => {
+      if (!a.run.firstDelay && !b.run.firstDelay) return damage(b.run) - damage(a.run) ||
+        b.run.minimum - a.run.minimum;
+      return compareScores(score(b.run), score(a.run));
+    };
+    const seen = new Set([slotsOf(magic, mode).join("|")]);
+    const start = { magic, run: result };
+    let leaders = [start];
+    let best = start;
+    let partial;
+    let checked = 0;
+    const budget = 360;
+    function* variants(spells) {
+      // Test removing eligible spells even if the substitution search reaches its budget.
+      for (const spell of spells.filter(entry => entry[mode] > 0 && isLearned(entry))) {
+        yield { changes: new Map([[spell, 0]]) };
+      }
+      yield* slotChanges(spells, mode);
+    }
+    for (let round = 0; round < 2 && checked < budget; round++) {
+      const trials = leaders.slice();
+      for (const leader of leaders) {
+        for (const { changes } of variants(leader.magic)) {
+          if (checked >= budget) break;
+          if (!isCurrent()) return [];
+          const next = leader.magic.map(spell => changes.has(spell) ? { ...spell, [mode]: changes.get(spell) } : spell);
+          if (locked.some(spell => !next.some(entry => entry.id === spell.id && entry[mode] === spell[mode]))) continue;
+          const key = slotsOf(next, mode).join("|");
+          if (seen.has(key)) continue;
+          seen.add(key);
+          if (++checked % 8 === 0) await new Promise(resolve => setTimeout(resolve, 0));
+          if (!isCurrent()) return [];
+          const run = simulate(next);
+          if (!run || !run.spells.some(spell => spell.casts > 0) ||
+            (baseDamage > 0 && damage(run) <= 0)) continue;
+          // Do not call an earlier death or a lost victory a mana improvement.
+          if (result.fight && (won(result) && !won(run) ||
+            !won(run) && run.duration + .01 < result.duration)) continue;
+          const candidate = { magic: next, run };
+          if (compare(candidate, best) < 0) best = candidate;
+          if (run.firstDelay && waits(run) < waits(result) && (!partial || damage(run) > damage(partial.run))) partial = candidate;
+          trials.push(candidate);
+        }
+      }
+      trials.sort(compare);
+      leaders = trials.slice(0, 3);
+    }
+    if (!isCurrent()) return [];
+    const notes = ["Без повышения характеристик и уровней заклинаний. Защитные и неизвестные заклинания оставлены на своих местах."];
+    if (locked.some(spell => !isLearned(spell))) notes.push("Расход неизвестных заклинаний не учтён.");
+    if (best === start || !slotNotes(magic, best.magic, mode).length) {
+      return [...notes, "Среди проверенных перестановок, замен и снятий улучшения маны не найдено."];
+    }
+    const { run } = best;
+    const change = baseDamage > 0 ? 100 * (damage(run) / baseDamage - 1) : 0;
+    const status = !run.firstDelay ? "Задержек маны нет в повторном расчёте." :
+      "Дефицит остался: первое ожидание на " + sec(run.firstDelay.time) + ".";
+    notes.push(...slotNotes(magic, best.magic, mode), status,
+      "Ожиданий маны: " + number.format(waits(result)) + " → " + number.format(waits(run)) + ".",
+      "Урон: " + compact.format(baseDamage) + " → " + compact.format(damage(run)) +
+        (baseDamage > 0 ? " (" + signed(Math.round(change * 10) / 10) + "%)." : "."),
+      "Минимум маны: " + compact.format(result.minimum) + " → " + compact.format(run.minimum) + "");
+    if (!run.firstDelay && partial && damage(partial.run) > damage(run) * 1.05) {
+      notes.push("Альтернатива с большим уроном, но оставшимися задержками:",
+        ...slotNotes(magic, partial.magic, mode),
+        "Ожиданий маны: " + number.format(waits(result)) + " → " + number.format(waits(partial.run)) +
+          ". Урон: " + compact.format(baseDamage) + " → " + compact.format(damage(partial.run)) + ".");
+    }
+    if (best.magic.some(spell => spell[mode] > 0 && spell.remembered)) notes.push("В сборке есть уровни из памяти; проверь их в игре.");
+    if (!result.fight) notes.push("Тест расхода не учитывает ответные удары. Проверь выживаемость в боевом сценарии.");
+    return notes;
+  }
+
   function manaAdvice(context) {
     if (!context?.result?.firstDelay) return "";
     return manaOption(context, simulator(context)) ??
       "Проверенные прибавки маны не убрали все задержки. Проверь более дешёвые заклинания, скидки на ману и порядок слотов.";
   }
 
-  return { get, manaAdvice, arenaAdvice, arenaAdviceAvailable };
+  return { get, manaAdvice, manaCompensation, arenaAdvice, arenaAdviceAvailable };
 })();

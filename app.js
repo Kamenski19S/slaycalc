@@ -610,6 +610,8 @@ const rotationSummary = document.querySelector("#rotation-summary");
 const rotationOutcome = document.querySelector("#rotation-outcome");
 const rotationMana = document.querySelector("#rotation-mana");
 const rotationAdvice = document.querySelector("#rotation-advice");
+const rotationCompensation = document.querySelector("#rotation-compensation");
+const analysisCompensation = document.querySelector("#analysis-compensation");
 const minuteChecks = new WeakMap();
 const rotationGroupNote = document.querySelector("#rotation-group-note");
 const rotationRows = document.querySelector("#rotation-rows");
@@ -715,6 +717,7 @@ function renderRotation(calculation) {
     rotationMana.textContent = "Старт " + compactNumber.format(build.usableMana) +
       " · Восстановилось " + compactNumber.format(restored) + " · Осталось " + compactNumber.format(estimate.mana);
   }
+  rotationCompensation.hidden = !delay;
   rotationAdvice.hidden = !delay && !check.unsupported.length;
   rotationAdvice.textContent = (delay ? "Первым ждало: " + spellTitle({ id: delay.skill }) +
     " · не хватило " + number.format(Math.ceil(delay.needed)) + " маны. " +
@@ -1464,6 +1467,41 @@ for (const help of document.querySelectorAll("[data-advice]")) {
     }));
   });
 }
+for (const button of [rotationCompensation, analysisCompensation]) {
+  button.addEventListener("click", async () => {
+    const current = adviceContext;
+    const calculation = getCalculation();
+    if (!calculation) return;
+    const check = minuteCheck(calculation);
+    const realScenario = button === analysisCompensation && current?.result?.firstDelay &&
+      !current.story && !current.champions && calculation.build.mode !== "storySlot";
+    const context = realScenario ? current : {
+      character: calculation.character ?? combatCharacter,
+      calculation: { ...calculation, practiceTargets: check.count },
+      result: check.result, seconds: 60,
+    };
+    if (!context.result?.firstDelay) return;
+    const request = ++adviceRequest;
+    const identity = combatCharacter;
+    document.querySelector("#advice-title").textContent = "Компенсация маны без прокачки";
+    document.querySelector("#advice-scenario").textContent = calculation.label + (realScenario
+      ? " · боевой сценарий · " + number.format(context.result.duration) + " с"
+      : " · 60 с без ответных ударов");
+    adviceContent.replaceChildren(makeElement("p", "Проверяю замены и порядок слотов…"));
+    adviceDialog.showModal();
+    const isCurrent = () => adviceDialog.open && request === adviceRequest &&
+      identity === combatCharacter && mode.value === calculation.build.mode && current === adviceContext;
+    await new Promise(resolve => setTimeout(resolve, 0));
+    if (!isCurrent()) return;
+    try {
+      const items = await buildAdvice.manaCompensation(context, isCurrent);
+      if (isCurrent()) adviceContent.replaceChildren(...items.map(text => makeElement("p", text)));
+    } catch (error) {
+      console.error(error);
+      if (isCurrent()) adviceContent.replaceChildren(makeElement("p", "Не удалось рассчитать компенсацию маны."));
+    }
+  });
+}
 adviceDialog.addEventListener("click", event => {
   if (event.target !== adviceDialog) return;
   const { top, bottom, left, right } = adviceDialog.getBoundingClientRect();
@@ -1540,6 +1578,7 @@ function renderAnalysis(calculation) {
   const needsMana = Boolean(match ? match.run.delays : result?.firstDelay);
   const minuteDelay = minute?.result?.firstDelay;
   const minuteShortage = Boolean(minuteDelay);
+  analysisCompensation.hidden = !minuteShortage && !(result?.firstDelay && !storyMode && !match);
   shortageTitle.textContent = needsMana ? "Не хватает маны в этом прогоне" :
     minuteShortage ? "В тесте минуты не хватает маны" :
     minute?.unsupported?.length ? "Не все заклинания учтены" :
@@ -3019,6 +3058,7 @@ document.querySelector("#clear-profile").addEventListener("click", () => {
   rotationMana.textContent = "";
   rotationAdvice.textContent = "";
   rotationAdvice.hidden = true;
+  rotationCompensation.hidden = analysisCompensation.hidden = true;
   summary.textContent = "";
   magic = [];
   combat = {};
