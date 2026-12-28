@@ -7,8 +7,8 @@
   <title>SLAY CALC — калькулятор SlayLands</title>
   <link rel="preload" as="image" href="./slay-calc-gate.webp" media="(prefers-reduced-motion: no-preference)">
   <link rel="stylesheet" href="./styles.css?v=2026.12.23.2">
-  <script defer src="./strings-en.js?v=2026.12.26.1"></script>
-  <script defer src="./strings-lt.js?v=2026.12.26.1"></script>
+  <script defer src="./strings-en.js?v=2026.12.28.1"></script>
+  <script defer src="./strings-lt.js?v=2026.12.28.1"></script>
   <script defer src="./language.js?v=2026.12.16.1"></script>
   <script defer src="./spell-data.js?v=2026.12.26.1"></script>
   <script defer src="./battle-formulas.js?v=2026.12.26.1"></script>
@@ -20,7 +20,8 @@
   <script defer src="./gear-comparison.js?v=2026.12.16.4"></script>
   <script defer src="./gear-projection.js?v=2026.12.16.7"></script>
   <script defer src="./inventory-view.js?v=2026.12.20.3"></script>
-  <script defer src="./app.js?v=2026.12.23.3"></script>
+  <script defer src="./profile-id.js?v=2026.12.28.1"></script>
+  <script defer src="./app.js?v=2026.12.28.1"></script>
 </head>
 <body data-screen="home">
   <div class="splash" id="splash" aria-hidden="true" hidden>
@@ -63,7 +64,7 @@
         <form class="panel lookup" id="profile-lookup">
           <label for="player-id">Игровой ID</label>
           <div class="lookup-controls">
-            <input id="player-id" type="text" inputmode="numeric" autocomplete="off" placeholder="Введите ID игрока" required>
+            <input id="player-id" type="text" inputmode="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="ID игрока или ссылка на профиль" required>
             <button type="submit" class="primary">Загрузить</button>
           </div>
           <p id="lookup-status" class="status" role="status"></p>
@@ -589,7 +590,7 @@
           <form class="panel lookup fighter" data-fighter>
             <label for="fighter-one">Первый игрок</label>
             <div class="lookup-controls">
-              <input id="fighter-one" type="text" inputmode="numeric" autocomplete="off" placeholder="Игровой ID" required>
+              <input id="fighter-one" type="text" inputmode="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="ID игрока или ссылка на профиль" required>
               <button class="primary" type="submit">Загрузить</button>
             </div>
             <p class="status" role="status"></p>
@@ -598,7 +599,7 @@
           <form class="panel lookup fighter" data-fighter>
             <label for="fighter-two">Второй игрок</label>
             <div class="lookup-controls">
-              <input id="fighter-two" type="text" inputmode="numeric" autocomplete="off" placeholder="Игровой ID" required>
+              <input id="fighter-two" type="text" inputmode="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="ID игрока или ссылка на профиль" required>
               <button class="primary" type="submit">Загрузить</button>
             </div>
             <p class="status" role="status"></p>

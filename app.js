@@ -1820,8 +1820,7 @@ function lookupError(statusCode) {
   return "SlayLands временно не может загрузить профиль.";
 }
 
-const validId = /^[1-9]\d{0,19}$/;
-const isStoredProfileId = value => typeof value === "string" && validId.test(value);
+const isStoredProfileId = slayProfileId.isValid;
 const loadingMessage = "Загружаю профиль из SlayLands. При первом запуске это может занять до минуты…";
 
 function readSpellProgress(spell) {
@@ -1932,7 +1931,7 @@ function readProfileSnapshot(text, activeId, exportedId) {
   const original = value?._export ?? value;
   const character = value?.character ?? value;
   const snapshotId = String(value?._userId ?? original?.user?.id ?? "");
-  if (!character?.combat || typeof character.combat !== "object" || !Array.isArray(character.magic) || !validId.test(snapshotId)) {
+  if (!character?.combat || typeof character.combat !== "object" || !Array.isArray(character.magic) || !isStoredProfileId(snapshotId)) {
     throw new Error("Не удалось прочитать снимок профиля SlayStats.");
   }
   if (snapshotId !== activeId && snapshotId !== String(exportedId ?? "")) {
@@ -1981,7 +1980,7 @@ snapshotForm.addEventListener("submit", event => {
 async function fetchProfile(id, controller) {
   const timeout = setTimeout(() => controller.abort(), 75000);
   try {
-    const response = await fetch("https://slaycalc-api-test.onrender.com/profile/" + id, {
+    const response = await fetch("https://slaycalc-api-test.onrender.com/profile/" + encodeURIComponent(id), {
       signal: controller.signal,
       credentials: "omit",
       cache: "no-store",
@@ -2079,10 +2078,12 @@ profileLaunchSave.addEventListener("click", async () => {
 
 async function loadOverviewProfile(playerId) {
   const version = beginLoad();
-  if (!validId.test(playerId)) {
-    showLoadError("Введи игровой ID цифрами.");
+  playerId = slayProfileId.normalize(playerId);
+  if (!isStoredProfileId(playerId)) {
+    showLoadError("Введи корректный игровой ID или ссылку на профиль SlayLands.");
     return;
   }
+  playerIdInput.value = playerId;
   showStatus(loadingMessage);
   const controller = new AbortController();
   activeLookup = controller;
@@ -2859,12 +2860,13 @@ for (const form of document.querySelectorAll("[data-fighter]")) {
     card.replaceChildren();
     arenaEntries.delete(input.id);
     renderArenaComparison();
-    const id = input.value.trim();
-    message.classList.toggle("error", !validId.test(id));
-    if (!validId.test(id)) {
-      message.textContent = "Введи игровой ID цифрами.";
+    const id = slayProfileId.normalize(input.value);
+    message.classList.toggle("error", !isStoredProfileId(id));
+    if (!isStoredProfileId(id)) {
+      message.textContent = "Введи корректный игровой ID или ссылку на профиль SlayLands.";
       return;
     }
+    input.value = id;
     const controller = new AbortController();
     active = controller;
     message.textContent = loadingMessage;
@@ -2976,7 +2978,7 @@ document.querySelector("#clear-profile").addEventListener("click", () => {
 });
 
 function loadInitialProfile(id) {
-  if (!validId.test(id) || profileIdEdited || lookupVersion !== 0 || playerIdInput.value) return;
+  if (!isStoredProfileId(id) || profileIdEdited || lookupVersion !== 0 || playerIdInput.value) return;
   playerIdInput.value = id;
   loadOverviewProfile(id);
 }
